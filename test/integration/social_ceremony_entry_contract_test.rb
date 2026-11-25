@@ -7,18 +7,30 @@ class SocialCeremonyEntryContractTest < ActionDispatch::IntegrationTest
 
   %w(google apple).each do |provider|
     test "#{provider} session and registration entry fail closed without redirect or state" do
-      host! ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
+      host!(ENV.fetch("PUBLIC_AUTH_SERVICE_URL"))
       https!
+      flag = :"social_ceremony_app_#{provider}"
+      flags = [flag, :sign_in_available_app, :sign_up_available_app]
+      previous = flags.index_with { |name| Flipper.enabled?(name) }
+      flags.each { |name| Flipper.enable(name) }
       before = [ClientSignUpFlow.count, ClientSignInFlow.count, ClientToken.count, ClientAuthCeremonySession.count]
-      ["/social/#{provider}/session", "/social/#{provider}/registration", "/social/#{provider}"].each do |path|
-        post path
+      {
+        "/social/#{provider}/session" => :gone,
+        "/social/#{provider}/registration" => :bad_request,
+        "/social/#{provider}" => :service_unavailable,
+      }.each do |path, expected|
+        post(path)
 
-        assert_response :service_unavailable
-        assert_equal "Service unavailable", response.body
+        assert_response expected
+        assert_includes response.headers.fetch("Cache-Control"), "no-store"
+        assert_equal "この操作はできません", response.body if expected == :gone
+
         assert_nil response.location
         assert_equal before, [ClientSignUpFlow.count, ClientSignInFlow.count, ClientToken.count,
                               ClientAuthCeremonySession.count,]
       end
+    ensure
+      previous.each { |name, value| value ? Flipper.enable(name) : Flipper.disable(name) }
     end
 
     test "#{provider} cross-site submission remains blocked by CSRF protection" do

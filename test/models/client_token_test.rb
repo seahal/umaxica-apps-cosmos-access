@@ -100,8 +100,8 @@ class ClientTokenTest < ActiveSupport::TestCase
     assert_not_operator ClientToken, :<, OpBaseOrgRecord
   end
 
-  test "signed ref lookup role defaults to reading" do
-    assert_equal :reading, ClientToken.signed_ref_lookup_role
+  test "signed ref lookup uses the writing role" do
+    assert_equal :writing, ClientToken.signed_ref_lookup_role
   end
 
   test "device session owns the token while the Governance actor is a scalar reference" do
@@ -525,6 +525,10 @@ class ClientTokenTest < ActiveSupport::TestCase
 
     assert_not @token.valid?
     assert_not_empty @token.errors[:public_id]
+  end
+
+  test "client roots retain their thirty-day default lifetime" do
+    assert_in_delta 30.days.to_i, (@token.absolute_session_expiry - @token.created_at).to_i, 2
   end
 
   test "discard_at is required" do

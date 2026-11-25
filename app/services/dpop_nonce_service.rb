@@ -2,12 +2,12 @@
 # frozen_string_literal: true
 
 class DpopNonceService
-  def self.generate(resource_type: "client")
-    DpopProofStateStore.for(resource_type).issue_nonce!
+  def self.generate(resource_type: "client", jkt:, htm:, htu:, now: nil)
+    DpopProofStateStore.for(resource_type).issue_nonce!(jkt:, htm:, htu:, now:)
   end
 
-  def self.verify(nonce, resource_type: "client")
-    DpopProofStateStore.for(resource_type).consume_nonce!(nonce)
+  def self.verify(nonce, resource_type: "client", jkt:, htm:, htu:, now: nil)
+    DpopProofStateStore.for(resource_type).consume_nonce!(nonce, jkt:, htm:, htu:, now:)
   end
   public_class_method :generate, :verify
 end

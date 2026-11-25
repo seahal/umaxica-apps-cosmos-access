@@ -26,7 +26,7 @@ class OpSessionRiskEnforcerTest < ActiveSupport::TestCase
     4.times do
       ClientOccurrence.create!(
         body: SecureRandom.uuid, event_type: "risk.auth_failed",
-        context: { subject_public_id: root.subject_public_id }, status_id: ClientOccurrence::ACTIVE_STATUS_ID,
+        context: { user_id: root.subject_public_id }, status_id: ClientOccurrence::ACTIVE_STATUS_ID,
         discard_at: 1.hour.from_now, purge_eligible_at: 2.hours.from_now,
       )
     end
@@ -36,7 +36,7 @@ class OpSessionRiskEnforcerTest < ActiveSupport::TestCase
     assert_equal IdentityStepUpCeremonyContract::EVIDENCE_RECORDED, root.reload.evidence_state_id
     ClientOccurrence.create!(
       body: SecureRandom.uuid, event_type: "risk.auth_failed",
-      context: { subject_public_id: root.subject_public_id }, status_id: ClientOccurrence::ACTIVE_STATUS_ID,
+      context: { user_id: root.subject_public_id }, status_id: ClientOccurrence::ACTIVE_STATUS_ID,
       discard_at: 1.hour.from_now, purge_eligible_at: 2.hours.from_now,
     )
 
@@ -56,7 +56,7 @@ class OpSessionRiskEnforcerTest < ActiveSupport::TestCase
       unrelated = root_class.find(ActiveRecord::FixtureSet.identify(:two))
       occurrence_class.create!(
         body: SecureRandom.uuid, event_type: "risk.refresh_reuse_detected",
-        context: { actor_key => root[actor_key] }, status_id: occurrence_class::ACTIVE_STATUS_ID,
+        context: { actor_key => root.subject_public_id }, status_id: occurrence_class::ACTIVE_STATUS_ID,
         discard_at: 1.hour.from_now, purge_eligible_at: 2.hours.from_now,
       )
 

@@ -2,6 +2,8 @@
 
 ## Status
 
+The owner approved the 2026-11-18 Base FAPI amendment below.
+
 Accepted (2026-11-09). At acceptance, implementation was planned after the Cosmos repository split;
 until the 2026-11-13 Access amendment below, the existing ES384 keys and key handling stayed
 unchanged. The original implementation proposal was
@@ -144,3 +146,64 @@ not make Cosmos conformant to FAPI 2.0 as a whole.
 - Algorithms of JWTs that Cosmos verifies but does not sign, such as DPoP proofs.
 - Whether `kms:Sign` stays with the Access Rails process or moves to a narrow signing component that
   sets `iat` and `exp` itself (see the threats section of the backlog entry).
+
+## Accepted amendment (2026-11-18)
+
+This amendment governs the Base FAPI scope described below.
+
+Use one active repository signing key. Prepublish the next public key, wait for JWKS propagation and
+verify consumers. Pause starts and signing across all affected clients and JWT purposes. Fence
+workers by generation, drain in-flight operations and reconcile unknown outcomes. Invalidate old
+pending attempts, revoke old-jkt grants and require AS and resource enforcement acknowledgement.
+Disable old private signing, including DPoP, before activating the new generation. Interrupted
+grants require fresh authorization. Retain public verification keys for valid outstanding token
+families through expiry and applicable propagation margins. Failed cutover stays paused.
+
+On suspected or confirmed compromise stop every surface trusting the key, including issuance and
+acceptance. Disable the key, revoke affected authorities and invalidate sessions based on suspect
+evidence. Provision a new key and resume only after incident review. No standby, dual signing or
+degraded operation.
+
+## Accepted amendment (2026-11-24, owner; Visa OIDC ID and Logout Tokens)
+
+This amendment supersedes the PS256-only decision above only for Visa APP/ORG ID Tokens and
+Back-Channel Logout Tokens. It does not change OAuth access-token, DPoP, client-assertion, ceremony,
+or Jump token algorithms.
+
+It also creates a narrow exception to the 2026-11-18 one-active-repository-key rule: the existing
+PS256 key remains active for its current token families, and each Visa realm may have one separate
+active RS256 key for ID/Logout Tokens. Every individual token is signed with exactly one selected
+algorithm. The 2026-11-18 pause, fencing and rotation controls still apply to key-generation
+transitions; this amendment does not authorize fallback or degraded signing.
+
+1. Visa supports exactly `PS256` and `RS256` for ID Tokens and Back-Channel Logout Tokens. Each token
+   uses the algorithm selected by its registered OIDC client. All nine first-party RP registrations
+   explicitly set `id_token_signed_response_alg` to `PS256`. An external registered client that
+   omits the property defaults to `RS256`. Any other value is rejected.
+2. FAPI clients continue to select `PS256`. This RS256 allowance addresses base OIDC compatibility;
+   it is not part of the FAPI 2.0 Security Profile algorithm set and does not establish FAPI
+   conformance.
+3. `id_token_signing_alg_values_supported` is derived from the active Visa OP signing keys. It
+   includes `RS256` before `PS256` only when that realm has a valid active RS256 signing key; without
+   one it remains `["PS256"]`. `token_endpoint_auth_signing_alg_values_supported` remains
+   `["PS256"]`.
+4. APP and ORG have separate optional RS256 key records. Their configuration names are
+   `JWT_VISA_APP_RS256_ACTIVE_KID`, `JWT_VISA_APP_RS256_PRIVATE_KEY`,
+   `JWT_VISA_APP_RS256_PUBLIC_KEYSET`, `JWT_VISA_APP_RS256_REVOKED_KIDS` and the corresponding
+   `JWT_VISA_ORG_RS256_*` names. Configured keys use RSA moduli of at least 3072 bits, preserve
+   reserved-kid checks and global `kid` uniqueness, and allow exactly one active key per realm and
+   algorithm. The same RSA public-key material must not be registered for both PS256 and RS256,
+   even under different `kid` values. Rotation keeps required grace public keys in the Visa JWKS;
+   revoked keys are neither published nor used to verify.
+5. The Visa APP/ORG JWKS combines that realm's existing PS256 surface keys with its configured
+   RS256 ID/Logout Token keys. Auth surface keys and every RP client signing key remain PS256-only.
+   The shared JWK/JWKS readers default to PS256 and accept RS256 only when the Visa RS256 record
+   explicitly requests it.
+6. There is no algorithm or key fallback. An external client that resolves to RS256 cannot receive
+   an ID or Logout Token when its realm lacks a valid RS256 signing key. Empty RS256 configuration
+   leaves PS256-only startup and Discovery unchanged. The deployment must provide the matching
+   realm-specific environment values before using RS256; this amendment does not change secrets or
+   deploy them.
+
+The change covers local implementation and regression tests only. It is not an official OpenID
+Foundation conformance-suite result or certification.

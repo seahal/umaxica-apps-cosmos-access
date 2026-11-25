@@ -1,29 +1,31 @@
 # Proposal: clone parallel test databases with `STRATEGY = FILE_COPY`
 
-Status: Proposal for evaluation; recorded at the user's request on 2026-11-09. No implementation
-change is authorized by this entry. The owner asks an agent on a separate host whose PostgreSQL data
-lives on Btrfs or ZFS to evaluate it there first and report whether it speeds up the suite. Stored
-in `docs/backlog/` at the user's explicit request.
+Status: Proposal for evaluation; recorded at the user's request on 2026-11-09. Its replica-clone
+portion was superseded on 2026-11-23: Access now has primary-only database configurations and the
+parallel cloner creates worker clones only. No implementation change is authorized by this entry.
+The owner asks an agent on a separate host whose PostgreSQL data lives on Btrfs or ZFS to evaluate
+`FILE_COPY` for worker clones and report whether it speeds up the suite. References to replica
+clones below describe the original proposal baseline only.
 
 ## Audience and decision requested
 
 You are evaluating this proposal on a host other than the one that wrote it. Decide, with
-measurements from your host, whether `ParallelTestDatabaseCloner` should create worker and replica
-clones with `CREATE DATABASE ... STRATEGY = FILE_COPY` (optionally with PostgreSQL 18's
-`file_copy_method = clone`) instead of the default `WAL_LOG` strategy. Report the numbers listed in
-"Measurements to report" and a recommendation: adopt, adopt only with `clone`, or reject.
+measurements from your host, whether `ParallelTestDatabaseCloner` should create worker clones with
+`CREATE DATABASE ... STRATEGY = FILE_COPY` instead of the default `WAL_LOG` strategy, optionally
+using PostgreSQL 18's `file_copy_method = clone`. Report the numbers listed in "Measurements to
+report" and a recommendation: adopt, adopt only with `clone`, or reject.
 
 Run only read-only checks until the owner approves the experiment. The experiment drops and
-recreates disposable test clones (`test_*_<worker>`, `test_*_replica_db`); obtain explicit approval
-before it, and never touch development databases.
+recreates disposable worker test clones (`test_*_<worker>`); obtain explicit approval before it,
+and never touch base or development databases.
 
 ## Current behavior
 
-`test/support/parallel_test_database_cloner.rb` runs before the test workers fork. For every test
-writer database it keeps one clone per worker (`test_<name>_db_<n>`), plus one replica clone per
-replica configuration (`test_<name>_replica_db`). A clone is rebuilt only when the base database's
-schema fingerprint (`schema_sha`, stored as the database comment) changes. A rebuild runs, per
-clone:
+`test/support/parallel_test_database_cloner.rb` runs before the test workers fork. For every
+configured primary test database it keeps one clone per worker (`test_<name>_db_<n>`). The
+replica-clone behavior described in the original proposal has been removed. A worker clone is
+rebuilt only when the base database's schema fingerprint (`schema_sha`, stored as the database
+comment) changes. A rebuild runs, per clone:
 
 ```sql
 DROP DATABASE "<clone>" WITH (FORCE);         -- when the clone exists
@@ -33,9 +35,10 @@ COMMENT ON DATABASE "<clone>" IS '<sha>';
 
 `CLONE_THREADS = 8` threads run clones in parallel across distinct template sources.
 
-With 12 workers and 26 writer databases this is about 600 databases (about 10 GB on the measuring
-host). Since PostgreSQL 15 the default `WAL_LOG` strategy copies every block of the template through
-the write-ahead log.
+The measurements below used 12 workers and 26 writer databases, plus the replica clones that
+existed at the time. Current Access configuration has 15 primary test databases, so 12 workers
+create 180 worker clones. Since PostgreSQL 15 the default `WAL_LOG` strategy copies every block of
+the template through the write-ahead log.
 
 ## Evidence from the originating host (2026-11-09)
 
@@ -57,8 +60,7 @@ clone strategy. No `FILE_COPY` measurement exists yet.
 ## Hypothesis
 
 1. `STRATEGY = FILE_COPY` copies each template directory at the filesystem level and writes only a
-   small WAL record per tablespace, so WAL volume and streaming-replica traffic during a rebuild
-   drop sharply.
+   small WAL record per tablespace, so WAL volume during a worker-clone rebuild drops sharply.
 2. On PostgreSQL 18 with `file_copy_method = clone` and a filesystem that supports reflinks (Btrfs;
    OpenZFS 2.2+ with block cloning enabled; XFS with reflink), each clone becomes a near-instant
    copy-on-write operation with almost no extra space until pages diverge.
@@ -89,8 +91,6 @@ the server configuration (it does not affect `WAL_LOG`).
 - Whether the data directory is a named volume or a bind mount (overlayfs would block reflinks).
 - Current `fsync`, `synchronous_commit`, `full_page_writes`, `checkpoint_timeout`, `max_wal_size`,
   `shared_buffers`, `file_copy_method`.
-- Whether a streaming replica runs `pg_basebackup` at startup; avoid overlapping it with a
-  `FILE_COPY` rebuild (see Risks).
 - Free space: `clone` needs little; `copy` needs about the size of all clones again.
 
 ## Experiment (after approval)
@@ -109,10 +109,10 @@ Keep the network mode, worker count (`PARALLEL_WORKERS=12`) and server settings 
    With PostgreSQL 18, repeat `FILE_COPY` with `file_copy_method = copy` and `= clone`. Record the
    `pg_stat_wal.wal_bytes` and `pg_stat_checkpointer` deltas around each run.
 
-2. **Full rebuild in the suite.** Force all clones to rebuild by dropping the disposable worker and
-   replica clones (`test_*_<n>`, `test_*_replica_db`; recreate the replica databases empty as the
-   README describes). Run `bin/rails test` once per strategy and record the time until the first
-   test starts (clone phase) and the total wall clock.
+2. **Full rebuild in the suite.** After approval, force only the disposable worker clones
+   (`test_*_<n>`) to rebuild; keep all configured base test databases intact. Run `bin/rails test`
+   once per strategy and record the time until the first test starts (clone phase) and the total
+   wall clock.
 3. **Steady state.** Run the suite a second time per strategy without dropping clones, to confirm
    the strategy does not affect runs with cached clones.
 4. Alternate the order (WAL_LOG, FILE_COPY, FILE_COPY, WAL_LOG) to limit cache and ordering effects.
@@ -138,10 +138,6 @@ Keep the network mode, worker count (`PARALLEL_WORKERS=12`) and server settings 
 
 - `FILE_COPY` forces checkpoints before and after each copy; on slow-flush storage with `fsync = on`
   this may be slower than `WAL_LOG`.
-- A pgsql-hackers report describes problems when a base backup overlaps `FILE_COPY` database
-  creation (<https://www.postgresql.org/message-id/ZnmNOV2pm7b5N3zm%40nathan>). The replica
-  container's entrypoint runs `pg_basebackup` on every start; do not start it while clones are
-  rebuilding.
 - Results from a Btrfs or ZFS host with `clone` do not transfer to the originating ext4 host, where
   `file_copy_method = clone` is unavailable.
 

@@ -22,3 +22,7 @@ Applies to protected operations on each independently scoped surface.
   issuance and acceptance refuse without creating principals, memberships or consuming invitations.
   Existing-user participation requires its own authenticated contract. See
   [legacy org invitation admission hold](../architecture/persona-organization-authority.md#legacy-org-invitation-admission-hold).
+- AUTHZ-8: A redeemed App or Org authorization code never issues new tokens. Within the replay
+  window, a verified login-code replay can stop only its recorded issuance grant. A Step-Up replay
+  records a refusal without stopping its borrowed grant or browser root. See
+  [authorization code replay](../security/oidc-transaction-state.md#app-and-org-authorization-code-replay).

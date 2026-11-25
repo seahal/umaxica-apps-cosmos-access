@@ -25,7 +25,7 @@ class SurfaceDefaultWebRateLimitTest < ActionDispatch::IntegrationTest
   SURFACES = {
     "auth app" => ["PUBLIC_AUTH_SERVICE_URL", "/sign/in?ri=jp"],
     "auth org" => ["PUBLIC_AUTH_STAFF_URL", "/sign/in?ri=jp"],
-    "visa app" => ["PUBLIC_VISA_SERVICE_URL", "/sign/in/limitation?ri=jp"],
+    "visa app" => ["PUBLIC_VISA_SERVICE_URL", "/sign/in/resolution?ri=jp"],
     "visa org" => ["PUBLIC_VISA_STAFF_URL", "/sign/in/limitation?ri=jp"],
   }.freeze
 

@@ -55,6 +55,24 @@ module Jit
           assert JitSecurityJwtRegistry.public_key_for("surface:AUTH_APP", ENV.fetch("JWT_AUTH_APP_ACTIVE_KID"))
         end
 
+        test "Org Base public key pin survives local private-key setup" do
+          JitSecurityJwtLocalKeysetInstaller.install!(store_path: @store_path)
+          prefix = "OIDC_CLIENT_BASE_RP_ORG_WW"
+          keyset = JSON.parse(ENV.fetch("#{prefix}_PUBLIC_KEYSET"))
+          alias_key = keyset.fetch("keys").first.merge("kid" => "fixture-governance-base-org-ww")
+          keyset.fetch("keys") << alias_key
+          pinned = JSON.generate(keyset)
+          ENV["#{prefix}_PUBLIC_KEYSET"] = pinned
+          ENV.delete("#{prefix}_PRIVATE_KEY")
+
+          JitSecurityJwtLocalKeysetInstaller.install!(store_path: @store_path)
+
+          assert_equal pinned, ENV.fetch("#{prefix}_PUBLIC_KEYSET")
+          JitSecurityJwtRegistry.reload!
+
+          assert JitSecurityJwtRegistry.public_key_for("oidc_client:BASE_RP_ORG_WW", alias_key.fetch("kid"))
+        end
+
         test "partial oidc client env is repaired from local store as one matching set" do
           JitSecurityJwtLocalKeysetInstaller.install!(store_path: @store_path)
           original_private_key = ENV.fetch("OIDC_CLIENT_ACME_APP_PRIVATE_KEY")

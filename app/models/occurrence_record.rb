@@ -12,5 +12,5 @@ class OccurrenceRecord < ApplicationRecord
   self.abstract_class = true
   self.strict_loading_by_default = true
 
-  connects_to database: { writing: :occurrence, reading: :occurrence_replica }
+  connects_to database: { writing: :occurrence, reading: :occurrence }
 end

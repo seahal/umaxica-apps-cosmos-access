@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.app.registration.telephone.new.page_title", default: "電話番号で登録") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= javascript_include_tag "https://challenges.cloudflare.com/turnstile/v0/api.js",
+                             async: true, defer: true, nonce: true, extname: false %>
+  <%= auth_ceremony_history(:app, provider_script_sources: ["https://challenges.cloudflare.com"]) %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <%= render "auth/app/sign/back", path: auth_app_sign_up_path %>
+        <h1><%= t("sign.app.registration.telephone.new.page_title", default: "電話番号で登録") %></h1>
+      </header>
+      <div class="auth-app-body">
+        <% if @error_message %>
+          <p role="alert"><%= @error_message %></p>
+        <% end %>
+        <%= form_with url: auth_app_sign_up_telephone_path, method: :post, local: true, class: "auth-app-fields" do |form| %>
+          <%= form.label :telephone, "電話番号" %>
+          <%= form.telephone_field :telephone, required: true, maxlength: 32, autocomplete: "tel" %>
+          <label>
+            <%= form.check_box :confirm_policy, required: true %>
+            <%= t("views.sign.app.up.emails.new.confirm_policy_label") %>
+          </label>
+          <%= render "auth/app/base_app_email_registrations/turnstile", action: "signup_telephone_start" %>
+          <%= form.submit "確認コードを送信", class: "auth-app-primary" %>
+        <% end %>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_cancellation_path, method: :post, params: AppSignInPageBindingValue.parameters(session) %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

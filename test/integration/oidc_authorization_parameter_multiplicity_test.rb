@@ -5,6 +5,38 @@ require "test_helper"
 class OidcAuthorizationParameterMultiplicityTest < ActionDispatch::IntegrationTest
   self.fixture_table_names = []
 
+  {
+    "app" => ["client", ClientOidcAuthorizationTransaction, ClientAuthAdmissionBinding],
+    "org" => ["operator", OperatorOidcAuthorizationTransaction, OperatorAuthAdmissionBinding],
+  }.each do |realm, (resource_type, transaction_model, binding_model)|
+    test "#{realm} Base authorization requires PAR for both direct GET and POST" do
+      host! OidcIssuer.host_for_resource_type(resource_type)
+      https!
+      client = OidcClientRegistry.find!("base-#{realm}-ww")
+      fields = {
+        client_id: client.client_id,
+        redirect_uri: client.redirect_uris_by_realm.fetch(resource_type).first,
+        response_type: "code",
+        scope: "openid",
+        state: SecureRandom.urlsafe_base64(32),
+        nonce: SecureRandom.urlsafe_base64(32),
+        code_challenge: SecureRandom.urlsafe_base64(32),
+        code_challenge_method: "S256",
+      }
+
+      assert_no_difference -> { transaction_model.count } do
+        assert_no_difference -> { binding_model.count } do
+          get "/oauth/authorize", params: fields
+
+          assert_par_required
+          post "/oauth/authorize", params: fields
+
+          assert_par_required
+        end
+      end
+    end
+  end
+
   %w(app org).each do |realm|
     %w(get post).each do |verb|
       %w(
@@ -130,16 +162,18 @@ class OidcAuthorizationParameterMultiplicityTest < ActionDispatch::IntegrationTe
 
     get "/oauth/authorize?#{query}&unknown=one&unknown=two"
 
-    assert_response :redirect
-    payload = JWT.decode(
-      URI.decode_www_form(URI(response.headers.fetch("Location")).query).to_h.fetch("rt"),
-      nil, false,
-    ).first
+    assert_response :found
+    callback = URI(response.location)
 
-    assert_equal "unsupported_response_type", URI.decode_www_form(URI(payload.fetch("url")).query).to_h.fetch("error")
+    assert_equal client.redirect_uris_by_realm.fetch("client").first, callback.to_s.split("#", 2).first
+    parameters = URI.decode_www_form(callback.fragment).to_h
+
+    assert_equal "unsupported_response_type", parameters.fetch("error")
+    assert_equal "request-state", parameters.fetch("state")
+    assert_equal OidcIssuer.for_resource_type("client"), parameters.fetch("iss")
   end
 
-  test "one occurrence of each required field retains the normal unauthenticated refusal" do
+  test "a valid non-PAR request from Core App requires PAR" do
     client = OidcClientRegistry.find!(RpDeploymentBindingValue.client_id("core-app"))
     host!(OidcIssuer.host_for_resource_type("client"))
     query = URI.encode_www_form(
@@ -152,12 +186,7 @@ class OidcAuthorizationParameterMultiplicityTest < ActionDispatch::IntegrationTe
 
     get "/oauth/authorize?#{query}"
 
-    assert_response :redirect
-    payload = JWT.decode(
-      URI.decode_www_form(URI(response.headers.fetch("Location")).query).to_h.fetch("rt"), nil, false,
-    ).first
-
-    assert_equal "login_required", URI.decode_www_form(URI(payload.fetch("url")).query).to_h.fetch("error")
+    assert_par_required
     assert_equal before, ClientOidcAuthorizationTransaction.count
   end
 
@@ -197,5 +226,14 @@ class OidcAuthorizationParameterMultiplicityTest < ActionDispatch::IntegrationTe
 
     assert_equal "invalid_request", URI.decode_www_form(URI(payload.fetch("url")).query).to_h.fetch("error")
     assert_equal before, ClientOidcAuthorizationTransaction.count
+  end
+
+  private
+
+  def assert_par_required
+    assert_response :bad_request
+    assert_nil response.location
+    assert_equal "invalid_request", response.parsed_body.fetch("error")
+    assert_equal "pushed authorization request is required", response.parsed_body.fetch("error_description")
   end
 end

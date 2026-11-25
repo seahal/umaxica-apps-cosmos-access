@@ -9,11 +9,11 @@ class SocialAuthCallbackStateStore
       state_class_for(provider)&.issue!(state: state, provider: provider, intent: intent)
     end
 
-    def consume!(state:, provider:)
+    def consume!(state:, provider:, intent: nil)
       state_class = state_class_for(provider)
       return false unless state_class
 
-      state_class.consume!(state: state, provider: provider)
+      state_class.consume!(state:, provider:, intent:)
     end
 
     def issued?(state:, provider:)

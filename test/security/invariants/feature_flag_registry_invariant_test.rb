@@ -40,9 +40,9 @@ module Security
       test "every declared feature name is registered" do
         declared =
           OutboundChannelSuspension::CHANNEL_FEATURE_NAMES.values +
-          SignEntrySentryResolver::ENTRY_FLAGS.values +
+          SignEntryAvailabilityResolver::ENTRY_FLAGS.values +
           ExternalAuthentication::FlipperProviderAvailabilityAdapter::PROVIDER_FEATURE_NAMES.values +
-          [TurnstileDegradation::FEATURE_NAME, RetentionPurgeJob::FEATURE_NAME]
+          [RetentionPurgeJob::FEATURE_NAME]
 
         assert_empty declared.uniq - FeatureFlags.names
       end

@@ -10,13 +10,14 @@ class AcceptanceWu02ClientAssertionAudienceTest < ActionDispatch::IntegrationTes
     { surface: :org, client_id: "core-org-jp", resource_type: "operator", base_namespace: "BASE_ORG" },
   ].freeze
 
-  test "A02-5: token endpoint rejects retired www client assertion audiences in every realm" do
+  test "token endpoint authenticates issuer-audience assertions but refuses unmigrated RP clients" do
     REALMS.each do |realm|
       client = OidcClientRegistry.find!(realm.fetch(:client_id))
       host!(visa_host_for_test_surface(realm.fetch(:surface)))
       https!
-      retired_endpoint = "#{JitSecurityJwtRegistry.oidc_client(realm.fetch(:base_namespace)).issuer}/oauth/token"
-      assertion = OidcClientAssertionJwt.issue(client_id: client.client_id, token_url: retired_endpoint)
+      assertion = OidcClientAssertionJwt.issue(
+        client_id: client.client_id, token_url: OidcIssuer.token_endpoint(realm.fetch(:resource_type)),
+      )
 
       post "/oauth/token", params: {
         grant_type: "authorization_code",
@@ -29,7 +30,7 @@ class AcceptanceWu02ClientAssertionAudienceTest < ActionDispatch::IntegrationTes
       }
 
       assert_response :bad_request
-      assert_equal "invalid_client", response.parsed_body.fetch("error"), realm.fetch(:surface).to_s
+      assert_equal "unauthorized_client", response.parsed_body.fetch("error"), realm.fetch(:surface).to_s
     end
   end
 end

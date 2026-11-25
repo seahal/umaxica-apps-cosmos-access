@@ -6,9 +6,8 @@
 #
 # Two independent slots preserve the reach the previous in-application overrides had:
 #
-# - `challenge_enabled` / `challenge_response` apply to `verify`, which is what the
-#   CloudflareTurnstile concern calls. The response is only used while enabled, matching
-#   the override this replaced.
+# - `challenge_enabled` / `challenge_response` apply to direct `verify` coverage. The
+#   response is only used while enabled, matching the override this replaced.
 # - `enabled` / `response` apply to every call, including the `verify_for_ceremony` path
 #   used by the social sign-up confirmation controllers. A set response applies on its own.
 #

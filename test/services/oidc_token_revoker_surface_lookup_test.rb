@@ -45,7 +45,7 @@ class OidcTokenRevokerSurfaceLookupTest < ActiveSupport::TestCase
 
     result =
       OidcClientRegistry.stub(:authenticate, true) do
-        AuthenticationTokenService.stub(:decode_allow_expired, payload) do
+        AuthenticationTokenService.stub(:decode, payload) do
           OidcTokenRevoker.call(
             token: "opaque-access-token", client_id: "core-app-jp", client_secret: "secret",
           )
@@ -56,7 +56,7 @@ class OidcTokenRevokerSurfaceLookupTest < ActiveSupport::TestCase
     assert_predicate token.reload, :currently_usable?
   end
 
-  test "an access token whose jti does not match the session is not revoked" do
+  test "an access token whose subject does not match the grant is not revoked" do
     root = ClientToken.find(ActiveRecord::FixtureSet.identify(:one))
     grant = OpAppGrant.create!(
       authentication_epoch: 0,
@@ -67,10 +67,13 @@ class OidcTokenRevokerSurfaceLookupTest < ActiveSupport::TestCase
       oidc_scope: "openid",
       refresh_token_expires_at: 1.hour.from_now,
     )
-    payload = { "sid" => grant.public_id, "jti" => SecureRandom.uuid }
+    payload = { "sid" => grant.public_id,
+                "jti" => grant.oidc_jti,
+                "client_id" => grant.oidc_client_id,
+                "sub" => PublicId.generate, }
 
     OidcClientRegistry.stub(:authenticate, true) do
-      AuthenticationTokenService.stub(:decode_allow_expired, payload) do
+      AuthenticationTokenService.stub(:decode, payload) do
         OidcTokenRevoker.call(
           token: "opaque-access-token", client_id: "core-app-jp", client_secret: "secret",
         )

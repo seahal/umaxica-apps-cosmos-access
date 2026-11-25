@@ -6,14 +6,15 @@ require "test_helper"
 class VisaCeremonyUnavailableTest < ActionDispatch::IntegrationTest
   self.fixture_table_names = []
 
-  test "authorization start validates locally while result and cancellation remain unavailable" do
+  test "authorization and continuation boundaries refuse untrusted requests" do
     ["PUBLIC_VISA_SERVICE_URL", "PUBLIC_VISA_STAFF_URL"].each do |host_key|
       host! ENV.fetch(host_key)
       https!
       get "/oauth/authorize", params: { client_id: "untrusted", request_uri: "untrusted" }
 
       assert_response :bad_request
-      assert_equal "invalid_request", response.parsed_body.fetch("error")
+      assert_equal "text/plain", response.media_type
+
       assert_nil response.location
       assert_equal "no-referrer", response.headers["Referrer-Policy"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
@@ -21,8 +22,13 @@ class VisaCeremonyUnavailableTest < ActionDispatch::IntegrationTest
       %w(/oidc/result /oidc/cancellation).each do |path|
         get path, params: { client_id: "untrusted", request_uri: "untrusted" }
 
-        assert_response :service_unavailable
-        assert_equal "Service unavailable", response.body
+        if path == "/oidc/result" || host_key == "PUBLIC_VISA_SERVICE_URL"
+          assert_response :bad_request
+        else
+          assert_response :service_unavailable
+          assert_equal "Service unavailable", response.body
+        end
+
         assert_nil response.headers["Location"]
         assert_includes response.headers.fetch("Cache-Control"), "no-store"
         assert_nil response.headers["Set-Cookie"]
@@ -35,45 +41,36 @@ class VisaCeremonyUnavailableTest < ActionDispatch::IntegrationTest
       assert_equal "no-referrer", response.headers["Referrer-Policy"]
     end
     host! ENV.fetch("PUBLIC_VISA_SERVICE_URL")
-    get "/oidc/switch"
+    get "/oidc/toggle"
 
-    assert_response :service_unavailable
+    assert_response :bad_request
   end
 
-  test "browser admission confirmation and session limit continuations remain unavailable" do
+  test "untrusted browser confirmation and unavailable session limit continuations are refused" do
     ["PUBLIC_VISA_SERVICE_URL", "PUBLIC_VISA_STAFF_URL"].each do |host_key|
       host! ENV.fetch(host_key)
       https!
-      get "/ceremony_bindings/untrusted/confirmation"
+      get "/ceremony_bindings/untrusted/confirmation", params: { ri: "jp" }
 
-      assert_response :service_unavailable
-      get "/sign/in/limitation"
+      assert_response :bad_request
+      expected = (host_key == "PUBLIC_VISA_SERVICE_URL") ? :not_found : :service_unavailable
+      %i(get post patch delete).each do |method|
+        process(method, "/sign/in/limitation")
 
-      assert_response :service_unavailable
-      post "/sign/in/limitation"
-
-      assert_response :service_unavailable
-      patch "/sign/in/limitation"
-
-      assert_response :service_unavailable
-      delete "/sign/in/limitation"
-
-      assert_response :service_unavailable
+        assert_response expected
+      end
       assert_nil response.headers["Location"]
     end
   end
 
-  test "Auth App and Org sign-in sentries remain explicitly unavailable" do
+  test "Auth App and Org sign-in sentries are retired" do
     ["PUBLIC_AUTH_SERVICE_URL", "PUBLIC_AUTH_STAFF_URL"].each do |host_key|
       host! ENV.fetch(host_key)
       https!
-      get "/sign/in/sentry", params: { entry_ref: "untrusted", ri: "jp" }
+      get "/sign/in/sentry"
 
-      assert_response :service_unavailable
-      assert_equal "Service unavailable", response.body
+      assert_response :not_found
       assert_nil response.location
-      assert_nil response.headers["Set-Cookie"]
-      assert_equal "no-referrer", response.headers["Referrer-Policy"]
     end
   end
 

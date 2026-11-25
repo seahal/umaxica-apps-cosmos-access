@@ -1,10 +1,14 @@
 # Sign-up confirmation-code resend limits
 
-Status: Deferred; recorded at the user's request on 2026-10-22. No implementation change is
-authorized by this entry. `.com` authentication was retired after this entry was recorded; this
-entry now covers `.app` only. Stored in `docs/backlog/` at the user's explicit request.
+Status: App email verification covers resend, cancellation, delivery generation and refused enqueue
+(2026-11-19). Telephone is deferred. This entry covers `.app` only.
 
-## Current findings
+App email uses the same destination bucket for initial issuance and resend. The database locks the
+current ceremony while checking the 30-second cooldown and issuing the next generation. Queued sends
+verify the current generation and admit only an active ceremony at delivery. See the
+[verification record](../../evidence/2026-11-19-app-email-otp-queue-K4N7.md).
+
+## Findings from 2026-10-22
 
 App email and telephone sign-up issuers enforce a 30-second cooldown on the candidate record under
 locks. This protects repeat issuance for one candidate and is distinct from the login resend

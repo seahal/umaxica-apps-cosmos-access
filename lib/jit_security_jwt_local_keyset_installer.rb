@@ -138,7 +138,12 @@ module JitSecurityJwtLocalKeysetInstaller
 
     ENV[active_name] = env_values.fetch("active_kid")
     ENV[private_name] = env_values.fetch("private_key")
-    ENV[public_name] = env_values.fetch("public_keyset")
+    # Base RPs sign in Governance. The operator may pin their public JWKS
+    # without importing the RP's private key into this process.
+    base_rp = %w(BASE_RP_APP_WW BASE_RP_ORG_WW).include?(namespace)
+    unless base_rp && JitSecurityJwtKeySource.new.value(public_name).present?
+      ENV[public_name] = env_values.fetch("public_keyset")
+    end
     true
   end
 

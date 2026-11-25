@@ -27,14 +27,16 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
       oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
     )
     other_realm_root = OperatorToken.create!(
-      authentication_epoch: 0, subject_public_id: "existing-operator-one", device_session: OperatorDeviceSession.create!(
+      authentication_epoch: 0,
+      subject_public_id: "existing-operator-one",
+      device_session: OperatorDeviceSession.create!(
         subject_public_id: "existing-operator-one",
       ), staff_token_kind_id: OperatorTokenKind::BROWSER_WEB,
       staff_token_status_id: OperatorTokenStatus::ACTIVE, discard_at: 2.days.from_now,
     )
     other_realm_grant = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: other_realm_root.id, oidc_client_id: ORG_CLIENT_ID,
-      oidc_scope: "openid", oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_scope: "openid", oidc_jti: SecureRandom.uuid, refresh_token_expires_at: other_realm_root.discard_at,
     )
     refresh_token = target.issue_refresh_token!
     endpoint = OidcIssuer.revocation_endpoint("client")
@@ -77,18 +79,20 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
     host! host
     https!
     root = OperatorToken.create!(
-      authentication_epoch: 0, subject_public_id: "existing-operator-one", device_session: OperatorDeviceSession.create!(
+      authentication_epoch: 0,
+      subject_public_id: "existing-operator-one",
+      device_session: OperatorDeviceSession.create!(
         subject_public_id: "existing-operator-one",
       ), staff_token_kind_id: OperatorTokenKind::BROWSER_WEB,
       staff_token_status_id: OperatorTokenStatus::ACTIVE, discard_at: 2.days.from_now,
     )
     target = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: ORG_CLIENT_ID, oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     sibling = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: "warp-org-jp", oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     other_realm_root = ClientToken.create!(
       authentication_epoch: 0, subject_public_id: "existing-client-two", device_session: ClientDeviceSession.create!(
@@ -154,22 +158,34 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
     )
     target_refresh = target.issue_refresh_token!
     stop_count = OpAppAuthorityStop.where(authority_evidence_ref: "oauth_revocation:#{APP_CLIENT_ID}").count
+    now = Time.current
+    issuer_namespace = OidcClientRegistry.jwt_namespace_for(APP_CLIENT_ID)
     valid_assertion = OidcClientAssertionJwt.issue(client_id: APP_CLIENT_ID, token_url: endpoint)
     wrong_key_assertion = OidcClientAssertionJwt.issue(
       client_id: ORG_CLIENT_ID, token_url: OidcIssuer.revocation_endpoint("operator"),
     )
-    wrong_audience_assertion = OidcClientAssertionJwt.issue(client_id: APP_CLIENT_ID, token_url: token_endpoint)
+    wrong_audience_assertion = JitSecurityJwtKeyring.encode(
+      {
+        "iss" => APP_CLIENT_ID,
+        "sub" => APP_CLIENT_ID,
+        "aud" => token_endpoint,
+        "jti" => SecureRandom.uuid,
+        "iat" => now.to_i,
+        "exp" => (now + OidcClientAssertionJwt::TTL).to_i,
+        "typ" => OidcClientAssertionJwt::TOKEN_TYPE,
+      },
+      typ: OidcClientAssertionJwt::TOKEN_TYPE,
+      issuer_id: "oidc_client:#{issuer_namespace}",
+    )
     expired_assertion = OidcClientAssertionJwt.issue(
       client_id: APP_CLIENT_ID, token_url: endpoint, now: Time.current - OidcClientAssertionJwt::TTL - 1.second,
     )
-    now = Time.current
-    issuer_namespace = OidcClientRegistry.jwt_namespace_for(APP_CLIENT_ID)
     issuer_id = "oidc_client:#{issuer_namespace}"
     wrong_subject_assertion = JitSecurityJwtKeyring.encode(
       {
         "iss" => APP_CLIENT_ID,
         "sub" => "warp-app-jp",
-        "aud" => endpoint,
+        "aud" => OidcIssuer.for_resource_type("client"),
         "jti" => SecureRandom.uuid,
         "iat" => now.to_i,
         "exp" => (now + 5.minutes).to_i,
@@ -181,7 +197,7 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
       {
         "iss" => "warp-app-jp",
         "sub" => APP_CLIENT_ID,
-        "aud" => endpoint,
+        "aud" => OidcIssuer.for_resource_type("client"),
         "jti" => SecureRandom.uuid,
         "iat" => now.to_i,
         "exp" => (now + 5.minutes).to_i,
@@ -245,14 +261,16 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
     https!
     endpoint = OidcIssuer.revocation_endpoint("operator")
     root = OperatorToken.create!(
-      authentication_epoch: 0, subject_public_id: "existing-operator-one", device_session: OperatorDeviceSession.create!(
+      authentication_epoch: 0,
+      subject_public_id: "existing-operator-one",
+      device_session: OperatorDeviceSession.create!(
         subject_public_id: "existing-operator-one",
       ), staff_token_kind_id: OperatorTokenKind::BROWSER_WEB,
       staff_token_status_id: OperatorTokenStatus::ACTIVE, discard_at: 2.days.from_now,
     )
     target = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: ORG_CLIENT_ID, oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     target_refresh = target.issue_refresh_token!
     stop_count = OpOrgAuthorityStop.where(authority_evidence_ref: "oauth_revocation:#{ORG_CLIENT_ID}").count
@@ -397,14 +415,16 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
     https!
     endpoint = OidcIssuer.revocation_endpoint("operator")
     root = OperatorToken.create!(
-      authentication_epoch: 0, subject_public_id: "existing-operator-one", device_session: OperatorDeviceSession.create!(
+      authentication_epoch: 0,
+      subject_public_id: "existing-operator-one",
+      device_session: OperatorDeviceSession.create!(
         subject_public_id: "existing-operator-one",
       ), staff_token_kind_id: OperatorTokenKind::BROWSER_WEB,
       staff_token_status_id: OperatorTokenStatus::ACTIVE, discard_at: 2.days.from_now,
     )
     target = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: ORG_CLIENT_ID, oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     stop_count = OpOrgAuthorityStop.where(authority_evidence_ref: "oauth_revocation:#{ORG_CLIENT_ID}").count
     assertion = OidcClientAssertionJwt.issue(client_id: ORG_CLIENT_ID, token_url: endpoint)
@@ -608,14 +628,16 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
       oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
     )
     other_realm_root = OperatorToken.create!(
-      authentication_epoch: 0, subject_public_id: "existing-operator-one", device_session: OperatorDeviceSession.create!(
+      authentication_epoch: 0,
+      subject_public_id: "existing-operator-one",
+      device_session: OperatorDeviceSession.create!(
         subject_public_id: "existing-operator-one",
       ), staff_token_kind_id: OperatorTokenKind::BROWSER_WEB,
       staff_token_status_id: OperatorTokenStatus::ACTIVE, discard_at: 2.days.from_now,
     )
     other_realm_grant = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: other_realm_root.id, oidc_client_id: ORG_CLIENT_ID,
-      oidc_scope: "openid", oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_scope: "openid", oidc_jti: SecureRandom.uuid, refresh_token_expires_at: other_realm_root.discard_at,
     )
     target.issue_refresh_token!
     sibling_refresh = sibling.issue_refresh_token!
@@ -626,7 +648,7 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
            base_session_public_id: root.public_id, oidc_sid: target.public_id, oidc_jti: SecureRandom.uuid,
            expires_at: 1.minute.from_now, scopes: ["openid"], issuer: OidcIssuer.for_client(client),
            audiences: [client.aud], jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_client(client),
-           subject: "cli_#{root.device_session.subject_public_id}", client_id: APP_CLIENT_ID,
+           subject: PublicId.generate, client_id: APP_CLIENT_ID,
     )
     invalid_targets = [
       target.public_id, "#{target.public_id}:wrong-verifier", sibling_refresh, other_realm_refresh,
@@ -765,18 +787,20 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
     host! host
     https!
     root = OperatorToken.create!(
-      authentication_epoch: 0, subject_public_id: "existing-operator-one", device_session: OperatorDeviceSession.create!(
+      authentication_epoch: 0,
+      subject_public_id: "existing-operator-one",
+      device_session: OperatorDeviceSession.create!(
         subject_public_id: "existing-operator-one",
       ), staff_token_kind_id: OperatorTokenKind::BROWSER_WEB,
       staff_token_status_id: OperatorTokenStatus::ACTIVE, discard_at: 2.days.from_now,
     )
     target = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: ORG_CLIENT_ID, oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     foreign = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: "warp-org-jp", oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     app_root = ClientToken.create!(
       authentication_epoch: 0, subject_public_id: "existing-client-two", device_session: ClientDeviceSession.create!(
@@ -802,7 +826,7 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
       issuer: OidcIssuer.for_client(client),
       audiences: [client.aud],
       jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_client(client),
-      subject: "opr_#{root.device_session.subject_public_id}",
+      subject: "FEDCBA9876543210",
       client_id: ORG_CLIENT_ID,
     )
     target_refresh = target.issue_refresh_token!
@@ -945,18 +969,20 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
     host! host
     https!
     root = OperatorToken.create!(
-      authentication_epoch: 0, subject_public_id: "existing-operator-one", device_session: OperatorDeviceSession.create!(
+      authentication_epoch: 0,
+      subject_public_id: "existing-operator-one",
+      device_session: OperatorDeviceSession.create!(
         subject_public_id: "existing-operator-one",
       ), staff_token_kind_id: OperatorTokenKind::BROWSER_WEB,
       staff_token_status_id: OperatorTokenStatus::ACTIVE, discard_at: 2.days.from_now,
     )
     target = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: ORG_CLIENT_ID, oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     sibling = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: "warp-org-jp", oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     refresh_token = target.issue_refresh_token!
     endpoint = OidcIssuer.revocation_endpoint("operator")
@@ -1084,14 +1110,16 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "injected assertion store failure"
 
     root = OperatorToken.create!(
-      authentication_epoch: 0, subject_public_id: "existing-operator-one", device_session: OperatorDeviceSession.create!(
+      authentication_epoch: 0,
+      subject_public_id: "existing-operator-one",
+      device_session: OperatorDeviceSession.create!(
         subject_public_id: "existing-operator-one",
       ), staff_token_kind_id: OperatorTokenKind::BROWSER_WEB,
       staff_token_status_id: OperatorTokenStatus::ACTIVE, discard_at: 2.days.from_now,
     )
     target = OpOrgGrant.create!(
       authentication_epoch: 0, operator_token_id: root.id, oidc_client_id: ORG_CLIENT_ID, oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: 1.day.from_now,
+      oidc_jti: SecureRandom.uuid, refresh_token_expires_at: root.discard_at,
     )
     target_refresh = target.issue_refresh_token!
     lookup_body = {
@@ -1193,18 +1221,25 @@ class VisaOauthRevocationsControllerTest < ActionDispatch::IntegrationTest
     flag = FqdnAvailabilityRegistry.flag_name_for(slot)
     Flipper.disable(flag)
 
-    post(
-      visa_app_oauth_revocation_url(host:), params: {
-        token: "unknown-token",
-        client_id: APP_CLIENT_ID,
-        client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE,
-        client_assertion: "unverified-assertion",
-      }, headers: { "Sec-Fetch-Site" => nil },
-    )
+    %w(text/plain application/json).each do |media_type|
+      post(
+        visa_app_oauth_revocation_url(host:), params: {
+          token: "unknown-token",
+          client_id: APP_CLIENT_ID,
+          client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE,
+          client_assertion: "unverified-assertion",
+        }, headers: { "Accept" => media_type, "Sec-Fetch-Site" => nil },
+      )
 
-    assert_response :service_unavailable
-    assert_includes response.headers.fetch("Cache-Control"), "no-store"
-    assert_equal "fqdn_unavailable", response.parsed_body.fetch("error")
+      assert_response :service_unavailable
+      assert_includes response.headers.fetch("Cache-Control"), "no-store"
+      assert_equal media_type, response.media_type
+      if media_type == "application/json"
+        assert_equal "fqdn_unavailable", response.parsed_body.fetch("error")
+      else
+        assert_equal I18n.t("errors.fqdn_availability.unavailable"), response.body
+      end
+    end
   ensure
     Flipper.enable(flag) if flag
   end

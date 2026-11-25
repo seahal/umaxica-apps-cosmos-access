@@ -23,6 +23,10 @@ Observed 2026-11-13: ES384 is fixed in `lib/jit_security_jwt_keyring.rb`,
 `app/adapters/governance_revocation_command_verifier.rb`. The Jump gateway's key is already PS256
 (RSA 3072).
 
+Follow-up (2026-11-23): The separate
+[`Governance push-removal work order`](2026-11-14-governance-revocation-push-removal-work-order.md)
+removed the Governance verifier and its callers; they are no longer part of this migration's scope.
+
 ## Scope
 
 In scope (first-party JWTs): every token Access issues (Jump `rt`, ID tokens, RFC 9068 access

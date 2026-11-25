@@ -128,58 +128,84 @@ Production should source private material from the production secret backend. Ra
 acceptable for development and test. Only currently deployed Visa APP/ORG and Auth APP/ORG
 namespaces are in local rotation scope; external RP key material remains with each RP owner.
 
-## Rotation Procedure
+## Rotation Procedure (maintenance window)
 
-1. Generate an unencrypted RSA 3072-bit or larger private key in PKCS#8 format.
-2. Choose a globally unique `kid` identifying the PS256 key generation, for example
-   `visa-app-ps256-prod-2026-11-a`.
-3. Store the new private key in the secret backend.
-4. Publish the new public JWK as a grace key.
-5. Deploy and confirm boot validation passes.
-6. Switch the relevant `ACTIVE_KID` to the new `kid`.
-7. Deploy all signers.
-8. Confirm new tokens use the new `kid`.
-9. Keep old public keys until `max token TTL + leeway + CDN max stale`.
-10. Remove old public keys after the grace window.
+Owner decision (2026-11-20): Visa/Auth signing-key rotation runs inside a planned maintenance
+window. Announce a 90-minute window, keep the actual stop to 60 minutes, and finish the work in
+about 45 minutes so the remaining time is buffer. The window replaces the 1 h 5 min publication wait
+of D-144: the wait existed only because RPs could still hold a JWKS without the new key while it was
+already signing. During the window nothing is issued or verified, every first-party RP is restarted
+(their JWKS caches, such as Governance's `OidcOpJwksClient`, live in process memory), and CDN caches
+are purged, so no RP can start with a stale JWKS.
 
-Current old-kid verification windows are:
+Preconditions (before the window):
 
-- Auth access JWT:
-  `Security::TokenLifetimes::AUTH_ACCESS_JWT_TTL + JWKS_ROTATION_LEEWAY + CDN_STALE_LEEWAY`.
-- Preference JWT:
-  `SecurityJwtPreferenceTokenCodec::ANONYMOUS_REALM_TOKEN_TTL + JWKS_ROTATION_LEEWAY + CDN_STALE_LEEWAY`
-  (400 days plus the operational grace windows).
-- OIDC ID Token:
-  `Security::TokenLifetimes::OIDC_ID_TOKEN_TTL + JWKS_ROTATION_LEEWAY + CDN_STALE_LEEWAY`.
-- JumpRT: `Security::TokenLifetimes::JUMP_RT_TTL + JWKS_ROTATION_LEEWAY + CDN_STALE_LEEWAY`.
-- External RP OIDC `state`: each RP owner keeps its old public key verifiable for at least 30
-  minutes plus `CLOCK_SKEW_LEEWAY_SECONDS` after rotating its `oidc_client:<namespace>` key, so
-  every in-flight signed `state` can finish or fail closed
-  (`adr/rp-oidc-state-and-return-target.md`, D-150). Access does not rotate or publish those RP
-  private keys.
+- Every first-party RP that verifies Visa/Auth tokens is listed and its owner is available to stop
+  and restart it inside the window. A third-party RP that cannot be restarted needs the
+  pre-publication path below instead.
+- Generate the new key in advance: RSA 3072-bit or larger, PKCS#8, globally unique `kid` (for
+  example `visa-app-ps256-prod-2026-11-a`), stored in the secret backend as a new, not yet active
+  version. This moves the slowest step out of the window.
+- Prepare the configuration change (`ACTIVE_KID`, private key, public keyset) and the release.
 
-Publication lead time (D-144): publish a new Visa OP signing key in the JWKS at least
-`CACHE_TTL + MAX_STALE_TTL` (1 h 5 min) before it signs anything, so every RP cache already holds
-it. The same lead time applies to any OP namespace that is still deployed during a staged rollout.
+Inside the window (target times from the stop):
 
-Before removing an old external RP state key, the RP owner confirms that the last issued state is
-older than `30.minutes + CLOCK_SKEW_LEEWAY_SECONDS`, all RP callback workers have reloaded the new
-public key, and the RP callback's unknown-`kid` path is fail-closed. Before removing an old Visa
-signing key, confirm the 1 h 5 min publication interval and a successful Discovery/JWKS read from
-every participating RP. Record the exact key IDs, deployment revision and verification time in the
-release evidence; never delete a key solely because the active signer changed.
+1. T+0: Put Access and every first-party RP into maintenance. Stop issuing and accepting tokens.
+2. T+5: Apply the prepared configuration in one deployment: new `ACTIVE_KID`, its private key, and a
+   public keyset that contains the new public JWK. Keep the old public JWK only for token families
+   whose lifetime outlasts the window (see the table below).
+3. T+15: Confirm boot validation passes and `/.well-known/jwks.json` serves the new `kid`.
+4. T+20: Purge CDN caches for the JWKS and discovery documents of every rotated namespace.
+5. T+25: Restart every first-party RP so no process keeps an old JWKS.
+6. T+30: Verify: a sign-in through Base and through `umaxica-apps-mock-oidc` (`openid-client`)
+   succeeds, new ID Tokens and access tokens carry the new `kid`, and a token signed with the old
+   `kid` is refused where its family no longer keeps the old key.
+7. T+45: Record the old and new `kid`, the deployment revision and the verification time in the
+   release evidence. Keep the time until T+60 as buffer.
+8. T+60: Lift maintenance on Access and the RPs.
+
+Old public keys after the window:
+
+| Token family              | Lifetime                                            | Old public key after the window                                                  |
+| ------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Visa OIDC ID Token        | 5 min (`OIDC_ID_TOKEN_TTL`)                         | Remove: every token expired during the stop                                      |
+| Visa OAuth access JWT     | 5 min (`OIDC_ACCESS_JWT_TTL`) + 30 s                | Remove                                                                           |
+| Back-Channel Logout Token | 2 min (`OpLogoutTokenIssuer::LIFETIME`)             | Remove                                                                           |
+| Auth access JWT           | 5 min (`AUTH_ACCESS_JWT_TTL`)                       | Remove                                                                           |
+| Browser access JWT        | 10 min (`BROWSER_ACCESS_JWT_TTL`)                   | Remove                                                                           |
+| JumpRT                    | 30 s (`JUMP_RT_TTL`); see `jump-rt-key-rotation.md` | Remove                                                                           |
+| Preference JWT            | 400 days                                            | Keep until `ANONYMOUS_REALM_TOKEN_TTL + JWKS_ROTATION_LEEWAY + CDN_STALE_LEEWAY` |
+
+Refresh tokens and browser sessions are opaque database records, not JWTs, so users stay signed in
+across the window. Never delete an old key solely because the active signer changed.
+
+External RP OIDC `state` keys stay with each RP owner: keep the old public key verifiable for at
+least 30 minutes plus `CLOCK_SKEW_LEEWAY_SECONDS` (`adr/rp-oidc-state-and-return-target.md`, D-150).
+Access reads RP public keys from its configuration, so an RP key change needs an Access deployment;
+schedule it in the same window.
+
+Pre-publication path (only when an RP cannot be restarted in the window): publish the new public JWK
+at least `CACHE_TTL + MAX_STALE_TTL` (1 h 5 min, D-144) before the window, confirm a successful
+Discovery/JWKS read from that RP, and only then switch `ACTIVE_KID` inside the window.
 
 Old verification keys should be public JWKs only. Do not keep old private keys in production runtime
 unless rollback still requires the previous signer.
 
+Conformance testing note: Access accepts client-assertion keys of RSA 3072 bits or larger, stricter
+than FAPI's 2048-bit minimum. When configuring the OpenID conformance suite, supply your own client
+JWKs of at least 3072 bits instead of 2048-bit test keys.
+
 ## Emergency Revocation
 
-1. Add the compromised `kid` to the relevant `*_REVOKED_KIDS`.
-2. Deploy verifiers first.
-3. Install a new private key and active `kid`.
-4. Remove the compromised public key from public JWKS.
-5. Purge CDN JWKS caches.
-6. Confirm compromised `kid` is rejected.
+A compromised key is replaced in an immediate maintenance stop, because a revoked-kid setting in
+Access cannot make an RP discard a JWKS it has already cached (RPs cache up to 1 h 5 min).
+
+1. Put Access and every first-party RP into maintenance at once.
+2. Add the compromised `kid` to the relevant `*_REVOKED_KIDS`, install a new private key and
+   `ACTIVE_KID`, and remove the compromised public key from the public JWKS, in one deployment.
+3. Purge CDN JWKS and discovery caches.
+4. Restart every first-party RP so their in-memory JWKS caches are empty.
+5. Confirm the compromised `kid` is rejected by Access and by each RP, then lift maintenance.
 
 ## Rollback
 

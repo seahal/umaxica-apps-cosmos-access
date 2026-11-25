@@ -42,4 +42,22 @@ class LogrageObservabilityTest < ActiveSupport::TestCase
     assert_nil options[:trace_id]
     assert_nil options[:span_id]
   end
+
+  test "before_format strips queries from paths and relative locations and scrubs exceptions" do
+    before_format = Rails.application.config.lograge.before_format
+    result = before_format.call(
+      {
+        path: "/callback?code=authorization-code#private-fragment",
+        location: "/callback?state=private-state&rt=private-refresh#private-fragment",
+        exception: ["Failure", "token=private-token code=private-code https://example.test/callback?state=private-state"],
+      },
+      {},
+    )
+
+    assert_equal "/callback", result.fetch(:path)
+    assert_equal "/callback", result.fetch(:location)
+    assert_equal "[FILTERED] [FILTERED] https://example.test/callback", result.fetch(:exception).last
+    assert_equal "/ceremony_bindings/[FILTERED]/confirmation",
+                 ObservabilityRedactor.scrub_path("/ceremony_bindings/private-reference/confirmation?code=private")
+  end
 end

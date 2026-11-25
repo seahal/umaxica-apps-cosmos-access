@@ -28,7 +28,7 @@ unresolved gaps explicit.
 | `/oauth/userinfo`                       | Visa APP/ORG             | Per-realm OP UserInfo endpoint.                         |
 | `/oauth/revoke`                         | Visa APP/ORG             | Per-realm OP token revocation endpoint.                 |
 | `/oidc/logout`                          | Visa APP/ORG             | Per-realm OP end-session flow.                          |
-| `/edge/v0/token/dbsc`                   | Visa APP/ORG             | Per-realm DBSC registration endpoint.                   |
+| `/dbsc/session`                        | Visa APP/ORG             | Per-realm DBSC registration and renewal.                |
 | `/sign/*` and social provider callbacks | Auth APP/ORG             | Credential ceremony entry and provider callback routes. |
 
 `/oauth/*`, OIDC logout, JWKS, and DBSC are Visa-owned. Auth has no OIDC RP callback or local

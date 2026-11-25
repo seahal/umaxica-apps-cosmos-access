@@ -22,10 +22,10 @@ class DbscProofVerifier
     new(...).call
   end
 
-  def initialize(proof:, challenge:, challenge_issued_at:, now: Time.current, expected_audience: nil)
+  def initialize(proof:, challenge:, challenge_expires_at:, now: Time.current, expected_audience: nil)
     @proof = proof
     @challenge = challenge
-    @challenge_issued_at = challenge_issued_at
+    @challenge_expires_at = challenge_expires_at
     @now = now
     @expected_audience = expected_audience
   end
@@ -66,7 +66,7 @@ class DbscProofVerifier
     public_key.n.present? && public_key.n.num_bits >= RSA_MIN_KEY_BITS
   end
 
-  attr_reader :proof, :challenge, :challenge_issued_at, :now, :expected_audience
+  attr_reader :proof, :challenge, :challenge_expires_at, :now, :expected_audience
 
   def validate_claims(payload, header)
     audience = payload["aud"]
@@ -75,11 +75,11 @@ class DbscProofVerifier
     return failure("invalid_algorithm") unless ALLOWED_ALGORITHMS.include?(header["alg"].to_s)
     return failure("missing_audience") if audience.to_s.blank?
     return failure("audience_mismatch") if expected_audience.present? && audience != expected_audience
-    return failure("missing_issued_at") unless payload["iat"].is_a?(Numeric)
 
-    issued_at = payload["iat"]
-    return failure("issued_at_future") if issued_at > now.to_f + IAT_LEEWAY
-    return failure("issued_at_expired") if issued_at < now.to_f - CHALLENGE_TTL
+    if payload.key?("iat")
+      invalid_issued_at = validate_issued_at(payload["iat"])
+      return invalid_issued_at if invalid_issued_at
+    end
     # NOTICE: Checks the DBSC challenge with `==` before the caller verifies the signature. The
     # challenge is issued by the server to this client and is not a secret from it; signature
     # verification still follows. Move to secure_compare (docs/backlog/2026-11-10-core-security-review-followups.md, item 3).
@@ -88,8 +88,16 @@ class DbscProofVerifier
     nil
   end
 
+  def validate_issued_at(issued_at)
+    return failure("missing_issued_at") unless issued_at.is_a?(Numeric)
+    return failure("issued_at_future") if issued_at > now.to_f + IAT_LEEWAY
+    return failure("issued_at_expired") if issued_at < now.to_f - CHALLENGE_TTL
+
+    nil
+  end
+
   def challenge_expired?
-    challenge_issued_at.blank? || challenge_issued_at < now - CHALLENGE_TTL
+    challenge_expires_at.blank? || challenge_expires_at <= now
   end
 
   def success(payload, header)

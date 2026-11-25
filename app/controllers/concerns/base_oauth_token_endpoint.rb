@@ -8,10 +8,11 @@ module BaseOauthTokenEndpoint
 
   def create
     result = ::OidcTokenExchangeCoordinator.call(**token_exchange_arguments)
+    response.headers["DPoP-Nonce"] = result.dpop_nonce if result.dpop_nonce.present?
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
 
     if result.success?
-      response.headers["Cache-Control"] = "no-store"
-      response.headers["Pragma"] = "no-cache"
       render json: result.token_response, status: :ok
     else
       render json: { error: result.error, error_description: result.error_description },
@@ -24,6 +25,12 @@ module BaseOauthTokenEndpoint
 
   private
 
+  def render_token_counter_unavailable
+    set_oauth_cache_headers
+    Rails.logger.info(JitLogEvent.format("oidc.token.rate_limit_refused", reason: "counter_unavailable"))
+    render json: { error: "temporarily_unavailable" }, status: :service_unavailable
+  end
+
   def token_exchange_arguments
     {
       grant_type: params[:grant_type],
@@ -35,9 +42,11 @@ module BaseOauthTokenEndpoint
       client_assertion_type: params[:client_assertion_type],
       client_assertion: params[:client_assertion],
       code_verifier: params[:code_verifier],
+      scope: params[:scope],
       dpop_proof: request.headers["DPoP"],
-      token_endpoint_uri: request.original_url,
+      token_endpoint_uri: OidcIssuer.token_endpoint(oauth_token_resource_type),
       request_method: request.request_method,
+      request_id: request.request_id,
       expected_resource_type: oauth_token_resource_type,
     }
   end

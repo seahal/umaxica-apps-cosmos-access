@@ -36,47 +36,51 @@ class OidcAuthorizeRequestResolverTest < ActiveSupport::TestCase
     assert_equal "create", create_result.prompt
   end
 
-  test "accepts the registered Base App front-channel ID Token request without PKCE" do
+  test "accepts a registered Base App authorization code request with PKCE" do
     client = OidcClientRegistry.find!("base-app-ww")
     params = {
-      response_type: "id_token",
+      response_type: "code",
       client_id: client.client_id,
       redirect_uri: client.redirect_uris_by_realm.fetch("client").first,
-      state: "front-channel-state",
-      nonce: "front-channel-nonce",
-      scope: "openid profile",
+      code_challenge: @params.fetch(:code_challenge),
+      code_challenge_method: "S256",
+      state: "base-app-state",
+      nonce: "base-app-nonce",
+      scope: "openid",
     }
 
     result = OidcAuthorizeRequestResolver.call(params:, resource: nil, resource_type: "client")
 
     assert_equal client, result.client
-    assert_equal "openid profile", result.scope
+    assert_equal "openid", result.scope
   end
 
-  test "accepts the registered Base Org front-channel ID Token request without PKCE" do
+  test "accepts a registered Base Org authorization code request with PKCE" do
     client = OidcClientRegistry.find!("base-org-ww")
     params = {
-      response_type: "id_token",
+      response_type: "code",
       client_id: client.client_id,
       redirect_uri: client.redirect_uris_by_realm.fetch("operator").first,
-      state: "front-channel-state",
-      nonce: "front-channel-nonce",
-      scope: "openid profile",
+      code_challenge: @params.fetch(:code_challenge),
+      code_challenge_method: "S256",
+      state: "base-org-state",
+      nonce: "base-org-nonce",
+      scope: "openid",
     }
 
     result = OidcAuthorizeRequestResolver.call(params:, resource: nil, resource_type: "operator")
 
     assert_equal client, result.client
-    assert_equal "openid profile", result.scope
+    assert_equal "openid", result.scope
   end
 
-  test "Base clients refuse code, other clients refuse ID Tokens, and all clients refuse Hybrid types" do
+  test "all clients refuse ID Token and Hybrid response types" do
     app_client = OidcClientRegistry.find!("base-app-ww")
     org_client = OidcClientRegistry.find!("base-org-ww")
     other_client = OidcClientRegistry.find!("core-app-jp")
     requests = [
-      [app_client, "client", "code", :unsupported_response_type],
-      [org_client, "operator", "code", :unsupported_response_type],
+      [app_client, "client", "id_token", :unsupported_response_type],
+      [org_client, "operator", "id_token", :unsupported_response_type],
       [other_client, "client", "id_token", :unsupported_response_type],
       [other_client, "client", "id_token token", :unsupported_response_type],
       [other_client, "client", "code id_token", :unsupported_response_type],
@@ -96,18 +100,16 @@ class OidcAuthorizeRequestResolverTest < ActiveSupport::TestCase
         state: "front-channel-state",
         nonce: "front-channel-nonce",
       }
-      base.merge!(code_challenge: @params.fetch(:code_challenge), code_challenge_method: "S256") if
-        response_type.start_with?("code")
-
-      error = assert_raises(OidcAuthorizeRequestResolver::RequestError) do
-        OidcAuthorizeRequestResolver.call(params: base, resource: nil, resource_type:)
-      end
+      error =
+        assert_raises(OidcAuthorizeRequestResolver::RequestError) do
+          OidcAuthorizeRequestResolver.call(params: base, resource: nil, resource_type:)
+        end
 
       assert_equal expected_error.to_s, error.error
     end
   end
 
-  test "Base front-channel requests reject every PKCE parameter including blank values" do
+  test "ID Token requests are refused before PKCE parameters are considered" do
     client = OidcClientRegistry.find!("base-app-ww")
     base = {
       response_type: "id_token",
@@ -118,40 +120,46 @@ class OidcAuthorizeRequestResolverTest < ActiveSupport::TestCase
       scope: "openid profile",
     }
 
-    [
-      { code_challenge: @params.fetch(:code_challenge) },
-      { code_challenge_method: "S256" },
-      { code_challenge: "", code_challenge_method: "" },
-    ].each do |pkce_parameters|
-      error = assert_raises(OidcAuthorizeRequestResolver::RequestError) do
-        OidcAuthorizeRequestResolver.call(
-          params: base.merge(pkce_parameters), resource: nil, resource_type: "client",
-        )
+    error =
+      assert_raises(OidcAuthorizeRequestResolver::RequestError) do
+        OidcAuthorizeRequestResolver.call(params: base, resource: nil, resource_type: "client")
       end
 
-      assert_equal "invalid_request", error.error
-    end
+    assert_equal "unsupported_response_type", error.error
   end
 
-  test "Base front-channel requests require state and nonce" do
-    client = OidcClientRegistry.find!("base-app-ww")
-    base = {
-      response_type: "id_token",
-      client_id: client.client_id,
-      redirect_uri: client.redirect_uris_by_realm.fetch("client").first,
-      state: "front-channel-state",
-      nonce: "front-channel-nonce",
-      scope: "openid profile",
-    }
+  test "authorization code requests allow omitted state and nonce but reject supplied blank values" do
+    [
+      ["base-app-ww", "client"],
+      ["base-org-ww", "operator"],
+    ].each do |client_id, resource_type|
+      client = OidcClientRegistry.find!(client_id)
+      base = {
+        response_type: "code",
+        client_id: client.client_id,
+        redirect_uri: client.redirect_uris_by_realm.fetch(resource_type).first,
+        code_challenge: @params.fetch(:code_challenge),
+        code_challenge_method: "S256",
+        state: "front-channel-state",
+        nonce: "front-channel-nonce",
+        scope: "openid",
+      }
 
-    [{ state: nil }, { state: "" }, { nonce: nil }, { nonce: "" }].each do |missing_parameter|
-      error = assert_raises(OidcAuthorizeRequestResolver::RequestError) do
-        OidcAuthorizeRequestResolver.call(
-          params: base.merge(missing_parameter), resource: nil, resource_type: "client",
-        )
+      result = OidcAuthorizeRequestResolver.call(
+        params: base.except(:state, :nonce), resource: nil, resource_type:,
+      )
+
+      assert_equal client, result.client
+      [{ state: nil }, { state: "" }, { nonce: nil }, { nonce: "" }].each do |blank_parameter|
+        error =
+          assert_raises(OidcAuthorizeRequestResolver::RequestError) do
+            OidcAuthorizeRequestResolver.call(
+              params: base.merge(blank_parameter), resource: nil, resource_type:,
+            )
+          end
+
+        assert_equal "invalid_request", error.error
       end
-
-      assert_equal "invalid_request", error.error
     end
   end
 

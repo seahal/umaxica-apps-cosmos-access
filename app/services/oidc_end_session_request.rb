@@ -130,6 +130,7 @@ class OidcEndSessionRequest < ApplicationService
         resource_type: resource_type,
         jwt_issuer_id: jwt_issuer_id,
         issuer: issuer,
+        algorithm: client.id_token_signed_response_alg,
         allow_expired: true,
       )
       { client: client, payload: payload }

@@ -7,6 +7,7 @@ ja:
     cancel: キャンセル
     cancel_and_start: 取り消して新しい確認を始める
     connect: 連携する
+    confirm: 確認
     continue: 続行
     delete: 削除
     destroy: 削除
@@ -303,6 +304,7 @@ ja:
     operator: オペレーター
     operator_token: 発行元オペレータールートセッション
     option: 選択肢
+    original_location: 初回のリダイレクトURL
     org_enforcement_case_id: ORG制限措置ID
     organization: 組織
     organization_id: 組織ID
@@ -458,10 +460,37 @@ ja:
     app:
       sign:
         in:
+          resolution:
+            choose_sessions: この端末でログインするには、終了するセッションを%{count}件選択してください。
+            end_sessions_and_continue: 選択したセッションを終了してログイン
+            last_used: 最終利用日時 %{time}。
+            cancel_description: ほかのセッションはログインしたままです。
+            capacity_available: セッションを終了せずにログインを続けられます。
+            continue: ログインを続ける
+            invalid: このログインは終了しました。サービスに戻り、もう一度ログインしてください。
+            selection_unavailable: セッションを終了できませんでした。選択肢を確認して、もう一度お試しください。
+            session_label: 終了するセッション
+            session_option: セッション%{number}（ログイン日時 %{created_at}）
+            superseded: 新しいログインが開始されたため、このログインは終了しました。サービスに戻り、もう一度ログインしてください。
+            title: セッションの上限に達しました
+            unavailable: 現在、セッションを確認できません。しばらくしてからお試しください。
           limitations:
             capacity_still_full: セッション容量がまだいっぱいです。続行するには別のセッションを無効にしてください。
             invalid_or_expired: このログイン制限リンクは無効または期限切れです。
             revoke_failed: セッションを無効化できませんでした。
+    session_resolution:
+      cancel_description: ほかのセッションはログインしたままです。
+      capacity_available: セッションを終了せずにログインを続けられます。
+      choose_session: この端末でログインするには、終了するセッションを1つ選んでください。
+      continue: ログインを続ける
+      end_and_continue: 終了してログイン
+      invalid: このログインは続行できません。最初からやり直してください。
+      select_prompt: セッションを選択
+      selection_unavailable: セッションを終了できませんでした。選択肢を確認して、もう一度お試しください。
+      session_label: 終了するセッション
+      session_option: セッション%{number}（ログイン日時 %{created_at}）
+      title: セッションの上限に達しました
+      unavailable: 現在、セッションを確認できません。しばらくしてからお試しください。
   common:
     ok: OK
   controllers:
@@ -591,6 +620,7 @@ ja:
     app:
     org:
   errors:
+    application_error: リクエストを完了できませんでした。
     forbidden: アクセスが禁止されています。
     format: "%{attribute}%{message}"
     fqdn_availability:
@@ -930,8 +960,40 @@ ja:
     turnstile_failed: 検証に失敗しました。もう一度お試しください。
     user_not_found: ユーザーが見つかりません。もう一度ログインしてください。
   sign:
+    step_up:
+      choose_method: 認証方法を選択
+      description: ご依頼の操作を保護するため、続行する前に本人確認を行います。
+      title: 本人確認
+    step_up_email:
+      title: "メールコードを使う"
+      contact: "メールアドレス"
+      send_code: "コードを送る"
+    step_up_totp:
+      title: "認証アプリのコードを使う"
+      authenticator: "認証器"
+      code: "コード"
+      verify: "確認する"
+    step_up_passkey:
+      already_registered: このパスキーはこの端末に登録済みです。
+      cancelled: パスキーの要求はキャンセルされたか、時間切れになりました。もう一度お試しください。
+      checking: "パスキーを確認しています"
+      failed: "パスキーを確認できませんでした。もう一度お試しください。"
+      input_error: パスキーの要求を処理できませんでした。画面を更新して、もう一度お試しください。
+      submit: "認証結果を送信"
+      title: "パスキーで再認証"
+      unsupported: このブラウザーはパスキーに対応していません。
+      verified: "パスキーを確認しました。送信ボタンを押してください。"
+    step_up_completion:
+      title: "再認証が完了しました"
+      continue: "続ける"
     app:
       authentication:
+        identifier_fields:
+          email: メールアドレス
+          telephone: 電話番号
+        operation_unavailable: この操作はできません
+        sign_in_expired: サインインの有効期限が切れました。ご利用中のサービスに戻り、もう一度サインインをやり直してください。
+        social_link_continue: サインイン用アカウントの連携を続ける
         email:
           create:
             cooldown: しばらくしてから再度お試しください。
@@ -973,19 +1035,46 @@ ja:
           page_title: ログイン方法を選ぶ
         passkey:
           new:
+            already_registered: このパスキーはこの端末に登録済みです。
+            cancelled: パスキーの要求はキャンセルされたか、時間切れになりました。もう一度お試しください。
+            checking: パスキーを確認しています
             description: パスキーを使って安全にログインします。
+            failed: パスキーを確認できませんでした。もう一度お試しください。
+            identifier_required: メールアドレスまたは電話番号を入力してください。
+            input_error: パスキーの要求を処理できませんでした。画面を更新して、もう一度お試しください。
             page_title: パスキーでログイン
             pii_label: メールアドレスまたは電話番号
             pii_placeholder: user@example.com または +81 90 1234 5678
             submit: パスキーでログイン
+            submit_assertion: 続ける
+            unsupported: このブラウザーはパスキーに対応していません。
+            verified: パスキーを確認しました。送信ボタンを押してください。
+          registration:
+            already_registered: このパスキーはこの端末に登録済みです。
+            begin: パスキーを作成
+            checking: 認証器の応答を待っています
+            cancelled: パスキーの要求はキャンセルされたか、時間切れになりました。もう一度お試しください。
+            description: アカウントに追加するパスキーを作成してください。
+            failed: パスキーを作成できませんでした。もう一度お試しください。
+            input_error: パスキーの要求を処理できませんでした。画面を更新して、もう一度お試しください。
+            submit: 登録結果を送信
+            telephone_description: 電話番号での登録を完了するには、パスキーを作成してください。
+            title: パスキーを登録
+            unavailable: パスキー登録を利用できません。最初からやり直してください。
+            unsupported: このブラウザーはパスキーに対応していません。
+            verified: パスキーを作成しました。送信ボタンを押してください。
         recovery:
           new:
             description: 保存しているリカバリーコードを入力してアカウントへアクセスします。
             page_title: リカバリーコードを利用する
         secret:
+          create:
+            invalid: 入力を確認してください
           identifier_label: メールアドレスまたは電話番号
           invalid: Sign inできません。
           label: Secret
+          new:
+            page_title: シークレットでログイン
           submit: Sign in
           title: SecretでSign in
         secret_credential:
@@ -1005,6 +1094,18 @@ ja:
             you_have_already_logged_in: あなたはログインしています
       common:
         cancel: キャンセル
+        cancel_confirmation:
+          confirm: やめる
+          description: 入力した内容は保存されず、元のサービスに戻ります。
+          keep: 続ける
+          title: 手続きをやめますか？
+        footer:
+          copyright: "© %{year} %{brand}"
+        or: または
+        switch:
+          label: 新規登録またはログイン
+          sign_in: ログイン
+          sign_up: 新規登録
       in:
         bulletins:
           forbidden: アクセス権限がありません
@@ -1095,6 +1196,7 @@ ja:
             turnstile_validation_failed: セキュリティ検証に失敗しました。もう一度お試しください。
             verification_code_sent: 入力いただいたメールアドレスに、確認コードという6桁の数字が届きますので、入力してボタンを押してください。
           edit:
+            code_instructions: メールが届いたら、確認コードを入力してください。届かない場合は、少し待ってから再送してください。
             return_page: 戻る
             session_expired: セッションの有効期限が切れました。最初からやり直してください。
           flow:
@@ -1511,6 +1613,7 @@ ja:
     default_user_name: ユーザー
     org:
       authentication:
+        operation_unavailable: この操作はできません。
         email:
           create:
             email_not_found: 登録済みのメールアドレスが見つかりませんでした。
@@ -1593,12 +1696,20 @@ ja:
           page_title: ログイン方法を選択
         passkey:
           new:
-            description: staff の ID を使ってパスキーでログインします。
+            already_registered: このパスキーはこの端末に登録済みです。
+            cancelled: パスキーの要求はキャンセルされたか、時間切れになりました。もう一度お試しください。
+            checking: パスキーを確認しています
+            description: パスキーを使って安全にログインします。
+            failed: パスキーを確認できませんでした。もう一度お試しください。
             identifier_label: ID
             identifier_placeholder: staff の ID を入力
+            input_error: パスキーの要求を処理できませんでした。画面を更新して、もう一度お試しください。
             page_title: パスキーでログイン
             secret_credential: パスキーを紛失した場合はシークレットを使用します
             submit: パスキーでログイン
+            submit_assertion: 続ける
+            unsupported: このブラウザーはパスキーに対応していません。
+            verified: パスキーを確認しました。送信ボタンを押してください。
         recovery:
           new:
             description: 保存しているリカバリーコードを入力してアカウントへアクセスします。

@@ -23,6 +23,9 @@ SeedOrgSignFlowReferenceData.seed_into(
   ClientTokenKind, ClientTokenStatus, ClientTokenBindingMethod, ClientTokenDbscStatus,
   OperatorTokenKind, OperatorTokenStatus, OperatorTokenBindingMethod, OperatorTokenDbscStatus,
   ClientStepUpEvidenceState, OperatorStepUpEvidenceState,
+  ClientOidcAuthorizationTransactionStatus, OperatorOidcAuthorizationTransactionStatus,
+  ClientAuthAdmissionBindingStatus, OperatorAuthAdmissionBindingStatus,
+  ClientAuthCeremonySessionStatus, OperatorAuthCeremonySessionStatus,
   ClientChronicleEvent, ClientChronicleLevel, OperatorChronicleEvent, OperatorChronicleLevel,
   AppPreferenceChronicleEvent, AppPreferenceChronicleLevel,
   OrgPreferenceChronicleEvent, OrgPreferenceChronicleLevel,
@@ -102,3 +105,16 @@ end
 # hosts its own routes declare. Production is untouched (this file returns above) -- switching a
 # public FQDN on stays an explicit operator decision made through the Flipper UI.
 FqdnAvailabilityRegistry.flag_names.each { |feature_name| Flipper.enable(feature_name) }
+
+# Enable each entry, social ceremony and path switch on first registration and preserve operator
+# choices on later seed runs. Without the entry switches `/sign/in` and `/sign/up` show the
+# unavailable notice on a freshly seeded development database.
+sign_entry_features = %i(
+  sign_in_available_app sign_up_available_app sign_in_available_org sign_up_available_org
+  social_ceremony_app_apple social_ceremony_app_google social_ceremony_org_entra
+)
+registered_features = Flipper.features.map(&:key).to_set
+[*sign_entry_features, *FeatureFlags::AUTH_PATH_AVAILABILITY.keys].each do |feature_name|
+  FeatureFlags.fetch(feature_name)
+  Flipper.enable(feature_name) unless registered_features.include?(feature_name.to_s)
+end

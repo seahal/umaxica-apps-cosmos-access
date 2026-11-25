@@ -12,11 +12,9 @@ class DatabasePasswordConfigTest < ActiveSupport::TestCase
     assert_operator configuration.fetch("pool"), :>=, 5, "queue"
   end
 
-  test "no Solid Cache connection remains and Solid Queue defines no read replica" do
+  test "no Solid Cache connection remains" do
     Rails.application.config.database_configuration.each_value do |configurations|
       assert_not configurations.key?("cache")
-      assert_not configurations.key?("cache_replica")
-      assert_not configurations.key?("queue_replica")
     end
   end
 

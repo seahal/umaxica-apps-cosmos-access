@@ -28,7 +28,19 @@ class OpExistingSessionRefreshTest < ActiveSupport::TestCase
         oidc_nonce: "existing-nonce",
         refresh_token_expires_at: 1.hour.from_now,
       )
+      original_thumbprint = SecureRandom.urlsafe_base64(32, padding: false)
+      grant.update!(dpop_jkt: original_thumbprint)
       refresh = grant.issue_refresh_token!
+      digest = grant.refresh_token_digest
+      generation = grant.refresh_generation
+      endpoint = OidcIssuer.token_endpoint(type)
+      proof_key = OpenSSL::PKey::RSA.generate(3072)
+      proof_jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
+      thumbprint = JitSecurityJwtThumbprintCalculator.calculate(proof_jwk)
+      proof = JWT.encode(
+        { htm: "POST", htu: endpoint, iat: Time.current.to_i, jti: SecureRandom.uuid },
+        proof_key, "PS256", { typ: "dpop+jwt", jwk: proof_jwk },
+      )
       assertion = OidcClientRegistry::AssertionAuthenticationResult.new(
         authenticated: true, client: client, step_up_claims_state: :none, step_up_expectation: nil,
       )
@@ -43,7 +55,7 @@ class OpExistingSessionRefreshTest < ActiveSupport::TestCase
               client_id: client.client_id,
               client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE,
               client_assertion: "externally-verified-client-assertion",
-              token_endpoint_uri: OidcIssuer.token_endpoint(type),
+              token_endpoint_uri: endpoint, dpop_proof: proof,
               expected_resource_type: type,
             )
           end
@@ -59,10 +71,16 @@ class OpExistingSessionRefreshTest < ActiveSupport::TestCase
         issuer: OidcIssuer.for_resource_type(type),
       )
 
-      assert_equal "#{OidcSubject.prefix_for(type)}_#{root.device_session.subject_public_id}", claims.fetch("sub")
+      assert_equal root.device_session.subject_public_id, claims.fetch("sub")
       assert_equal type, claims.fetch("act")
-      assert_not_equal refresh, result.token_response.fetch(:refresh_token)
-      assert_operator grant.reload.refresh_generation, :>, 0
+      assert_equal refresh, result.token_response.fetch(:refresh_token)
+      assert_equal "DPoP", result.token_response.fetch(:token_type)
+      payload = JWT.decode(result.token_response.fetch(:access_token), nil, false).first
+
+      assert_not_equal original_thumbprint, thumbprint
+      assert_equal thumbprint, payload.fetch("cnf").fetch("jkt")
+      assert_equal digest, grant.reload.refresh_token_digest
+      assert_equal generation, grant.refresh_generation
     end
   end
 end

@@ -20,14 +20,4 @@ class RoutingEntrypointsTest < ActiveSupport::TestCase
     assert_equal "unknown_hosts", root_route[:controller]
     assert_equal "show", root_route[:action]
   end
-
-  test "Turbo Native history routes are not exposed" do
-    route_names = Rails.application.routes.named_routes.names
-
-    assert_empty route_names & %w(
-      turbo_recede_historical_location
-      turbo_resume_historical_location
-      turbo_refresh_historical_location
-    )
-  end
 end

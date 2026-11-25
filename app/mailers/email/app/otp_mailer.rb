@@ -4,7 +4,7 @@
 module Email::App
   class OtpMailer < ApplicationMailer
     self.delivery_job = OtpMailDeliveryJob
-    default from: "otp@umaxica.app"
+    default from: -> { ENV.fetch("SMTP_FROM_ADDRESS_APP_OTP") }
 
     layout "email/application"
 
@@ -32,6 +32,9 @@ module Email::App
     private
 
     def require_governance_delivery_authority!
+      return deliver_current_signup_email_otp { yield } if params[:purpose].to_s == "sign_up"
+      return deliver_current_signin_email_otp { yield } if params[:purpose].to_s == "sign_in"
+
       AuthEmailOtpDeliveryBindingValue.for(
         purpose: params[:purpose], auth_ceremony_session_ref: params[:auth_ceremony_session_ref],
         auth_email_otp_generation: params[:auth_email_otp_generation],
@@ -50,6 +53,23 @@ module Email::App
         email_otp_generation: params[:email_otp_generation],
       )
       raise GovernanceLookupUnavailableError, "Governance Email OTP delivery authority is unavailable"
+    end
+
+    def deliver_current_signin_email_otp(&)
+      binding = AuthEmailOtpDeliveryBindingValue.for(
+        purpose: params[:purpose], auth_ceremony_session_ref: params[:auth_ceremony_session_ref],
+        auth_email_otp_generation: params[:auth_email_otp_generation],
+      )
+      EmailSignInOtpDeliveryGuard.call(binding:, destination: params[:email_address], code: @pass_code, &)
+    end
+
+    def deliver_current_signup_email_otp(&)
+      binding = EmailSignUpOtpDeliveryBindingValue.for(
+        purpose: params[:purpose], sign_up_flow_ref: params[:sign_up_flow_ref],
+        sign_up_email_transaction_ref: params[:sign_up_email_transaction_ref],
+        sign_up_email_otp_generation: params[:sign_up_email_otp_generation],
+      )
+      EmailSignUpOtpDeliveryGuard.call(binding:, destination: params[:email_address], code: @pass_code, &)
     end
 
     def reject_plaintext_verification_token!

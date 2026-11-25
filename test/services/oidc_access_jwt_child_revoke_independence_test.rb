@@ -6,6 +6,11 @@ require "test_helper"
 class OidcAccessJwtChildRevokeIndependenceTest < ActiveSupport::TestCase
   self.fixture_table_names = %w(client_tokens client_device_sessions)
 
+  setup do
+    @proof_key = OpenSSL::PKey::RSA.generate(3072)
+    @proof_jwk = JWT::JWK.new(@proof_key.public_key).export.stringify_keys
+  end
+
   test "Access JWT TTL is five minutes with thirty-second leeway" do
     assert_equal 5.minutes, SecurityTokenLifetimes::OIDC_ACCESS_JWT_TTL
     assert_equal 30, SecurityTokenLifetimes::OIDC_ACCESS_JWT_CLOCK_LEEWAY_SECONDS
@@ -125,18 +130,33 @@ class OidcAccessJwtChildRevokeIndependenceTest < ActiveSupport::TestCase
       scopes: %w(openid),
       issuer: OidcIssuer.for_resource_type("client"),
       audiences: [rp_client.aud],
-      subject: "cli_#{root.device_session.subject_public_id}",
+      subject: root.device_session.subject_public_id,
       authentication_context: root.strict_authentication_context_value.to_s,
       jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"),
       client_id: rp_client.client_id,
+      dpop_jkt: JitSecurityJwtThumbprintCalculator.calculate(@proof_jwk),
     )
   end
 
   def authenticate(access_token)
+    host = OidcIssuer.host_for_resource_type("client")
+    uri = "https://#{host}/oauth/userinfo"
+    claims = {
+      htm: "GET",
+      htu: uri,
+      iat: Time.current.to_i,
+      jti: SecureRandom.uuid,
+      ath: Base64.urlsafe_encode64(Digest::SHA256.digest(access_token), padding: false),
+    }
+    proof = JWT.encode(claims, @proof_key, "PS256", { typ: "dpop+jwt", jwk: @proof_jwk })
     OidcAccessTokenAuthenticator.call(
       access_token: access_token,
       resource_type: "client",
-      host: OidcIssuer.host_for_resource_type("client"),
+      host: host,
+      authorization_scheme: "DPoP",
+      dpop_proof: proof,
+      request_method: "GET",
+      request_uri: uri,
     )
   end
 end

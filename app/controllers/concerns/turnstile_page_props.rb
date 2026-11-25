@@ -1,13 +1,10 @@
 # typed: false
 # frozen_string_literal: true
 
-# Serializes the Cloudflare Turnstile widget configuration an Inertia page needs to draw a challenge.
+# Builds the Cloudflare Turnstile widget configuration used by Auth ceremony views.
 #
-# The ERB partials `shared/_cloudflare_turnstile_stealth` and `shared/_cloudflare_turnstile_visible`
-# read the site key inside the view. An Inertia page has no view, so the same lookup happens here and
-# travels as a prop. Only the *site* key crosses the boundary; it is public by design and is already
-# published in the rendered HTML today. The secret key and the verification of the returned token
-# stay entirely server side, and this concern changes neither.
+# The site key is public and appears in the rendered HTML. The secret key and verification of the
+# returned token stay entirely server side, and this concern changes neither.
 module TurnstilePageProps
   extend ActiveSupport::Concern
 

@@ -26,8 +26,8 @@ class DpopProofStatePurgeJob < ApplicationJob
     now = Time.current
 
     PURGEABLE_MODELS.each do |model|
-      # delete_all routes to the model's connection; force the writing role so
-      # the deletes never land on a read replica.
+      # delete_all routes to the model's connection; select the writing role for
+      # this maintenance operation.
       ActiveRecord::Base.connected_to(role: :writing) do
         model.where(model.arel_table[:expires_at].lt(now))
           .in_batches(of: batch_size)

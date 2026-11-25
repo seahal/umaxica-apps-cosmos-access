@@ -40,7 +40,8 @@ separate database step. There is deliberately no `cache` database: application c
 Valkey-backed (`CACHE_REDIS_URL`) and non-authoritative.
 
 Application and library reads use primary connections. Automatic role switching and explicit
-application `:reading` blocks are absent; retained replica connection definitions remain unchanged.
+application `:reading` blocks are absent; each configured model maps its Rails reading role to the
+same connection as writing, and Access defines no separate PostgreSQL read-replica connections.
 
 ## Quality Goals
 

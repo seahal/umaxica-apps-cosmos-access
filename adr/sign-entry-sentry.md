@@ -16,6 +16,9 @@ proposals are not accepted by this record. The investigation behind it is
 monitoring SDK (`sentry-ruby`, `sentry-rails`, `config/initializers/sentry.rb`), whose top-level
 `::Sentry` constant this application already loads.
 
+> Current terminology: [Sign Entry Availability](sign-flow-terminology.md). The flag keys
+> remain the same. The paths below describe the original deployment.
+
 ## Context
 
 Before WU-29, operators could close new registration per surface through

@@ -29,16 +29,13 @@ if Rails.env.development?
   end
 
   # PgHero builds one anonymous ActiveRecord model per database with a plain
-  # `establish_connection`, which registers a pool for the writing role only. The
-  # DatabaseSelector middleware (config/initializers/multi_db.rb) wraps every GET in
-  # `connected_to(role: :reading)`, and a model without a reading pool raises
-  # ActiveRecord::ConnectionNotDefined there, the same reason Flipper's model declares
-  # both roles in config/initializers/flipper.rb.
+  # `establish_connection`, which registers a pool for the writing role only. Its
+  # reading role is mapped to the same configured primary so explicit reading-role
+  # calls remain supported without a separate database connection.
   #
   # Each PgHero database resolves from a config/database.yml entry (PgHero's default
   # config maps every ActiveRecord configuration to a `spec`), so both roles point at
-  # that same entry. PgHero only ever reads through these models, and the replica
-  # entries stay read-only at the PostgreSQL level.
+  # that same primary entry. PgHero only ever reads through these models.
   PgHero.databases.each_value do |database|
     spec = database.config["spec"]
     next if spec.blank?

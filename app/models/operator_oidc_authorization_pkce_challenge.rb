@@ -8,7 +8,8 @@ class OperatorOidcAuthorizationPkceChallenge < OpBaseOrgRecord
              class_name: "OperatorOidcAuthorizationTransaction",
              inverse_of: :pkce_challenge
 
-  validates :code_challenge, format: { with: OidcAuthorizeRequestResolver::CODE_CHALLENGE_PATTERN }
-  validates :code_challenge_method, inclusion: { in: ["S256"] }
+  validates :code_challenge, presence: true, length: { is: 43 },
+                             format: { with: OidcAuthorizeRequestResolver::CODE_CHALLENGE_PATTERN }
+  validates :code_challenge_method, inclusion: { in: ["S256"] }, length: { maximum: 8 }
   validates :oidc_authorization_transaction_id, uniqueness: true
 end

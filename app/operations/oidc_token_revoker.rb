@@ -78,8 +78,6 @@ class OidcTokenRevoker < ApplicationService
       return false if client_assertion.present? || client_assertion_type.present?
 
       OidcClientRegistry.authenticate(client_id, client_secret)
-    when "none"
-      client_secret.blank? && client_assertion.blank? && client_assertion_type.blank?
     else
       false
     end
@@ -108,7 +106,7 @@ class OidcTokenRevoker < ApplicationService
     client = OidcClientRegistry.find(client_id)
     return false unless client
 
-    payload = AuthenticationTokenService.decode_allow_expired(
+    payload = AuthenticationTokenService.decode(
       token,
       host: host.presence || OidcIssuer.host_for_client(client),
       resource_type: client_resource_type,
@@ -127,7 +125,10 @@ class OidcTokenRevoker < ApplicationService
       payload["sid"],
     )
     return false unless token_record&.oidc_client_id == client_id
-    return false unless token_jti_matches?(token_record, payload)
+    return false unless token_record.matches_access_token_claims?(payload)
+
+    now = token_record.class.database_now
+    return false unless payload.fetch("exp") > now.to_i && token_record.active?(now)
 
     RpSessionRevoker.call(
       scope: :rp_session, record: token_record, cause: "token_revocation",
@@ -150,17 +151,6 @@ class OidcTokenRevoker < ApplicationService
     context.connected_to(role: :writing) do
       rp_session_class.find_by(public_id: sid)
     end
-  end
-
-  def token_jti_matches?(token_record, payload)
-    return false unless token_record.has_attribute?(:oidc_jti)
-    return false if token_record.oidc_jti.blank?
-
-    expected = token_record.oidc_jti.to_s
-    actual = payload["jti"].to_s
-    return false unless expected.bytesize == actual.bytesize
-
-    ActiveSupport::SecurityUtils.secure_compare(expected, actual)
   end
 
   def rp_session_context_and_class(resource_type)

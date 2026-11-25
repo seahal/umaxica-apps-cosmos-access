@@ -258,6 +258,11 @@ pre-deployment cutover of `/web/v0/{theme,cookie}` to `/api/v0/preferences/{them
 only clients were this repository's own browser code and moved in the same change; it is not a
 precedent for removing an endpoint that has a deployed client.
 
+The owner-directed 2026-11-23 removal of Visa App and Org `/api/v0/revocation_commands` is a
+separate one-time exception. The unfinished Governance push receiver was removed ahead of its
+replacement, without a deprecation window; no replacement endpoint was introduced. This records
+that specific decision and does not change the retirement rule for other endpoints.
+
 ## Authentication
 
 - Browser clients authenticate with the first-party cookie transport

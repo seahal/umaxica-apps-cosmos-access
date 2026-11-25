@@ -42,17 +42,6 @@ class DeviceSessionableTest < ActiveSupport::TestCase
     assert_predicate revoked_by_time, :revoked?
   end
 
-  test "dbsc bound and fallback predicates reflect bound timestamp" do
-    fallback = ClientDeviceSession.new
-    bound = ClientDeviceSession.new(dbsc_bound_at: Time.current)
-
-    assert_predicate fallback, :fallback_session?
-    assert_not_predicate fallback, :dbsc_bound?
-
-    assert_predicate bound, :dbsc_bound?
-    assert_not_predicate bound, :fallback_session?
-  end
-
   test "revoke! persists revoked state and reason without replacing existing revoked_at" do
     revoked_at = 1.hour.ago
     session = ClientDeviceSession.create!(
@@ -67,20 +56,5 @@ class DeviceSessionableTest < ActiveSupport::TestCase
     assert_equal DeviceSessionable::STATUS_REVOKED, session.reload.status_id
     assert_equal "manual_review", session.revoke_reason
     assert_equal revoked_at.to_i, session.revoked_at.to_i
-  end
-
-  test "bind_dbsc! persists session digest and public key thumbprint" do
-    session = ClientDeviceSession.create!(
-      subject_public_id: "historical-subject", current_refresh_token: @token,
-      status_id: DeviceSessionable::STATUS_ACTIVE,
-    )
-
-    session.bind_dbsc!(session_id: "dbsc-session-id", public_key_thumbprint: "thumbprint")
-
-    session.reload
-
-    assert_predicate session, :dbsc_bound?
-    assert_equal "thumbprint", session.dbsc_public_key_thumbprint
-    assert_equal ClientDeviceSession.digest_session_identifier("dbsc-session-id"), session.dbsc_session_id_digest
   end
 end

@@ -61,7 +61,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
   }.freeze
 
   CANCELLATION_PURPOSE = "cancellation_handoff"
-  SWITCH_HANDOFF_VERSION = 1
+  SWITCH_HANDOFF_VERSION = 2
   CONTINUATION_TTL = 10.seconds
   SWITCH_HANDOFF_TTL = CONTINUATION_TTL
   SWITCH_TARGETS = %w(sign_in sign_up).freeze
@@ -93,13 +93,13 @@ class BaseAuthAdmissionCoordinator < ApplicationService
     public
 
     def issue_handoff!(transaction:, base_browser_nonce: nil, base_browser_digest: nil, base_token:, restart_of: nil,
-                       store: default_store)
+                       store: default_store, entry_intent: nil)
       validate_browser_proof!(base_browser_nonce:, base_browser_digest:)
       purpose = handoff_purpose_for(transaction.intent)
       binding, code = issue_binding_and_transport!(
         transaction: transaction, purpose: purpose, base_browser_nonce: base_browser_nonce,
         base_browser_digest: base_browser_digest,
-        base_token: base_token, restart_of:, store: store,
+        base_token: base_token, restart_of:, store: store, entry_intent:,
       )
       Issuance.new(transaction: transaction, code: code, reference: binding.entry_ref)
     end
@@ -108,7 +108,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
     # ceremonies that have since been cancelled. Any redeemed admission whose ceremony is still
     # live keeps the ordinary refusal, so a Switch can never run beside an active ceremony.
     def issue_switch_admission!(transaction:, source_auth_session:, base_browser_nonce:, base_token:, target:,
-                                store: default_store)
+                                entry_ref: nil, store: default_store)
       raise Denied.new("switch target is invalid", code: "invalid_admission") unless SWITCH_TARGETS.include?(target)
       unless source_auth_session.is_a?(ceremony_session_class(transaction.surface)) &&
           source_auth_session.cancelled_before_authentication_progress?
@@ -119,13 +119,13 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       binding, code = issue_binding_and_transport!(
         transaction: transaction, purpose: purpose, base_browser_nonce: base_browser_nonce,
         base_token: base_token, restart_of: nil, store: store, after_ended_ceremonies: true,
-        entry_intent: target, switch_source_auth_session: source_auth_session,
+        entry_intent: target, switch_source_auth_session: source_auth_session, entry_ref:,
       )
       Issuance.new(transaction: transaction, code: code, reference: binding.entry_ref)
     end
 
     def validate_result_browser_binding!(transaction:, surface:, base_browser_nonce:, base_token:, cancellation: false,
-                                         source_auth_session_id: nil)
+                                         source_auth_session_id: nil, allow_switched: false)
       unless transaction.surface == surface.to_s && base_browser_nonce.is_a?(String) && base_browser_nonce.present?
         raise Denied.new("result browser binding is missing", code: "return_binding_mismatch")
       end
@@ -134,8 +134,13 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       binding_model.connection_owner.connected_to(role: :writing) do
         binding_model.transaction do
           locked_transaction = transaction.class.lock.find(transaction.id)
+          candidates = redeemed_bindings_for(binding_model, locked_transaction)
+          if allow_switched && source_auth_session_id
+            candidates = candidates.unscope(where: :status_id)
+              .where(status_id: [AuthAdmissionBinding::REDEEMED_STATUS_ID, AuthAdmissionBinding::SWITCHED_STATUS_ID])
+          end
           binding =
-            redeemed_bindings_for(binding_model, locked_transaction).lock.to_a.find do |candidate|
+            candidates.lock.to_a.find do |candidate|
               next false if source_auth_session_id &&
                 candidate.admitted_auth_ceremony_session_id != source_auth_session_id
 
@@ -147,7 +152,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
             end
           raise ActiveRecord::RecordNotFound unless binding
 
-          unless binding.redeemed?
+          unless binding.redeemed? || (allow_switched && binding.switched?)
             raise Denied.new("result browser binding mismatch", code: "return_binding_mismatch")
           end
           # WU-06 (A06-2): a result issued before the curfew is not accepted at or after it. The
@@ -194,8 +199,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
         raise Denied.new("admission continuation is unavailable", code: "invalid_admission")
       end
 
-      # The parent and root are the authority for this decision, so they are read from the
-      # writer: a replica that has not caught up would refuse a sound admission.
+      # The parent and root are authoritative for this decision, so read them through the primary.
       admission_binding_model(surface).connection_owner.connected_to(role: :writing) do
         validate_sign_in_path_curfew!(binding)
         validate_admission_parent!(binding)
@@ -207,35 +211,51 @@ class BaseAuthAdmissionCoordinator < ApplicationService
 
     def consume_entry_reference!(reference:, surface:, expected_intent:, binding:, raw_auth_sid:, store: default_store)
       allowed_purposes = admission_reference_purposes(expected_intent)
-      validate_entry_binding!(
+      proof = validate_entry_binding!(
         reference: reference, surface: surface, allowed_purposes: allowed_purposes,
         binding: binding, raw_auth_sid: raw_auth_sid,
       )
       validate_entry_parent_intent!(binding, expected_intent)
-      result = store.consume_reference!(
-        reference: reference,
-        purposes: allowed_purposes,
-        expected: binding_expectations(surface: surface, subject_ref: binding_parent_reference(binding)),
-      )
-      raise Denied.new("entry admission missing", code: "invalid_admission") if result.missing?
-      raise Denied.new("entry admission replay", code: "admission_replay") if result.replay?
-      raise Denied.new("entry admission binding mismatch", code: "invalid_admission") if result.binding_mismatch?
-      raise Denied.new("entry admission rejected", code: "invalid_admission") unless result.success?
+      token = admission_base_token_record(binding)
 
-      payload = result.payload
-      validate_payload!(payload, surface: surface)
-      validate_entry_payload_binding!(payload: payload, binding: binding, expected_intent: expected_intent)
-      validate_entry_binding!(
-        reference: reference, surface: surface, allowed_purposes: allowed_purposes,
-        binding: binding, raw_auth_sid: raw_auth_sid,
-      )
-      payload
+      with_admission_ticket_locks!(binding, token, app_account_proof: proof) do |locked_binding, _parent|
+        unless locked_binding.entry_ref == reference && locked_binding.live? &&
+            locked_binding.confirmed? && locked_binding.attached? && allowed_purposes.include?(locked_binding.purpose)
+          raise Denied.new("entry admission is unavailable", code: "invalid_admission")
+        end
+
+        now = locked_binding.class.database_now
+        if locked_binding.purpose == "authentication_handoff" && locked_binding.curfew_at <= now
+          raise Denied.new("sign-in path curfew has passed", code: "expired_admission")
+        end
+
+        validate_entry_parent_intent!(locked_binding, expected_intent)
+
+        result = store.consume_reference!(
+          reference: reference,
+          purposes: allowed_purposes,
+          expected: binding_expectations(
+            surface: surface, subject_ref: binding_parent_reference(locked_binding),
+          ),
+        )
+        raise Denied.new("entry admission missing", code: "invalid_admission") if result.missing?
+        raise Denied.new("entry admission replay", code: "admission_replay") if result.replay?
+        raise Denied.new("entry admission binding mismatch", code: "invalid_admission") if result.binding_mismatch?
+        raise Denied.new("entry admission rejected", code: "invalid_admission") unless result.success?
+
+        payload = result.payload
+        validate_payload!(payload, surface: surface)
+        validate_entry_payload_binding!(
+          payload:, binding: locked_binding, expected_intent:,
+        )
+        payload
+      end
     end
 
     def issue_result!(transaction:, ceremony_session_ref: nil, store: default_store)
       purpose = result_purpose_for(transaction.intent)
       reference = SecureRandom.uuid
-      raw_code = SecureRandom.urlsafe_base64(Valkey::AuthState::OpaqueAdmissionStore::CODE_BYTES, padding: false)
+      raw_code = SecureRandom.urlsafe_base64(Valkey::AuthState::OpaqueAdmissionStore::CODE_BYTES)
       result_digest = Valkey::AuthState::OpaqueAdmissionStore.digest_for(
         purpose: purpose,
         raw_code: raw_code,
@@ -251,6 +271,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
         reference: reference,
         ceremony_session_ref: ceremony_session_ref,
         result_generation: generation,
+        result_digest: result_digest,
         raw_code: raw_code,
         ttl: result_ttl,
       )
@@ -288,7 +309,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
             transaction:, store:, ceremony_session_ref:, ttl: remaining, now:,
           )
         else
-          raw_code = SecureRandom.urlsafe_base64(Valkey::AuthState::OpaqueAdmissionStore::CODE_BYTES, padding: false)
+          raw_code = SecureRandom.urlsafe_base64(Valkey::AuthState::OpaqueAdmissionStore::CODE_BYTES)
           reference = SecureRandom.uuid
           handoff = encrypt_cancellation_handoff(
             surface: transaction.surface, transaction_ref: transaction.transaction_id,
@@ -354,18 +375,37 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       consume_cancellation_handoff!(transaction:, payload:, handoff:, surface:, transaction_ref:, store:)
     end
 
-    # D06 Switch. Auth ends its first-page ceremony and hands Base a short-lived encrypted request
-    # naming the same parent and the other flow. Base proves the ceremony really ended for that
-    # parent before it issues a fresh admission; the parent itself is never consumed or re-intended.
+    # D06 Switch. Auth authorizes a short-lived handoff. Visa switches the child under the parent lock.
+    def switch_ceremony_progressed?(binding, ceremony)
+      ceremony.authentication_evidence_recorded? ||
+        ClientSignUpFlow.exists?(auth_admission_binding_id: binding.id) ||
+        ClientEmailCeremonyTransaction.exists?(
+          surface: "app", operation: %w(sign_in sign_up), actor_ref: ceremony.authorization_transaction_ref,
+          session_ref: ceremony.sid_digest,
+        ) ||
+        ClientTelephoneCeremonyTransaction.exists?(
+          surface: "app", operation: "sign_up", actor_ref: ceremony.authorization_transaction_ref,
+          session_ref: ceremony.sid_digest,
+        ) ||
+        IdentitySocialCeremonyCandidate.exists?(
+          surface: "app", operation: "signup", transaction_id: ceremony.authorization_transaction_ref,
+          actor_ref: ceremony.sid_digest, session_ref: ceremony.sid_digest,
+        )
+    end
+
+    def switch_successor_transport_available?(entry_ref)
+      default_store.read_reference!(reference: entry_ref, purposes: ["authentication_handoff"]).present?
+    end
+
     def validate_switch_request!(transaction:, target:)
       validate_switch_target!(transaction:, target:)
     end
 
     def issue_switch_handoff!(transaction:, ceremony_session:, target:)
       validate_switch_target!(transaction:, target:)
-      unless ceremony_session.cancelled_before_authentication_progress? &&
+      unless ceremony_session.admitted? &&
           ceremony_session.authorization_transaction_ref == transaction.transaction_id
-        raise Denied.new("switch ceremony is not ended for this parent", code: "invalid_admission")
+        raise Denied.new("switch ceremony is not admitted for this parent", code: "invalid_admission")
       end
 
       now = transaction.class.database_now
@@ -381,7 +421,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
         JSON.generate(
           "version" => SWITCH_HANDOFF_VERSION, "surface" => transaction.surface,
           "transaction_ref" => transaction.transaction_id, "ceremony_session_id" => ceremony_session.id,
-          "target" => target, "expires_at" => expires_at.iso8601,
+          "target" => target, "expires_at" => expires_at.iso8601(6), "entry_ref" => SecureRandom.uuid,
         ),
       )
     end
@@ -397,7 +437,8 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       end
 
       transaction = authorization_transaction_for_exit(surface:, transaction_ref: payload.fetch("transaction_ref"))
-      unless Time.zone.iso8601(payload.fetch("expires_at")) > transaction.class.database_now
+      expires_at = Time.zone.iso8601(payload.fetch("expires_at"))
+      unless expires_at > transaction.class.database_now
         raise Denied.new("switch handoff is invalid", code: "invalid_admission")
       end
 
@@ -407,12 +448,13 @@ class BaseAuthAdmissionCoordinator < ApplicationService
         ceremony_session_class(surface).connection_owner.connected_to(role: :writing) do
           ceremony_session_class(surface).find(payload.fetch("ceremony_session_id"))
         end
-      unless ceremony.cancelled_before_authentication_progress? &&
-          ceremony.authorization_transaction_ref == transaction.transaction_id
-        raise Denied.new("switch ceremony is not ended for this parent", code: "invalid_admission")
+      unless ceremony.authorization_transaction_ref == transaction.transaction_id
+        raise Denied.new("switch ceremony is not admitted for this parent", code: "invalid_admission")
       end
 
-      [transaction, target, ceremony]
+      entry_ref = payload.fetch("entry_ref")
+      validate_admission_reference!(entry_ref, label: "switch successor")
+      [transaction, target, ceremony, entry_ref, expires_at]
     rescue ActiveSupport::MessageEncryptor::InvalidMessage, ActiveSupport::MessageVerifier::InvalidSignature,
            JSON::ParserError, KeyError, TypeError, ArgumentError, ActiveRecord::RecordNotFound
       raise Denied.new("switch handoff is invalid", code: "invalid_admission")
@@ -573,11 +615,57 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       )
       generation = Integer(payload.fetch("result_generation").to_s, 10)
       raise Denied.new("admission binding mismatch", code: "invalid_admission") unless
-        transaction.result_delivery_matches?(result_digest: transaction.result_digest, result_generation: generation)
+        payload.fetch("result_digest") == transaction.result_digest &&
+          transaction.session_ref.present? && payload.fetch("ceremony_session_ref") == transaction.session_ref &&
+          transaction.result_delivery_matches?(
+            result_digest: payload.fetch("result_digest"),
+            result_generation: generation,
+          )
 
       payload
     rescue KeyError, ArgumentError
       raise Denied.new("admission rejected", code: "invalid_admission")
+    end
+
+    def consume_result_reference!(reference:, surface:, transaction_ref:, expected_intent:, store: default_store)
+      payload = read_result_reference!(
+        reference:, surface:, transaction_ref:, expected_intent:, store:,
+      )
+      generation = Integer(payload.fetch("result_generation").to_s, 10)
+      result = store.consume_reference!(
+        reference:,
+        purposes: [result_purpose_for(expected_intent)],
+        expected: {
+          actor_type: SURFACE_ACTOR.fetch(surface.to_s),
+          surface: surface.to_s,
+          subject_ref: transaction_ref.to_s,
+          ceremony_session_ref: payload.fetch("ceremony_session_ref"),
+          result_generation: generation,
+          result_digest: payload.fetch("result_digest"),
+        },
+        tombstone_ttl: OidcAuthorizationTransactionable::RESULT_TTL,
+      )
+      raise Denied.new("admission result missing", code: "invalid_admission") if result.missing?
+      raise Denied.new("admission result replay", code: "admission_replay") if result.replay?
+      raise Denied.new("admission result binding mismatch", code: "invalid_admission") if result.binding_mismatch?
+      raise Denied.new("admission result rejected", code: "invalid_admission") unless result.success?
+
+      consumed_payload = result.payload
+      unless consumed_payload.is_a?(Hash) &&
+          consumed_payload.slice(
+            "reference", "purpose", "subject_ref", "ceremony_session_ref",
+            "result_generation", "result_digest",
+          ) ==
+              payload.slice(
+                "reference", "purpose", "subject_ref", "ceremony_session_ref",
+                "result_generation", "result_digest",
+              )
+        raise Denied.new("admission result changed during consumption", code: "invalid_admission")
+      end
+
+      payload
+    rescue KeyError, ArgumentError
+      raise Denied.new("admission result rejected", code: "invalid_admission")
     end
 
     def register_result_and_issue!(surface:, login_challenge:, actor:, session_ref:, auth_method:, acr: nil,
@@ -611,6 +699,23 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       CEREMONY_SESSION.fetch(surface.to_s)
     end
 
+    def base_fapi_authorization_parent?(transaction, surface:)
+      realm = BasePushedAuthorizationConsumer::REALMS.fetch(surface)
+      return false unless transaction && transaction.surface == surface &&
+        transaction.response_type == "code"
+
+      client = OidcClientRegistry.find(transaction.client_id)
+      return false unless OidcClientRegistry.par_client?(client, resource_type: realm.resource_type) &&
+        OidcClientRegistry.valid_redirect_uri?(
+          client.client_id, transaction.redirect_uri, resource_type: realm.resource_type,
+        )
+
+      issuer = OidcIssuer.for_resource_type(realm.resource_type)
+      realm.connection.connected_to(role: :writing) do
+        realm.context.exists?(transaction_id: transaction.id, issuer:, realm: surface)
+      end
+    end
+
     def client_supplied_binding_proof?(parameters)
       CLIENT_BINDING_PROOF_PARAMS.any? { |key| parameters.key?(key) || parameters.key?(key.to_sym) }
     end
@@ -622,6 +727,16 @@ class BaseAuthAdmissionCoordinator < ApplicationService
         end
       if binding.base_token_id.present? && !token
         raise Denied.new("Base session is unavailable", code: "session_expired")
+      end
+
+      if binding.purpose == "step_up_handoff" && token
+        proof = step_up_account_proof!(token)
+        return with_admission_ticket_locks!(binding, token, app_account_proof: proof, &)
+      end
+
+      if app_authentication_root?(binding, token)
+        proof = app_admission_account_proof!(token)
+        return with_admission_ticket_locks!(binding, token, app_account_proof: proof, &)
       end
 
       if token
@@ -649,7 +764,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
         reference.is_a?(String) && reference.match?(AuthAdmissionBinding::REFERENCE_PATTERN)
 
       admission_binding_model(surface).connection_owner.connected_to(role: :writing) do
-        admission_binding_model(surface).find_by!(entry_ref: reference)
+        admission_binding_model(surface).preload(:authorization_transaction).find_by!(entry_ref: reference)
       end
     rescue ActiveRecord::RecordNotFound
       raise Denied.new("admission binding missing", code: "invalid_admission")
@@ -666,6 +781,32 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       raise Denied.new("admission binding missing", code: "invalid_admission")
     end
 
+    # Serialize a browser action with Visa's switch and finalization writers. The lock order is
+    # authorization parent, admission binding, then the admitted Auth ceremony.
+    def with_live_authentication_admission!(binding:, ceremony_session_id:)
+      transaction = binding.authorization_transaction
+      surface = transaction.surface
+      binding_model = admission_binding_model(surface)
+      unless binding.is_a?(binding_model) && binding.purpose == "authentication_handoff"
+        raise Denied.new("authentication admission is unavailable", code: "invalid_admission")
+      end
+
+      session_model = ceremony_session_class(surface)
+      binding_model.connection_owner.connected_to(role: :writing) do
+        binding_model.transaction do
+          locked_transaction = transaction.class.lock.find(transaction.id)
+          locked_binding = binding_model.lock.find(binding.id)
+          locked_ceremony = session_model.lock.find(ceremony_session_id)
+          decision_time = binding_model.database_now
+          validate_live_authentication_admission!(
+            binding: locked_binding, transaction: locked_transaction, ceremony: locked_ceremony, now: decision_time,
+          )
+
+          yield locked_binding, locked_transaction, locked_ceremony, decision_time
+        end
+      end
+    end
+
     def handoff_purpose_for(intent)
       HANDOFF_PURPOSE.fetch(intent.to_s) { raise ArgumentError, "unsupported admission intent" }
     end
@@ -677,6 +818,21 @@ class BaseAuthAdmissionCoordinator < ApplicationService
     private
 
     private :handoff_purpose_for, :result_purpose_for
+
+    def validate_live_authentication_admission!(binding:, transaction:, ceremony:, now:)
+      unless binding.authorization_transaction_id == transaction.id && binding.purpose == "authentication_handoff" &&
+          binding.redeemed? && binding.admitted_auth_ceremony_session_id == ceremony.id
+        raise Denied.new("authentication admission changed", code: "invalid_admission")
+      end
+      raise Denied.new("sign-in path curfew has passed", code: "expired_admission") unless binding.curfew_at > now
+      unless transaction.pending? && !transaction.expired?(now:) && !transaction.login_challenge_expired?(now:)
+        raise Denied.new("authorization parent is unavailable", code: "invalid_admission")
+      end
+      unless ceremony.admitted? && ceremony.active?(now:) && ceremony.admission_purpose == "authentication_handoff" &&
+          ceremony.authorization_transaction_ref == transaction.transaction_id
+        raise Denied.new("admitted Auth ceremony is unavailable", code: "invalid_admission")
+      end
+    end
 
     def validate_cancellation_preparation!(transaction:, preparation:)
       unless preparation.is_a?(CancellationPreparation) &&
@@ -787,7 +943,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
 
     def issue_binding_and_transport!(transaction:, purpose:, base_browser_nonce:, base_browser_digest: nil, base_token:,
                                      restart_of:, store:, after_ended_ceremonies: false, entry_intent: nil,
-                                     switch_source_auth_session: nil)
+                                     switch_source_auth_session: nil, entry_ref: nil)
       model = admission_binding_model(transaction.surface)
       model.connection_owner.connected_to(role: :writing) do
         model.transaction do
@@ -797,7 +953,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
             transaction: locked_transaction, surface: locked_transaction.surface, purpose: purpose,
             base_browser_nonce: base_browser_nonce, base_browser_digest: base_browser_digest,
             base_token: base_token, restart_of:, now:, after_ended_ceremonies:, entry_intent:,
-            switch_source_auth_session:,
+            switch_source_auth_session:, entry_ref:,
           )
           code = issue_transport!(
             transaction: locked_transaction, surface: locked_transaction.surface, purpose: purpose,
@@ -820,7 +976,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
     def create_or_reuse_binding!(transaction:, surface:, purpose:, base_browser_nonce:, base_browser_digest: nil,
                                  base_token:,
                                  restart_of:, now:, after_ended_ceremonies: false, entry_intent: nil,
-                                 switch_source_auth_session: nil)
+                                 switch_source_auth_session: nil, entry_ref: nil)
       model = admission_binding_model(surface)
       parent_attributes = binding_parent_attributes(transaction)
       validate_base_token!(transaction: transaction, surface: surface, base_token: base_token)
@@ -831,6 +987,10 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       ) if restart_of.present?
 
       existing = find_active_binding(model, parent_attributes, purpose)
+      if existing && switch_source_auth_session
+        raise Denied.new("switch successor already exists", code: "transaction_conflict")
+      end
+
       return reuse_active_binding!(
         existing, resolved_intent, base_token, surface, base_browser_nonce, base_browser_digest, now,
       ) if existing
@@ -840,7 +1000,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       switch_source_binding!(redeemed, after_ended_ceremonies, switch_source_auth_session)
       create_binding!(
         model:, parent_attributes:, transaction:, surface:, purpose:, base_browser_nonce:, base_browser_digest:,
-        base_token:, resolved_intent:, now:, redeemed:, after_ended_ceremonies:,
+        base_token:, resolved_intent:, now:, redeemed:, after_ended_ceremonies:, entry_ref:,
       )
     rescue ActiveRecord::RecordInvalid => e
       raise unless e.record.is_a?(model) && e.record.errors.size == 1 &&
@@ -902,9 +1062,9 @@ class BaseAuthAdmissionCoordinator < ApplicationService
 
     def create_binding!(model:, parent_attributes:, transaction:, surface:, purpose:, base_browser_nonce:,
                         base_browser_digest:, base_token:, resolved_intent:, now:, redeemed:,
-                        after_ended_ceremonies:)
+                        after_ended_ceremonies:, entry_ref: nil)
       curfew_at = admission_curfew_at(redeemed:, now:, after_ended_ceremonies:)
-      entry_ref = SecureRandom.uuid
+      entry_ref ||= SecureRandom.uuid
       expiry = admission_binding_expiry(transaction:, purpose:, curfew_at:, now:)
       digest = base_browser_digest || AuthAdmissionBinding.browser_digest(
         surface: surface, entry_ref: entry_ref, nonce: base_browser_nonce,
@@ -962,7 +1122,10 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       deadlines.uniq!
       raise AuthAdmissionBinding::InvalidTransition, "switch bindings disagree on curfew" unless deadlines.one?
 
-      deadlines.fetch(0)
+      curfew_at = deadlines.fetch(0)
+      raise Denied.new("sign-in path curfew has passed", code: "expired_admission") unless now < curfew_at
+
+      curfew_at
     end
 
     def retire_restart_binding!(model:, transaction:, surface:, purpose:, base_browser_nonce:, base_token:,
@@ -1211,7 +1374,8 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       raise Denied.new("Base browser binding proof is invalid", code: "session_binding_mismatch")
     end
 
-    def validate_entry_binding!(reference:, surface:, allowed_purposes:, binding:, raw_auth_sid:)
+    def validate_entry_binding!(reference:, surface:, allowed_purposes:, binding:, raw_auth_sid:,
+                                app_account_proof: nil)
       model = admission_binding_model(surface)
       unless reference.is_a?(String) && reference.match?(AuthAdmissionBinding::REFERENCE_PATTERN) &&
           binding.is_a?(model) && binding.entry_ref == reference && binding.live? &&
@@ -1225,7 +1389,6 @@ class BaseAuthAdmissionCoordinator < ApplicationService
 
       validate_sign_in_path_curfew!(binding)
       validate_admission_parent!(binding)
-      validate_admission_root!(binding)
 
       unless raw_auth_sid.is_a?(String) && raw_auth_sid.present?
         raise Denied.new("Auth ceremony session is missing", code: "session_binding_mismatch")
@@ -1236,7 +1399,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
         raise Denied.new("Auth ceremony session does not match binding", code: "session_binding_mismatch")
       end
 
-      auth_session
+      validate_admission_root!(binding, app_account_proof:)
     rescue ArgumentError, ActiveRecord::RecordNotFound
       raise Denied.new("Auth ceremony session is invalid", code: "session_binding_mismatch")
     end
@@ -1332,7 +1495,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       end
     end
 
-    def validate_admission_root!(binding)
+    def validate_admission_root!(binding, app_account_proof: nil)
       return if binding.base_token_id.nil?
 
       token = admission_base_token_record(binding)
@@ -1341,11 +1504,71 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       device = admission_device_session_record(token)
       raise Denied.new("Base device session is unavailable", code: "session_expired") unless device
 
+      if binding.purpose == "step_up_handoff"
+        proof = app_account_proof || step_up_account_proof!(token)
+        return token.class.transaction { validate_step_up_admission_root!(binding, token, proof) }
+      end
+
       validate_step_up_root_context!(binding, token) if binding.parent_kind == :step_up_ceremony_transaction
-      return if token.active_status?(token.class.database_now) && device.usable? &&
-        device.current_refresh_token_id == token.id && admission_root_actor(token).login_allowed?
+      if token.active_status?(token.class.database_now) && device.usable? && device.current_refresh_token_id == token.id
+        if app_authentication_root?(binding, token)
+          proof = app_account_proof || app_admission_account_proof!(token)
+          return proof if valid_app_admission_account_proof?(proof, token)
+        elsif admission_root_actor(token).login_allowed?
+          return
+        end
+      end
 
       raise Denied.new("Base session is unavailable", code: "session_expired")
+    end
+
+    def step_up_account_proof!(token)
+      realm = token.is_a?(ClientToken) ? :app : :org
+      result = ClientAuthApiClient.new(realm:).call(
+        operation: "step_up_account_status", attributes: { sub: token.subject_public_id },
+      )
+      return result.claims if result.verified? && result.claims["result"] == "verified"
+
+      raise Denied.new("step-up account unavailable", code: "authorization_denied")
+    end
+
+    def validate_step_up_admission_root!(binding, token, proof)
+      ceremony = admission_parent_record(binding)
+      resource_type = token.is_a?(ClientToken) ? "client" : "operator"
+      model = token.is_a?(ClientToken) ? ClientOidcStepUpBinding : OperatorOidcStepUpBinding
+      grant_id = model.where(step_up_ceremony_transaction_id: ceremony.id).pick(:grant_id) if ceremony
+      client_id = token.is_a?(ClientToken) ? "base-app-ww" : "base-org-ww"
+      live = BaseStepUpSessionBinding.call(resource_type:, client_id:, current_root: token)
+      if live && live.grant.id == grant_id && ceremony.actor_ref == token.subject_public_id &&
+          ceremony.session_ref == token.public_id && ceremony.token_binding == token.public_id &&
+          ceremony.require_session_binding && proof && proof["sub"] == token.subject_public_id &&
+          proof["exp"] > token.class.database_now.to_i &&
+          (resource_type == "operator" || proof["authentication_epoch"] == token.authentication_epoch)
+        return proof
+      end
+
+      raise Denied.new("step-up session unavailable", code: "session_binding_mismatch")
+    end
+
+    def app_authentication_root?(binding, token)
+      token.is_a?(ClientToken) && binding.purpose == "authentication_handoff" &&
+        binding.parent_kind == :authorization_transaction
+    end
+
+    def app_admission_account_proof!(token)
+      result = ClientAuthApiClient.new.call(
+        operation: "admission_account_status", attributes: { sub: token.subject_public_id },
+      )
+      unless result.verified?
+        raise GovernanceLookupUnavailableError, "Governance admission account status is unavailable"
+      end
+
+      result.claims
+    end
+
+    def valid_app_admission_account_proof?(proof, token)
+      proof.fetch("exp") > Time.current.to_i && proof["result"] == "verified" &&
+        proof["sub"] == token.subject_public_id && proof["authentication_epoch"].eql?(token.authentication_epoch)
     end
 
     def result_root_context_matches?(binding, transaction, token)
@@ -1383,7 +1606,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       end
     end
 
-    def with_admission_ticket_locks!(binding, token, &)
+    def with_admission_ticket_locks!(binding, token, app_account_proof: nil, &)
       binding.class.connection_owner.connected_to(role: :writing) do
         binding.class.transaction do
           if token
@@ -1391,7 +1614,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
             raise Denied.new("Base device session is missing", code: "session_expired") unless device_session
 
             device_session.with_lock do
-              token.with_lock { with_admission_parent_lock!(binding, &) }
+              token.with_lock { with_admission_parent_lock!(binding, app_account_proof:, &) }
             end
           else
             with_admission_parent_lock!(binding, &)
@@ -1400,7 +1623,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       end
     end
 
-    def with_admission_parent_lock!(binding)
+    def with_admission_parent_lock!(binding, app_account_proof: nil)
       parent = admission_parent_record(binding)
       raise Denied.new("admission parent is missing", code: "invalid_admission") unless parent
 
@@ -1410,8 +1633,8 @@ class BaseAuthAdmissionCoordinator < ApplicationService
           ids.uniq!
           binding.class.auth_admission_session_class.where(id: ids).order(:id).lock.load
           validate_admission_parent!(binding) unless binding.redeemed?
-          validate_admission_root!(binding)
-          yield binding
+          validate_admission_root!(binding, app_account_proof:)
+          yield binding, parent
         end
       end
     end

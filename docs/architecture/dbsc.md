@@ -32,11 +32,29 @@ The server-side DBSC implementation lives in flat `app/services/dbsc_*.rb` files
 | `app/services/dbsc_verification_service.rb` | Verifies device proof-of-possession on requests       |
 | `app/services/dbsc_record_adapter.rb`       | Persistence adapter for DBSC state                    |
 
-Token tables (`user_tokens`, `staff_tokens`) store DBSC-related columns:
+Visa's App and Org roots (`client_tokens` and `operator_tokens`) own the binding method, status,
+public key and DBSC session identifier. Each realm stores one bound-cookie credential row per
+root. It contains a SHA3-384 digest of a fresh 256-bit secret and its expiry. The cookie and its
+stored credential expire at the earlier of ten minutes after issuance and the root's absolute
+expiry. The authenticated status response exposes the session identifier. The identifier carries
+no authority to refresh.
 
-- `dbsc_public_key` (JSONB) — the device's public key
-- `dbsc_challenge` — challenge value for registration
-- `dbsc_session_id` — session binding identifier
+Visa offers registration when sign-in completes with an unbound root. The offer is progressive
+enhancement. Browsers can ignore it or fail registration and continue as unbound sessions. A root
+that already holds a binding returns `already_bound` (422) for repeat registration and keeps its
+key and credential. Key loss requires a new sign-in. Availability follows browser support and the
+recorded root binding.
+
+Each root has separate registration and renewal challenge rows. A successful proof consumes its
+challenge in the same transaction as the corresponding write. Challenges expire after five
+minutes and are invalid at the expiry instant. Browser-driven renewal verifies the stored key
+and updates the cookie secret. Ordinary browser token refresh checks the current unexpired cookie
+against the stored digest. A failed check refuses the refresh and revokes the root. Rotation and
+full reauthentication carry the binding and existing credential to the replacement root.
+
+Device Session owns the stable session identity, refresh family, and current root pointer. Visa
+uses the root's binding for refresh decisions. The historical Device Session DBSC columns are
+retained in the schema.
 
 ## HTTP Header Boundary
 
@@ -51,7 +69,7 @@ control characters, non-ASCII strings, lists and trailing input. Controllers par
 exactly once. The registration/verification services and `DbscProofVerifier` receive decoded
 strings, not HTTP field syntax.
 
-The token refresh endpoint compares the decoded identifier with the existing record before issuing a
+The DBSC renewal endpoint compares the decoded identifier with the existing record before issuing a
 challenge. A missing record returns 401, malformed identifier syntax returns 400, and an unknown or
 unregistered identifier returns 403 without changing the challenge or setting a cookie.
 `Sec-Secure-Session-Id` is preferred over existing alternate field names. `DbscHeaderSerializer`
@@ -62,9 +80,35 @@ DBSC operational logs contain fixed event names and request paths, never session
 proofs, challenges or their prefixes. Proof `iat` values are type-checked and compared as numeric
 epoch seconds before they can cause an out-of-range time conversion.
 
-This header hardening does not change DBSC lifecycle states, persistence, controller ownership, JWT
-algorithms or proof freshness policy. It does not establish conformance of the entire DBSC
-implementation to every provision of the current draft.
+## Browser Requests and Verification
+
+`POST /dbsc/session` is the App and Org endpoint for registration and renewal. It retains Rails' Origin and
+Fetch Metadata checks. A same-origin
+browser request can proceed without a Rails session token. Registration and renewal still
+require the matching DBSC proof before writing the binding or issuing a cookie. A same-origin
+renewal probe without proof can receive a 403 with a renewal challenge for a signed retry.
+Cross-site requests are refused before DBSC state changes. The CSRF invariant restricts this
+exception to the App and Org DBSC controllers.
+
+### Development cutover
+
+App and Org advertise `/dbsc/session` and return the realm-local endpoint URL as
+`refresh_url`. The verifier requires that exact endpoint URL as the audience, excluding query
+and fragment. The owner approved an immediate development cutover. Browsers that had cached the
+former `/edge/v0/token/dbsc` refresh URL must sign in with a fresh browser session to register
+again. There is no redirect or compatibility route.
+
+U-2, the browser caller and CSRF policy for `POST /edge/v0/token/refresh`, remains separate.
+The completion work retains that endpoint's existing token requirement and adds no caller.
+The relying party's browser session also remains a separate scope.
+
+Request tests cover the Visa server contract. Windows Chrome with a TPM and the end-to-end RP
+flow are pending. The verifier requires the exact endpoint audience and accepts a proof whose
+`iat` claim is absent. A present `iat` must satisfy the existing numeric and time-window checks.
+The stored challenge expiry, purpose, single-use consumption and signature verification apply to
+both forms. A Chromium build that omits `aud` still receives a refusal.
+[Chromium implementation change](https://chromium.googlesource.com/chromium/src/+/05faee9f3db5b47a9108746d1571c111de0013ea%5E%21/)
+[Owner verification experiments](../backlog/2026-11-10-dbsc-verification-experiments.md)
 
 ## Relationship to DPoP
 

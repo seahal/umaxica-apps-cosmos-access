@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="<%= presenter.language %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= presenter.page_title %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history(:org) %>
+  <%= javascript_include_tag "auth/webauthn/entry", type: "module", host: ->(_path) { nil }, nonce: false %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <%= render "auth/app/sign/back", path: presenter.back_url %>
+        <h1><%= presenter.page_title %></h1>
+        <p class="auth-app-description"><%= presenter.description %></p>
+      </header>
+      <div class="auth-app-body"
+           data-webauthn-mode="assertion"
+           data-webauthn-options-url="<%= presenter.options_url %>"
+           data-webauthn-message-already-registered="<%= t("sign.org.authentication.passkey.new.already_registered") %>"
+           data-webauthn-message-cancelled="<%= t("sign.org.authentication.passkey.new.cancelled") %>"
+           data-webauthn-message-checking="<%= presenter.checking_message %>"
+           data-webauthn-message-ended="<%= presenter.operation_unavailable_message %>"
+           data-webauthn-message-failed="<%= presenter.failed_message %>"
+           data-webauthn-message-input-error="<%= t("sign.org.authentication.passkey.new.input_error") %>"
+           data-webauthn-message-unsupported="<%= t("sign.org.authentication.passkey.new.unsupported") %>"
+           data-webauthn-message-verified="<%= presenter.verified_message %>">
+        <button id="begin-passkey" class="auth-app-primary" type="button"
+                data-webauthn-begin><%= presenter.submit_label %></button>
+        <p id="passkey-status" role="status" aria-live="polite" data-webauthn-status></p>
+        <form method="post" action="<%= presenter.verification_url %>" data-webauthn-submit="form">
+          <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
+          <%= hidden_field_tag :challenge_id, "", id: "passkey-challenge-id" %>
+          <%= hidden_field_tag :assertion_json, "", id: "assertion-json" %>
+          <button id="submit-assertion" class="auth-app-primary" type="submit" disabled
+                  data-webauthn-result><%= presenter.submit_assertion_label %></button>
+        </form>
+        <%= render "auth/app/sign/cancel", path: presenter.cancellation_url, method: :post, params: presenter.cancellation_params %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

@@ -22,8 +22,16 @@ module OidcIssuer
     "#{for_resource_type(resource_type)}/oauth/authorize"
   end
 
+  def pushed_authorization_request_endpoint(resource_type)
+    "#{for_resource_type(resource_type)}/oauth/par"
+  end
+
   def token_endpoint(resource_type)
     "#{for_resource_type(resource_type)}/oauth/token"
+  end
+
+  def introspection_endpoint(resource_type)
+    "#{for_resource_type(resource_type)}/oauth/introspect"
   end
 
   def userinfo_endpoint(resource_type)
@@ -70,6 +78,18 @@ module OidcIssuer
     "surface:#{namespace}"
   end
 
+  def jwt_issuer_id_for_id_token(resource_type:, algorithm:)
+    case [normalize_resource_type(resource_type), algorithm]
+    when ["client", "PS256"] then "surface:VISA_APP"
+    when ["client", "RS256"] then "oidc_rs256:VISA_APP"
+    when ["operator", "PS256"] then "surface:VISA_ORG"
+    when ["operator", "RS256"] then "oidc_rs256:VISA_ORG"
+    else
+      raise ArgumentError,
+            "unsupported OIDC ID Token signing selection: #{resource_type.inspect}, #{algorithm.inspect}"
+    end
+  end
+
   def resource_type_for_client(client)
     normalize_resource_type(client.resource_type)
   end
@@ -98,7 +118,7 @@ module OidcIssuer
     return "" if Rails.env.production? || public_host?(host)
     return "" if host.include?(":")
 
-    ":3000"
+    ":#{DevelopmentPort.value}"
   end
 
   def public_host?(host)

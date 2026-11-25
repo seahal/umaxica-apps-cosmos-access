@@ -1,8 +1,8 @@
 # Rails browser E2E
 
 `bun run test:e2e:rails` owns a real Puma server in `RAILS_ENV=test` and runs TypeScript Playwright
-Test against the Auth app public Inertia/React landing in Chromium. It supplements Minitest,
-Integration Test and Vitest. `bun run test:e2e` retains its existing meaning. No Capybara or Ruby
+Test against the server-rendered Auth App public landing in Chromium. It supplements Minitest and
+Rails integration tests. `bun run test:e2e` retains its existing meaning. No Capybara or Ruby
 Playwright driver is involved. Existing tests include presentation fixtures and specialized
 Secret/admission scenarios requiring externally supplied runners; this command neither reconfigures
 nor runs those scenarios.
@@ -60,8 +60,8 @@ with its sandbox enabled. Otherwise install the Playwright-managed Chromium matc
 Linux is the verified lifecycle platform; Windows graceful signal handling is not supported.
 
 The test supplies the real `ri=jp` region query up front; region normalization redirects are not
-needed by this scenario. Vite is built in test mode into `public/vite-e2e-test`, with separate
-`tmp/cache/vite-e2e` build metadata. It does not depend on or replace Minitest's Vite output/cache.
+needed by this scenario. Rails serves the ERB page and Importmap/Propshaft assets directly; no Vite
+server or generated frontend bundle is required.
 
 Failures retain `trace.zip`, `test-failed-1.png` and Playwright error context under
 `tmp/e2e-rails/results/`. These files are local and gitignored; another run replaces results. Copy

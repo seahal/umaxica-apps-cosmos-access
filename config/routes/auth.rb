@@ -37,10 +37,11 @@ scope(module: :auth, as: :auth) do
       resources(:robots, only: :index, path: "robots.txt")
       resource(:sitemap, only: :show, path: "sitemap.xml")
       resource(:csp_violation_report, only: :create, path: "csp-violation-report")
+      get("service-worker", to: "service_worker_retirements#show", as: :pwa_service_worker)
       resource(
         :ceremony_binding,
         only: :show, path: "ceremony_bindings",
-        controller: "/auth/app/unavailable_ceremonies", as: :ceremony_bindings,
+        controller: "/auth/app/base_fapi_admissions", as: :ceremony_bindings,
       )
 
       namespace :apple do
@@ -49,81 +50,89 @@ scope(module: :auth, as: :auth) do
 
       # Canonical ceremony entrypoints and authed-out confirmation/cleanup.
       namespace :sign do
-        resource :registration, only: :show, path: "up", controller: "/auth/app/unavailable_ceremonies", as: :up
-        resource :session, only: :show, path: "in", controller: "/auth/app/unavailable_ceremonies", as: :in
-        resource :oidc_handoff, only: :show, path: "oidc/handoff", controller: "/auth/app/unavailable_ceremonies"
+        resource :registration, only: :show, path: "up", controller: :ups, as: :up
+        resource :session, only: :show, path: "in", controller: :ins, as: :in
+        resource :oidc_handoff, only: :show, path: "oidc/handoff", controller: "/auth/app/sign/oidc_handoffs"
         # First-page cancellation and sign-in/sign-up switching.
-        resource :cancellation, only: :create, controller: "/auth/app/unavailable_ceremonies"
-        resource :switch, only: :create, controller: "/auth/app/unavailable_ceremonies"
-        namespace :in do
-          resource :sentry, only: :show, controller: "/auth/app/unavailable_ceremonies"
-        end
-        namespace :up do
-          resource :sentry, only: :show, controller: "/auth/app/unavailable_ceremonies"
-        end
-      end
-
-      # Public web API: OTP delivery (a ceremony endpoint, not migrated).
-      namespace :web do
-        namespace :v0 do
-          namespace :in do
-            namespace :email do
-              resource :otp, only: :create, controller: "/auth/app/unavailable_ceremonies"
-            end
-          end
-        end
+        resource :cancellation, only: :create
+        resource :toggle, only: :create
       end
 
       # Sign-up and sign-in ceremonies.
       namespace :sign do
         # Auth-up ceremony.
         namespace(:up) do
-          resource(:email, only: %i(new create), controller: "/auth/app/unavailable_ceremonies")
-          resource(:telephone, only: %i(new create), controller: "/auth/app/unavailable_ceremonies")
+          resource(:email, only: %i(new create), controller: "/auth/app/base_app_email_registrations")
+          resource(:telephone, only: %i(new create), controller: "/auth/app/base_app_telephone_registrations")
 
           namespace(:guard) do
-            resource(:apple, only: :show, controller: "/auth/app/unavailable_ceremonies")
-            resource(:google, only: :show, controller: "/auth/app/unavailable_ceremonies")
-            resource(:email, only: :show, controller: "/auth/app/unavailable_ceremonies")
-            resource(:telephone, only: :show, controller: "/auth/app/unavailable_ceremonies")
+            resource(:apple, only: :show, controller: "/auth/app/base_app_apple_registration_answers")
+            resource(:google, only: :show, controller: "/auth/app/base_app_google_registration_answers")
+            resource(:email, only: :show, controller: "/auth/app/base_app_email_registration_answers")
           end
 
           namespace(:check) do
             namespace(:apple) do
-              resource(:confirmation, only: %i(show update destroy), controller: "/auth/app/unavailable_ceremonies")
-              resource(:birthdate, only: %i(show update destroy), controller: "/auth/app/unavailable_ceremonies")
+              resource(
+                :confirmation, only: %i(show update destroy),
+                               controller: "/auth/app/base_app_google_registration_steps",
+                               defaults: { google_stage: :confirmation, registration_provider: "apple" },
+              )
+              resource(
+                :birthdate, only: %i(show update destroy),
+                            controller: "/auth/app/base_app_google_registration_steps",
+                            defaults: { google_stage: :birthdate, registration_provider: "apple" },
+              )
             end
 
             namespace(:google) do
-              resource(:confirmation, only: %i(show update destroy), controller: "/auth/app/unavailable_ceremonies")
-              resource(:birthdate, only: %i(show update destroy), controller: "/auth/app/unavailable_ceremonies")
+              resource(
+                :confirmation, only: %i(show update destroy),
+                               controller: "/auth/app/base_app_google_registration_steps",
+                               defaults: { google_stage: :confirmation },
+              )
+              resource(
+                :birthdate, only: %i(show update destroy),
+                            controller: "/auth/app/base_app_google_registration_steps",
+                            defaults: { google_stage: :birthdate },
+              )
             end
 
             namespace(:email) do
-              resource(:otp, only: %i(show create update destroy), controller: "/auth/app/unavailable_ceremonies")
-              resource(:birthdate, only: %i(show update destroy), controller: "/auth/app/unavailable_ceremonies")
+              resource(:otp, only: %i(show create update), controller: "/auth/app/base_app_email_registrations")
+              resource(:otp, only: :destroy, controller: "/auth/app/sign/cancellations")
+              resource(:birthdate, only: %i(show update), controller: "/auth/app/base_app_email_registration_passkeys")
+              resource(:birthdate, only: :destroy, controller: "/auth/app/sign/cancellations")
             end
 
             namespace(:telephone) do
-              resource(:otp, only: %i(show create update destroy), controller: "/auth/app/unavailable_ceremonies")
-              resource(:passkey, only: %i(show create update destroy), controller: "/auth/app/unavailable_ceremonies")
+              resource(:otp, only: %i(show create update), controller: "/auth/app/base_app_telephone_registrations")
+              resource(:otp, only: :destroy, controller: "/auth/app/sign/cancellations")
+              resource(
+                :passkey, only: %i(show create
+                                   update), controller: "/auth/app/base_app_telephone_registration_passkeys",
+              )
+              resource(:passkey, only: :destroy, controller: "/auth/app/sign/cancellations")
               resource(:secret, only: %i(show create update destroy), controller: "/auth/app/unavailable_ceremonies") do
                 post :reattempt
               end
-              resource(:birthdate, only: %i(show update destroy), controller: "/auth/app/unavailable_ceremonies")
+              resource(
+                :birthdate, only: %i(show update), controller: "/auth/app/base_app_telephone_registration_birthdates",
+              )
+              resource(:birthdate, only: :destroy, controller: "/auth/app/sign/cancellations")
             end
           end
         end
 
         # Sign-in ceremony.
         namespace :in do
-          resource :email, only: %i(new create edit update destroy), controller: "/auth/app/unavailable_ceremonies"
+          resource :email, only: %i(new create edit update destroy), controller: "/auth/app/base_app_email_sign_ins"
 
-          resource :passkey, only: :new, controller: "/auth/app/unavailable_ceremonies"
-          resource :secret, only: %i(new create), controller: "/auth/app/unavailable_ceremonies"
+          resource :passkey, only: :new
+          resource :secret, only: %i(new create)
           namespace :passkey do
-            resource :options, only: :create, controller: "/auth/app/unavailable_ceremonies"
-            resource :verification, only: :create, controller: "/auth/app/unavailable_ceremonies"
+            resource :options, only: :create
+            resource :verification, only: :create
           end
 
           resource :check, only: :show, controller: "/auth/app/unavailable_ceremonies"
@@ -137,28 +146,24 @@ scope(module: :auth, as: :auth) do
       end
 
       namespace(:social) do
+        resource :link_start, only: %i(show create)
+        resource :link_handoff, only: %i(show create)
         resource :google, only: :create, controller: "/auth/app/unavailable_ceremonies"
         resource :apple, only: :create, controller: "/auth/app/unavailable_ceremonies"
         resource :link_completion, only: :create, controller: "/auth/app/unavailable_ceremonies"
         # Existing provider callback paths refuse ceremonies without Governance.
         get(
           "google/callback",
-          to: "/auth/app/unavailable_ceremonies#show",
+          to: "/auth/app/base_app_google_callbacks#show",
           as: :google_callback,
           defaults: { provider: "google" },
         )
 
         get(
           "apple/callback",
-          to: "/auth/app/unavailable_ceremonies#show",
+          to: "/auth/app/base_app_google_callbacks#show",
           as: :apple_callback,
           defaults: { provider: "apple" },
-        )
-
-        get(
-          "failure",
-          to: "/auth/app/unavailable_ceremonies#show",
-          as: :failure,
         )
 
         # Existing provider entry paths refuse ceremonies without Governance.
@@ -176,20 +181,25 @@ scope(module: :auth, as: :auth) do
       end
 
       # Step-up verification.
-      resource :verification, only: :show, controller: "/auth/app/unavailable_ceremonies"
+      resource :verification, only: :show, controller: "/auth/app/step_up_passkeys"
       namespace :verification do
-        resource :cancellation, only: :create, controller: "/auth/app/unavailable_ceremonies"
+        post :cancellation, to: "/auth/app/step_up_passkeys#cancel"
       end
       namespace :verification do
         resource :setup, only: :new, controller: "/auth/app/unavailable_ceremonies"
-        resource :handoff, only: %i(show create), controller: "/auth/app/unavailable_ceremonies"
-        post "passkey/options", to: "/auth/app/unavailable_ceremonies#create", as: :passkey_options
-        resource :passkey, only: %i(new create), controller: "/auth/app/unavailable_ceremonies"
-        resource :totp, only: %i(new create), controller: "/auth/app/unavailable_ceremonies"
+        resource :handoff, only: :show, controller: "/auth/app/step_up_admissions"
+        post "passkey/options", to: "/auth/app/step_up_passkeys#options", as: :passkey_options
+        resource :passkey, only: :create, controller: "/auth/app/step_up_passkeys"
+        get :totp, to: "/auth/app/step_up_passkeys#totp"
+        post :totp, to: "/auth/app/step_up_passkeys#verify_totp"
+        get :email, to: "/auth/app/step_up_passkeys#email"
+        post "email/delivery", to: "/auth/app/step_up_passkeys#send_email_code"
+        post :email, to: "/auth/app/step_up_passkeys#verify_email_code"
 
         namespace :registration do
-          post "passkey/options", to: "/auth/app/unavailable_ceremonies#create", as: :passkey_options
-          resource :passkey, only: %i(new create), controller: "/auth/app/unavailable_ceremonies"
+          post "passkey/options", to: "/auth/app/settings_passkeys#options", as: :passkey_options
+          resource :passkey, only: %i(new create), controller: "/auth/app/settings_passkeys"
+          post "passkey/cancellation", to: "/auth/app/settings_passkeys#cancel", as: :passkey_cancellation
           resource :handoff, only: %i(show create), controller: "/auth/app/unavailable_ceremonies"
         end
 
@@ -244,10 +254,11 @@ scope(module: :auth, as: :auth) do
       resources(:robots, only: :index, path: "robots.txt")
       resource(:sitemap, only: :show, path: "sitemap.xml")
       resource(:csp_violation_report, only: :create, path: "csp-violation-report")
+      get("service-worker", to: "service_worker_retirements#show", as: :pwa_service_worker)
       resource(
         :ceremony_binding,
         only: :show, path: "ceremony_bindings",
-        controller: "/auth/org/unavailable_ceremonies", as: :ceremony_bindings,
+        controller: "/auth/org/base_fapi_admissions", as: :ceremony_bindings,
       )
 
       # Staff management areas.
@@ -255,13 +266,10 @@ scope(module: :auth, as: :auth) do
       # Canonical ceremony entrypoints and authed-out confirmation.
       namespace :sign do
         resource :registration, only: :show, path: "up", controller: "/auth/org/unavailable_ceremonies", as: :up
-        resource :session, only: :show, path: "in", controller: "/auth/org/unavailable_ceremonies", as: :in
-        resource :oidc_handoff, only: :show, path: "oidc/handoff", controller: "/auth/org/unavailable_ceremonies"
+        resource :session, only: :show, path: "in", controller: "/auth/org/sign/in/passkeys", as: :in
+        resource :oidc_handoff, only: :show, path: "oidc/handoff", controller: "/auth/org/sign/oidc_handoffs"
         # First-page cancellation. Org has no public sign-up, so it has no switch action.
         resource :cancellation, only: :create, controller: "/auth/org/unavailable_ceremonies"
-        namespace :in do
-          resource :sentry, only: :show, controller: "/auth/org/unavailable_ceremonies"
-        end
         namespace :up do
           resource :sentry, only: :show, controller: "/auth/org/unavailable_ceremonies"
         end
@@ -271,11 +279,11 @@ scope(module: :auth, as: :auth) do
       namespace :sign do
         # Sign-in ceremony.
         namespace :in do
-          resource :passkey, only: :new, controller: "/auth/org/unavailable_ceremonies"
+          resource :passkey, only: :new, controller: "/auth/org/sign/in/passkeys"
 
           namespace :passkey do
-            resource :options, only: :create, controller: "/auth/org/unavailable_ceremonies"
-            resource :verification, only: :create, controller: "/auth/org/unavailable_ceremonies"
+            resource :options, only: :create, controller: "/auth/org/sign/in/passkey/options"
+            resource :verification, only: :create, controller: "/auth/org/sign/in/passkey/verifications"
           end
 
           # Emergency Access (Restricted Mode). Org only, Passkey only, and no
@@ -325,15 +333,15 @@ scope(module: :auth, as: :auth) do
       end
 
       # Step-up verification.
-      resource :verification, only: :show, controller: "/auth/org/unavailable_ceremonies"
+      resource :verification, only: :show, controller: "/auth/org/step_up_passkeys"
       namespace :verification do
-        resource :cancellation, only: :create, controller: "/auth/org/unavailable_ceremonies"
+        post :cancellation, to: "/auth/org/step_up_passkeys#cancel"
       end
       namespace :verification do
         resource :setup, only: :new, controller: "/auth/org/unavailable_ceremonies"
-        resource :handoff, only: %i(show create), controller: "/auth/org/unavailable_ceremonies"
-        post "passkey/options", to: "/auth/org/unavailable_ceremonies#create", as: :passkey_options
-        resource :passkey, only: %i(new create), controller: "/auth/org/unavailable_ceremonies"
+        resource :handoff, only: :show, controller: "/auth/org/step_up_admissions"
+        post "passkey/options", to: "/auth/org/step_up_passkeys#options", as: :passkey_options
+        resource :passkey, only: :create, controller: "/auth/org/step_up_passkeys"
 
         namespace :registration do
           post "passkey/options", to: "/auth/org/unavailable_ceremonies#create", as: :passkey_options

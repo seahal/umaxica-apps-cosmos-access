@@ -3,7 +3,9 @@
 require "test_helper"
 
 class OidcLogoutRealmAcceptanceTest < ActionDispatch::IntegrationTest
-  self.fixture_table_names = %w(client_tokens operator_tokens client_device_sessions operator_device_sessions)
+  self.fixture_table_names = %w(
+    client_tokens operator_tokens client_device_sessions operator_device_sessions operator_token_binding_methods
+  )
 
   test "APP logout preserves the ORG session and refuses an ORG hint at APP" do
     app = ClientToken.create!(
@@ -30,7 +32,8 @@ class OidcLogoutRealmAcceptanceTest < ActionDispatch::IntegrationTest
       grant:,
       id_token: OidcIdTokenIssuer.call(
         resource_type: "operator", client: OidcClientRegistry.find!(grant.oidc_client_id), nonce: grant.oidc_nonce,
-        subject: "opr_#{org.principal_public_id}", sid: grant.public_id, auth_time: grant.oidc_auth_time,
+        subject: org.subject_public_id, sid: grant.public_id, auth_time: grant.oidc_auth_time,
+        acr: "aal1", amr: ["pwd"],
       ),
     )
     host = Rails.configuration.x.boot_config.fetch(:hosts).visa_service.host
@@ -38,7 +41,7 @@ class OidcLogoutRealmAcceptanceTest < ActionDispatch::IntegrationTest
     browser.host!(host)
     browser.https!
     payload = AuthorizationTokenClaims.build(
-      resource: nil, subject: app.user_id.to_s, resource_type: "client", issued_at: Time.current,
+      resource: nil, subject: app.subject_public_id, resource_type: "client", issued_at: Time.current,
       access_token_ttl: 60.seconds, session_public_id: app.device_session.public_id,
       oidc_jti: app.oidc_jti, authentication_context: AuthenticationContextValue::NORMAL_KEY,
     )

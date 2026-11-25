@@ -469,10 +469,12 @@ where stated.
   delivery, completion, cancellation, expiry, interruption at every step) comes before Stage 4 is
   implemented, in Governance's
   `plans/2026-11-14-pending-registration-lifecycle-design-work-order.md`.
-- **Push revocation removal.** The old push path (routes, controllers, coordinator, ES384 verifier,
-  receipt tables) is removed now, ahead of the replacement, because it is already broken and the
-  repository is being reset (`plans/2026-11-14-governance-revocation-push-removal-work-order.md`).
-  Until the pull contract exists, Governance has no way to revoke Access sessions or refresh tokens.
+- **Push revocation removal (implemented 2026-11-23).** The old push path (routes, controllers,
+  coordinator, ES384 verifier and command writer) was removed ahead of the replacement, as directed
+  by the owner (`plans/2026-11-14-governance-revocation-push-removal-work-order.md`). The APP
+  authorization-result finalizer still reads `OpAppGovernanceRevocationReceipt`; both APP and Org
+  receipt models and tables are retained, with no schema change. No pull replacement is implemented.
+  Until it is, Governance has no push route for stopping Access sessions or refresh tokens.
 
 ## Consequences
 

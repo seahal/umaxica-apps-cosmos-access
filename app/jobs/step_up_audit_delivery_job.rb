@@ -151,16 +151,18 @@ class StepUpAuditDeliveryJob < ApplicationJob
   end
 
   def metadata_for(event)
-    ChronicleRecordPolicy.sanitize(
-      {
-        "realm" => event.realm,
-        "client_id" => event.client_id,
-        "subject_ref" => event.subject_ref,
-        "context_ref" => event.context_ref,
-        "reason_code" => event.reason_code,
-        "payload" => event.payload.deep_stringify_keys,
-      },
-    ).deep_stringify_keys
+    metadata = {
+      "realm" => event.realm,
+      "client_id" => event.client_id,
+      "subject_ref" => event.subject_ref,
+      "context_ref" => event.context_ref,
+      "reason_code" => event.reason_code,
+      "payload" => event.payload.deep_stringify_keys,
+    }
+    if event.has_attribute?(:session_id_digest) && event.session_id_digest.present?
+      metadata["session_id_digest"] = event.session_id_digest
+    end
+    ChronicleRecordPolicy.sanitize(metadata).deep_stringify_keys
   end
 
   def result_for(event)

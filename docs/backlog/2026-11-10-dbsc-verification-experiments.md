@@ -1,8 +1,48 @@
 # DBSC Verification Experiments (2026-11-10)
 
-Owner: Access. Status: queued; run when the DBSC completion work starts
-(`adr/dbsc-scope-authentication-refresh-tokens.md`, amended 2026-11-10). A Windows machine with a
-TPM is prepared.
+Owner: Access. Status: request-level checks passed locally. Windows TPM and external RP browser
+checks are pending. Use disposable development accounts and record the Chrome version, TPM
+availability, realm, request statuses and refusal reason in `evidence/`. Keep proof, challenge,
+cookie and token values out of the evidence. Run App and Org separately.
+[Local verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)
+
+Start by checking whether registration returns 201 on the target Chromium build. Visa accepts
+proofs without `iat` when the signed challenge and endpoint audience match. If registration is
+refused, record the error code and whether `aud` and `iat` were present, and keep the remaining
+experiments pending. Do not record the proof or claim values.
+[Chromium audience addition](https://chromium.googlesource.com/chromium/src/net/+/8c2ec4ee0951a1cdecb4faa7aacfda60ea6fc6df)
+
+## Pending: Chromium request header format
+
+**Status: pending.** The owner deferred implementation on 2026-11-22.
+
+- **Observed on Arch Linux Chromium 155.0.8059.84:** Visa App returned the registration offer
+  on its sign-in completion redirect. Development access logs showed a registration POST
+  returning HTTP 422 after a sign-in completion response. DevTools did not show the registration
+  event on the user's PC. The logs establish that a POST reached Visa, and leave its specific
+  refusal reason unverified.
+- **Reproduced mismatch:** Chromium 155 sends the compact JWT unquoted in
+  `Secure-Session-Response`. Its renewal request also sends an unquoted identifier in
+  `Sec-Secure-Session-Id`. Visa currently expects a quoted Structured Field String for both.
+  With the same disposable signed JWT, Visa's parser and verifier returned `missing_proof`
+  for the unquoted form and verified the signature for the quoted form. A Linux Chromium 158
+  loopback test observed the unquoted proof on the wire. The Linux tests used software keys.
+  [Chromium 155 sender](https://chromium.googlesource.com/chromium/src/+/refs/tags/155.0.8059.84/net/device_bound_sessions/registration_fetcher.cc)
+  [Visa parser](../../app/values/dbsc_header_parser.rb)
+- **Separate prerequisite:** Chromium 155 disables `aud` emission by default. Enable the browser's
+  Audience flag for the functional test. Visa requires the exact endpoint audience. The already
+  implemented `iat` omission support does not address either wire-format mismatch.
+  [Chromium 155 audience default](https://chromium.googlesource.com/chromium/src/+/refs/tags/155.0.8059.84/net/base/features.cc)
+  [Optional issued-at verification](../../evidence/2026-11-22-visa-dbsc-optional-issued-at-I4T2.md)
+
+**Proposed scope for owner approval:** On the Visa App and Org DBSC endpoint, accept an unquoted
+compact JWT in `Secure-Session-Response` and an unquoted Visa-format identifier in
+`Sec-Secure-Session-Id`, alongside the existing quoted forms. Keep the exact audience check,
+signature verification, challenge expiry and single-use consumption, and same-origin checks.
+Verify registration (201), renewal (204), and rejection of malformed, wrong-audience, expired,
+replayed, wrong-signature, and cross-site requests on both realms using isolated local data.
+Repeat the Chromium 155 software-key check. Windows TPM and the external RP flow remain separate
+manual checks. This item authorizes no shared database changes.
 
 ## Accepted risks (owner, 2026-11-10)
 
@@ -17,9 +57,9 @@ Development environment and test accounts only.
 1. In Chrome with DBSC and a TPM, sign in and confirm registration succeeded (developer tools show
    the registration request succeeding).
 2. Copy the site's access-token and refresh-token cookies into another browser, profile or client.
-3. Let the short-lived bound cookie expire (or remove it) and call the refresh endpoint from the
-   other client with only the refresh-token cookie.
-4. Expected: refresh refused for lack of a DBSC proof; the session is revoked, so the original
+3. After the bound cookie expires, submit the ordinary Visa token refresh through the existing
+   CSRF-protected flow with the test refresh cookie. A CSRF refusal does not exercise DBSC enforcement.
+4. Expected: refresh refused for lack of the current bound cookie; the session is revoked, so the original
    Chrome must also sign in again; no new access token is issued (check logs and records).
 5. Delete the copied cookies afterwards.
 
@@ -34,9 +74,10 @@ The OP session is the entry to every RP, so its DBSC binding matters most here.
    Visa's `/oauth/authorize` (a top-level navigation through Jump).
 4. Expected: the browser pauses that navigation and calls Visa's refresh endpoint with a proof
    signed by Visa's key; Visa verifies it with its own stored key; the authorization continues
-   without a new sign-in and the RP then registers its own, separate DBSC key.
-5. Repeat with copied Visa cookies in another browser (no key): Visa refuses the refresh, revokes
-   the OP session, and the authorization falls back to sign-in; no code is issued to the RP.
+   without a new sign-in. RP-local DBSC registration is a separate future check.
+5. Repeat with copied Visa cookies in another browser (no key). Record whether Visa issues an
+   authorization code, whether the navigation requires sign-in, and whether ordinary token refresh
+   was invoked. The caller for ordinary token refresh is still U-2.
 6. Confirm the OP never receives or stores any RP's DBSC public key: each site verifies only its own
    key.
 
@@ -49,22 +90,22 @@ remove the flag afterwards; never use it in an everyday profile.
 
 ## Experiment 3: refresh endpoint refuses forged proofs (Codex, automated tests)
 
-Work order for Codex in this repository:
-
-```
-Add Rails tests for the DBSC refresh path of the Visa OP sessions (app and org), using locally
-generated test keys only. For a session already bound to a stored public key:
-- a proof signed with a different key is refused;
-- a reused or stale challenge is refused;
-- a proof for another session ID is refused;
-- a refresh request that carries a new public key (`jwk` header) is refused, and the stored key is
-  unchanged (no key substitution);
-- a refresh without any proof is refused and the session is revoked;
-- a valid proof with the stored key succeeds, and the DBSC check runs before the refresh token is
-  used (a refused proof never rotates or consumes the refresh token).
-Read app/services/dbsc_verification_service.rb, app/lib/dbsc_proof_verifier.rb and the refresh
-controllers first; reuse existing test helpers. Do not weaken verification to make a test pass. Do
-not print keys or tokens. Record results in evidence/. No commit.
-```
+The App and Org request tests exercise wrong keys and session identifiers, supplied JWKs,
+expired and reused challenges, and successful renewal with the stored key. Refused renewals
+preserve refresh-token state. Ordinary token refresh refuses and revokes a bound root when
+the current bound cookie is missing, stale or invalid.
+[Request-level evidence](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)
 
 When RPs adopt DBSC, repeat Experiment 3 in each RP repository.
+
+## Historical Windows attempt before the Visa completion changes (2026-11-22)
+
+A Windows sign-in on 2026-11-22 left the Visa root unbound: Visa no longer offers registration at
+sign-in, nothing calls the browser refresh endpoint, and the DBSC endpoint refuses browser requests
+without a CSRF token. The bound cookie was also found to be forgeable. The experiments wait for
+[`specs/visa-dbsc-completion/spec.md`](../../specs/visa-dbsc-completion/spec.md).
+
+Linux: Chrome ships DBSC with TPM keys on Windows (Chrome 146) and announces macOS next; Linux has no
+TPM support. The `enable-bound-session-credentials-software-keys-for-manual-testing` flag uses
+software keys (ES256 only) and removes DBSC's security guarantees, so it is usable for functional
+checks only, not for experiments 1 and 2.

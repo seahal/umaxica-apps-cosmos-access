@@ -9,15 +9,17 @@ class JitSecurityJwtThumbprintCalculator
   def self.calculate(jwk)
     jwk = jwk.to_h if jwk.respond_to?(:to_h)
     jwk = jwk.transform_keys(&:to_s) if jwk.is_a?(Hash)
-    ordered = {
-      "crv" => jwk["crv"],
-      "kty" => jwk["kty"],
-      "x" => jwk["x"],
-      "y" => jwk["y"],
-    }.compact
-
-    unless ordered.keys.sort == %w(crv kty x y)
-      raise ArgumentError, "Invalid EC JWK: missing required fields"
+    ordered =
+      case jwk["kty"]
+      when "EC"
+        { "crv" => jwk["crv"], "kty" => jwk["kty"], "x" => jwk["x"], "y" => jwk["y"] }
+      when "RSA"
+        { "e" => jwk["e"], "kty" => jwk["kty"], "n" => jwk["n"] }
+      else
+        raise ArgumentError, "Unsupported JWK key type"
+      end
+    unless ordered.values.all? { |value| value.is_a?(String) && value.present? }
+      raise ArgumentError, "JWK is missing required thumbprint fields"
     end
 
     json = JSON.generate(ordered)

@@ -6,5 +6,5 @@ class RpWarpAppRecord < ApplicationRecord
   self.abstract_class = true
   self.strict_loading_by_default = true
 
-  connects_to database: { writing: :rp_warp_app, reading: :rp_warp_app_replica }
+  connects_to database: { writing: :rp_warp_app, reading: :rp_warp_app }
 end

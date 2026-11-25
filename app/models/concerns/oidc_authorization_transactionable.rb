@@ -20,13 +20,7 @@ module OidcAuthorizationTransactionable
   CANCELLATION_HANDOFF_DIGEST = /\A[0-9a-f]{64}\z/
   RETENTION_PERIOD = 15.minutes
   RESULT_TTL = 10.seconds
-  # `code` carries a PKCE child row; `id_token` is the first-party Base front-channel profile and
-  # carries none (adr/oidc-authorization-code-only-implicit-and-hybrid-non-adoption.md).
-  RESPONSE_TYPES = %w(code id_token).freeze
-
-  included do
-    validate :pkce_matches_response_type, on: :create
-  end
+  RESPONSE_TYPES = %w(code).freeze
 
   class_methods do
     def oidc_authorization_surface(value = nil)
@@ -115,8 +109,6 @@ module OidcAuthorizationTransactionable
       when "code"
         raise ArgumentError, "a Code transaction requires PKCE" unless
           pkce.is_a?(Hash) && pkce.keys.sort == %i(code_challenge code_challenge_method)
-      when "id_token"
-        raise ArgumentError, "a front-channel id_token transaction carries no PKCE" unless pkce.nil?
       else
         raise ArgumentError, "unsupported authorization transaction response_type"
       end
@@ -240,6 +232,16 @@ module OidcAuthorizationTransactionable
     end
   end
 
+  # The App resolution writer holds the subject and authorization locks on the writer.
+  def cancel_for_replaced_resolution!
+    unless is_a?(ClientOidcAuthorizationTransaction) && authenticated? && !base_finalized?
+      raise ArgumentError, "authorization is no longer replaceable"
+    end
+
+    now = self.class.database_now
+    update!(status_id: STATUS_CANCELED, canceled_at: now, updated_at: now)
+  end
+
   def expired?(now: Time.current)
     expires_at <= now
   end
@@ -263,6 +265,10 @@ module OidcAuthorizationTransactionable
               "authorization login challenge expired" if locked.login_challenge_expired?(now: decision_time)
         raise ArgumentError, "authorization transaction is not authenticated" unless locked.authenticated?
         raise ArgumentError, "authorization result is already finalized" if locked.base_finalized_at.present?
+        if locked.is_a?(ClientOidcAuthorizationTransaction) &&
+            ClientOidcSessionResolution.exists?(transaction_id: locked.id)
+          raise ArgumentError, "authorization result already entered session resolution"
+        end
         if expires_at_cap && expires_at_cap <= decision_time
           raise ArgumentError, "authorization result lifetime expired"
         end

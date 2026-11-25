@@ -111,7 +111,8 @@ class AuthRefreshTokenIssuerTest < ActiveSupport::TestCase
       ChronicleRecord.connected_to(role: :writing) do
         ClientChronicle.where(
           event_id: ClientChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED,
-          subject_id: "1001",
+          subject_reference_kind: :governance_public_id,
+          subject_public_id: token.subject_public_id,
           subject_type: "Client",
         ).order(occurred_at: :desc).first
       end
@@ -122,8 +123,9 @@ class AuthRefreshTokenIssuerTest < ActiveSupport::TestCase
     token.reload
 
     assert_operator token.discard_at, :<=, Time.current, "Original token should be revoked"
-    assert_operator ClientToken.where(user_id: 1001).maximum(:discard_at), :<=, Time.current,
-                    "All actor tokens should be revoked"
+    latest_discard_at = ClientToken.where(subject_public_id: token.subject_public_id).maximum(:discard_at)
+
+    assert_operator latest_discard_at, :<=, Time.current, "All actor tokens should be revoked"
 
     rotated_result = AuthRefreshTokenIssuer.call(resource_type: "client", refresh_token: rotated_refresh)
 

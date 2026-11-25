@@ -45,6 +45,8 @@
 class ClientOidcAuthorizationTransaction < OpBaseAppRecord
   include OidcAuthorizationTransactionable
 
+  validate :pkce_matches_response_type, on: :create
+
   scope :pending, -> { where(status_id: OidcAuthorizationTransactionable::STATUS_PENDING) }
   scope :authenticated, -> { where(status_id: OidcAuthorizationTransactionable::STATUS_AUTHENTICATED) }
   scope :consumed, -> { where(status_id: OidcAuthorizationTransactionable::STATUS_CONSUMED) }
@@ -53,8 +55,8 @@ class ClientOidcAuthorizationTransaction < OpBaseAppRecord
     where(arel_table[:expires_at].lteq(time - retention_period))
   }
 
-  validates :transaction_id, :surface, :intent, :client_id, :redirect_uri, :response_type, :scope, :state,
-            :nonce, :login_challenge, :login_challenge_expires_at,
+  validates :transaction_id, :surface, :intent, :client_id, :redirect_uri, :response_type, :scope,
+            :login_challenge, :login_challenge_expires_at,
             :expires_at, presence: true
   validates :surface, inclusion: { in: %w(app org) }
   validates :intent, inclusion: { in: %w(authentication sign_in sign_up invitation reauthentication step_up) }
@@ -100,6 +102,18 @@ class ClientOidcAuthorizationTransaction < OpBaseAppRecord
           dependent: :destroy,
           autosave: true,
           validate: true
+
+  has_one :par_context,
+          class_name: "ClientOidcParContext",
+          foreign_key: :transaction_id,
+          inverse_of: :authorization_transaction,
+          dependent: :destroy
+
+  has_one :authorization_code,
+          class_name: "ClientOidcAuthorizationCode",
+          foreign_key: :transaction_id,
+          inverse_of: :authorization_transaction,
+          dependent: :destroy
 
   belongs_to :status,
              class_name: "ClientOidcAuthorizationTransactionStatus",

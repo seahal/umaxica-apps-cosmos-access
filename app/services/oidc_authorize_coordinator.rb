@@ -11,7 +11,8 @@ class OidcAuthorizeCoordinator
       # RFC 9207: identify the issuing authorization server in the response so a
       # client registered against more than one AS cannot be tricked into sending
       # the code to the wrong one (RFC 9700 section 4.4.2, mix-up attack).
-      params = response_params + [["iss", OidcIssuer.for_resource_type(resource_type)]]
+      params = response_params.reject { |name, value| name == "state" && value.blank? } +
+        [["iss", OidcIssuer.for_resource_type(resource_type)]]
       # RFC 6749 3.1.2: keep the registered URI as is and append the response parameters (N-2).
       separator = URI.parse(redirect_uri).query.nil? ? "?" : "&"
       "#{redirect_uri}#{separator}#{URI.encode_www_form(params)}"

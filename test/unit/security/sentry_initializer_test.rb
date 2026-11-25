@@ -51,4 +51,32 @@ class SentryInitializerTest < ActiveSupport::TestCase
     assert_equal "https://example.com/path", scrubbed.breadcrumbs.first.message
     assert_equal "[FILTERED]", scrubbed.breadcrumbs.first.data[:token]
   end
+
+  test "before_send scrubs exception values, message, logentry, and contexts" do
+    exception_value = Struct.new(:value, :stacktrace).new(
+      "failed with token=exception-token at /callback?code=authorization-code",
+      nil,
+    )
+    exception = Struct.new(:values).new([exception_value])
+    event = Struct.new(:request, :extra, :tags, :user, :breadcrumbs, :contexts, :message, :logentry, :exception).new(
+      nil,
+      nil,
+      nil,
+      nil,
+      [],
+      { :request => { url: "https://example.com/callback?state=private-state" },
+        "X-Forwarded-For" => "203.0.113.12", },
+      "failed at https://example.com/callback?code=private-code",
+      { message: "redirected to /callback?rt=private-refresh" },
+      exception,
+    )
+
+    scrubbed = Sentry.configuration.before_send.call(event, nil)
+
+    assert_equal "failed with [FILTERED] at /callback", scrubbed.exception.values.first.value
+    assert_equal "failed at https://example.com/callback", scrubbed.message
+    assert_equal({ message: "redirected to /callback" }, scrubbed.logentry)
+    assert_equal "https://example.com/callback", scrubbed.contexts.dig(:request, :url)
+    assert_equal ObservabilityRedactor::REDACTED, scrubbed.contexts.fetch("X-Forwarded-For")
+  end
 end

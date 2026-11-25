@@ -1,12 +1,17 @@
 # typed: false
 # frozen_string_literal: true
 
+require Rails.root.join("lib/observability_redactor").to_s
+
 Rails.application.config.filter_parameters += %i(
+  attestation_json h3_envelope h3_reference
+  attempt_ref result_ref link_challenge link_handoff
   passw
   email
   telephone
   birthdate
   secret
+  identifier
   credential
   recovery_code
   otp
@@ -27,12 +32,21 @@ Rails.application.config.filter_parameters += %i(
   cvc
   oauth_code
   authorization_code
+  request_uri
+  original_location
+  dpop
+  dpop_proof
+  dpop_jkt
+  code_challenge
   code_verifier
   cf-turnstile-response
   turnstile_response
   nonce
   assertion
   entry_ref
+  toggle_ref
+  toggle_handoff
+  previous_state
   binding_ref
   confirmation_ref
   transaction_ref
@@ -57,10 +71,18 @@ Rails.application.config.filter_parameters += %i(
 )
 
 Rails.application.config.filter_parameters += [
+  ObservabilityRedactor::WEBAUTHN_FIELD_PATTERN,
+  lambda do |key, value, params|
+    if key.to_s == "id" && value.is_a?(String) && ObservabilityRedactor.webauthn_credential_payload?(params)
+      value.replace(ObservabilityRedactor::REDACTED)
+    end
+  end,
+  /\A[hs]\z/i,
   /\Ader\z/i,
   /\Art\z/i,
   /\Apt\z/i,
   /\Acode\z/i,
   /(?:\A|_)uid\z/i,
   /\Astate\z/i,
+  /\Aceremony\z/i,
 ]

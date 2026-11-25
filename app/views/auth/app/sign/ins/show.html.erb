@@ -1,0 +1,41 @@
+<% ceremony = AppSignInPageBindingValue.parameters(session) %>
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.app.authentication.new.page_title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page auth-app-sign-in">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= t("sign.app.authentication.new.page_title") %></h1>
+        <p class="auth-app-description"><%= t("sign.app.authentication.new.description") %></p>
+        <%= render "auth/app/sign/sign_toggle", current: :sign_in if @show_toggle != false %>
+      </header>
+      <div class="auth-app-body">
+        <% if SignEntryAvailabilityResolver.call(surface: "app", flow: "sign_in").available? %>
+          <ul class="registration-methods">
+            <li><%= link_to t("sign.app.authentication.new.links.passkey"), new_auth_app_sign_in_passkey_path(ceremony), class: "registration-method" %></li>
+            <li><%= link_to t("sign.app.authentication.new.links.email"), new_auth_app_sign_in_email_path(ceremony), class: "registration-method" %></li>
+            <li><%= link_to t("sign.app.authentication.new.links.secret_credential"), new_auth_app_sign_in_secret_path(ceremony), class: "registration-method" %></li>
+          </ul>
+          <%= render "auth/app/sign/social_method_buttons",
+                     google_path: auth_app_social_google_session_path(ceremony),
+                     google_label: t("sign.app.authentication.new.links.google"),
+                     apple_path: auth_app_social_apple_session_path(ceremony),
+                     apple_label: t("sign.app.authentication.new.links.apple") %>
+        <% else %>
+          <p><%= t("errors.messages.sign_in_unavailable") %></p>
+        <% end %>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_cancellation_path, method: :post, params: AppSignInPageBindingValue.parameters(session) %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

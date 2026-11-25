@@ -195,13 +195,15 @@ module Security
     def public_web_or_edge?(entry) = entry.path.start_with?("/web/v0/", "/edge/v0/")
 
     def public_oauth_oidc_or_sso?(entry)
-      entry.path.start_with?("/oauth", "/oidc", "/sso", "/auth/", "/sign/oidc/handoff") ||
-        (entry.controller_path.match?(%r{\Avisa/(app|org)/api/v0/revocation_commands\z}) &&
-          entry.path == "/api/v0/revocation_commands" && entry.action == "create" && post?(entry))
+      entry.path.start_with?("/oauth", "/oidc", "/sso", "/auth/", "/sign/oidc/handoff")
     end
 
     def public_sign_in_or_up?(entry)
-      if %w(/sign/cancellation /sign/switch).include?(entry.path)
+      if entry.path == "/sign/toggle"
+        return post?(entry) && entry.action == "create" && entry.controller_path == "auth/app/sign/toggles"
+      end
+
+      if entry.path == "/sign/cancellation"
         return entry.verb == "POST" && entry.action == "create" &&
             entry.controller_path.match?(%r{\Aauth/(app|org)/unavailable_ceremonies\z})
       end

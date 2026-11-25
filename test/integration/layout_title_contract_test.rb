@@ -16,7 +16,7 @@ class LayoutTitleContractTest < ActiveSupport::TestCase
 
   # Routing and deployment vocabulary. None of it is brand vocabulary, so none of
   # it may appear in the site title.
-  FORBIDDEN_SITE_WORDS = %w(Auth Base Core Warp Palm Jump Global Rails Inertia API).freeze
+  FORBIDDEN_SITE_WORDS = %w(Auth Base Core Warp Palm Jump Global Rails API).freeze
 
   test "canonical layouts hand the brand contract to meta-tags" do
     CANONICAL_LAYOUTS.each do |path, tld|
@@ -70,12 +70,12 @@ class LayoutTitleContractTest < ActiveSupport::TestCase
                  "these HTML views hand-roll a <title>; render it through meta-tags instead"
   end
 
-  test "layout roots remain constrained to Auth and Visa" do
-    %w(auth visa).each do |surface|
-      assert_predicate Rails.root.join("app/views/layouts/#{surface}"), :directory?
+  test "browser layout roots remain constrained to Visa" do
+    %w(app org).each do |realm|
+      assert_path_exists Rails.root.join("app/views/layouts/visa/#{realm}/application.html.erb")
     end
 
-    %w(base core docs edit guid help info news palm tech warp jump).each do |retired_root|
+    %w(auth base core docs edit guid help info news palm tech warp jump).each do |retired_root|
       assert_empty Rails.root.glob("app/views/layouts/#{retired_root}/**/*.erb")
     end
   end

@@ -1,0 +1,37 @@
+<% scope = "sign.app.registration.checkpoint.show.social" %>
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("#{scope}.confirm_title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= javascript_include_tag "https://challenges.cloudflare.com/turnstile/v0/api.js",
+                             async: true, defer: true, nonce: true, extname: false %>
+  <%= auth_ceremony_history(:app, provider_script_sources: ["https://challenges.cloudflare.com"]) %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= t("#{scope}.confirm_title") %></h1>
+      </header>
+      <div class="auth-app-body">
+        <p><%= t("#{scope}.unregistered", provider: provider_label) %></p>
+        <p><%= t("#{scope}.no_merge") %></p>
+        <%= form_with url: step_path, method: :patch, local: true, class: "auth-app-fields" do |form| %>
+          <%= label_tag :confirm_new_social_identity do %>
+            <%= check_box_tag :confirm_new_social_identity, "1", false, required: true %>
+            <%= t("#{scope}.create_identity") %>
+          <% end %>
+          <%= render "auth/app/base_app_email_registrations/turnstile", action: turnstile_action %>
+          <%= form.submit t("actions.confirm"), class: "auth-app-primary" %>
+        <% end %>
+        <%= render "auth/app/sign/cancel", path: step_path, method: :delete %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

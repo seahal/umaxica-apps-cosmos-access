@@ -158,7 +158,9 @@ behavior and total connection pools before choosing capacity. Managed PostgreSQL
 privileged operations; see
 [RDS PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html).
 
-Choose RDS PostgreSQL versus Aurora, availability and read topology together. A conventional RDS
+Choose RDS PostgreSQL versus Aurora together with availability and failover topology. Access reads
+and writes through the writer endpoint; a provider reader endpoint is not an Access read connection
+unless a later accepted decision changes that contract. A conventional RDS
 Multi-AZ DB instance standby is not a read endpoint; a Multi-AZ DB cluster has a different topology.
 Do not count a standby as the application's replica configuration. See
 [RDS Multi-AZ models](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.html).

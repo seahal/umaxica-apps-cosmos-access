@@ -4,6 +4,8 @@
 require "test_helper"
 
 class DpopProofStateableTest < ActiveSupport::TestCase
+  NONCE_SCOPE = { jkt: "jkt-1", htm: "POST", htu: "https://example.com/token" }.freeze
+
   setup do
     ClientDpopProofState.delete_all
     OperatorDpopProofState.delete_all
@@ -29,6 +31,13 @@ class DpopProofStateableTest < ActiveSupport::TestCase
     assert_equal (now + DpopProofStateable::TTL_SECONDS.seconds).to_i, state.expires_at.to_i
     assert_not ClientDpopProofState.record_jti!(
       jti: "jti-1",
+      jkt: "jkt-1",
+      htm: "GET",
+      htu: "https://example.com/other",
+      now: now,
+    )
+    assert ClientDpopProofState.record_jti!(
+      jti: "jti-1",
       jkt: "jkt-2",
       htm: "GET",
       htu: "https://example.com/other",
@@ -49,19 +58,22 @@ class DpopProofStateableTest < ActiveSupport::TestCase
     now = Time.current
     expired = OperatorDpopProofState.create!(
       nonce: "expired",
+      **NONCE_SCOPE,
       seen_at: now - 10.minutes,
       expires_at: now - 1.second,
     )
     fresh = OperatorDpopProofState.create!(
       nonce: "fresh",
+      **NONCE_SCOPE,
       seen_at: now,
       expires_at: now + DpopProofStateable::TTL_SECONDS.seconds,
     )
 
-    assert_not OperatorDpopProofState.consume_nonce!("", now: now)
-    assert_not OperatorDpopProofState.consume_nonce!("missing", now: now)
-    assert_not OperatorDpopProofState.consume_nonce!(expired.nonce, now: now)
-    assert OperatorDpopProofState.consume_nonce!(fresh.nonce, now: now)
+    assert_not OperatorDpopProofState.consume_nonce!("", **NONCE_SCOPE, now: now)
+    assert_not OperatorDpopProofState.consume_nonce!("missing", **NONCE_SCOPE, now: now)
+    assert_not OperatorDpopProofState.consume_nonce!(expired.nonce, **NONCE_SCOPE, now: now)
+    assert_not OperatorDpopProofState.consume_nonce!(fresh.nonce, **NONCE_SCOPE.merge(jkt: "other-key"), now: now)
+    assert OperatorDpopProofState.consume_nonce!(fresh.nonce, **NONCE_SCOPE, now: now)
   end
 
   test "active_at excludes expired proof states" do

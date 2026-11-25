@@ -1,5 +1,10 @@
 # Inertia Rails Initializer File Name
 
+## Access supersession (2026-11-23)
+
+Access no longer has this initializer. Its current rendering contract is recorded in
+`adr/cosmos-identity-without-inertia.md`; this supersession applies to Access only.
+
 Accepted: 2026-10-14
 
 ## Context

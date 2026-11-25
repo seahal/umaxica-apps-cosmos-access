@@ -64,14 +64,13 @@ module Visa
       def write_browser_refresh_audit(root)
         AuthenticationAuditWriter.write_reference(
           ClientChronicle, ClientChronicleEvent::TOKEN_REFRESHED,
-          subject_type: "Client", subject_id: root.subject_public_id.to_s, actor_type: "Client", actor_id: root.subject_public_id.to_s,
+          subject_type: "Client", subject_public_id: root.subject_public_id,
+          actor_type: "Client", actor_public_id: root.subject_public_id,
           context: { session_public_id: root.device_session_record.public_id },
         )
       end
 
-      def token_dbsc_path = dbsc_canonical_url(visa_app_edge_v0_token_dbsc_path)
-
-      def token_dbsc_url = dbsc_canonical_url(visa_app_edge_v0_token_dbsc_url)
+      def token_dbsc_path = dbsc_canonical_url(visa_app_dbsc_session_path)
 
       def require_authenticity_token_for_unsafe_request!
         return unless protect_against_forgery?
@@ -95,11 +94,16 @@ module Visa
       end
 
       def actor_verification_path(**args)
-        auth_app_verification_url(**args, host: oidc_sign_host, protocol: "https")
+        auth_verification_url("/verification", args)
       end
 
       def actor_verification_setup_path(**args)
-        new_auth_app_verification_setup_url(**args, host: oidc_sign_host, protocol: "https")
+        auth_verification_url("/verification/setup/new", args)
+      end
+
+      def auth_verification_url(path, args)
+        query = args.reject { |_, value| value.to_param.nil? }.to_query.presence
+        URI::HTTPS.build(host: oidc_sign_host, path:, query:).to_s
       end
 
       def cross_host_redirect_allowed?

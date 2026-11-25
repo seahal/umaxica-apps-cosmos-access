@@ -68,17 +68,45 @@ class OidcClientAssertionJwtTest < ActiveSupport::TestCase
     end
   end
 
-  test "valid? rejects an assertion with the wrong audience" do
+  test "the issuer audience does not depend on the token endpoint URL" do
     token_url = "https://log.umaxica.app/oauth/token"
 
     with_oidc_client_key("CORE_APP_JP") do
       assertion = OidcClientAssertionJwt.issue(client_id: "core-app-jp", token_url: token_url)
 
-      assert_not OidcClientAssertionJwt.valid?(
+      assert OidcClientAssertionJwt.valid?(
         client_id: "core-app-jp",
         assertion: assertion,
         token_url: "https://log.umaxica.app/oauth/token-alt",
       )
+    end
+  end
+
+  ["the token endpoint", "an issuer array"].each do |audience_shape|
+    test "rejects a client assertion with #{audience_shape} as its audience" do
+      token_url = "https://log.umaxica.app/oauth/token"
+      now = Time.current
+
+      with_oidc_client_key("CORE_APP_JP") do
+        issuer = OidcIssuer.for_client(OidcClientRegistry.find("core-app-jp"))
+        audience = (audience_shape == "an issuer array") ? [issuer] : token_url
+        assertion = JitSecurityJwtKeyring.encode(
+          {
+            "iss" => "core-app-jp",
+            "sub" => "core-app-jp",
+            "aud" => audience,
+            "jti" => SecureRandom.uuid,
+            "iat" => now.to_i,
+            "exp" => (now + OidcClientAssertionJwt::TTL).to_i,
+          },
+          typ: OidcClientAssertionJwt::TOKEN_TYPE,
+          issuer_id: "oidc_client:CORE_APP_JP",
+        )
+
+        assert_not OidcClientAssertionJwt.valid?(
+          client_id: "core-app-jp", assertion:, token_url:, now:,
+        )
+      end
     end
   end
 
@@ -110,6 +138,70 @@ class OidcClientAssertionJwtTest < ActiveSupport::TestCase
     end
   end
 
+  test "client assertion accepts a sixty-second lifetime and thirty-second future clock skew" do
+    token_url = "https://log.umaxica.app/oauth/token"
+    now = Time.current.change(usec: 0)
+
+    with_oidc_client_key("CORE_APP_JP") do
+      travel_to(now) do
+        payload = {
+          "iss" => "core-app-jp",
+          "sub" => "core-app-jp",
+          "aud" => OidcIssuer.for_client(OidcClientRegistry.find!("core-app-jp")),
+          "jti" => SecureRandom.uuid,
+          "iat" => now.to_i + 30,
+          "nbf" => now.to_i + 30,
+          "exp" => now.to_i + 90,
+          "typ" => OidcClientAssertionJwt::TOKEN_TYPE,
+        }
+        assertion = JitSecurityJwtKeyring.encode(
+          payload,
+          typ: OidcClientAssertionJwt::TOKEN_TYPE,
+          issuer_id: "oidc_client:CORE_APP_JP",
+        )
+
+        assert OidcClientAssertionJwt.valid?(
+          client_id: "core-app-jp", assertion:, token_url:, now:,
+        )
+      end
+    end
+  end
+
+  test "client assertion rejects a sixty-one-second lifetime and thirty-one-second future claims" do
+    token_url = "https://log.umaxica.app/oauth/token"
+    now = Time.current.change(usec: 0)
+
+    with_oidc_client_key("CORE_APP_JP") do
+      travel_to(now) do
+        base_claims = {
+          "iss" => "core-app-jp",
+          "sub" => "core-app-jp",
+          "aud" => OidcIssuer.for_client(OidcClientRegistry.find!("core-app-jp")),
+          "typ" => OidcClientAssertionJwt::TOKEN_TYPE,
+        }
+        payloads = [
+          base_claims.merge("jti" => SecureRandom.uuid, "iat" => now.to_i, "exp" => now.to_i + 61),
+          base_claims.merge("jti" => SecureRandom.uuid, "iat" => now.to_i + 31, "exp" => now.to_i + 91),
+          base_claims.merge(
+            "jti" => SecureRandom.uuid, "iat" => now.to_i, "nbf" => now.to_i + 31, "exp" => now.to_i + 60,
+          ),
+        ]
+
+        payloads.each do |payload|
+          assertion = JitSecurityJwtKeyring.encode(
+            payload,
+            typ: OidcClientAssertionJwt::TOKEN_TYPE,
+            issuer_id: "oidc_client:CORE_APP_JP",
+          )
+
+          assert_not OidcClientAssertionJwt.valid?(
+            client_id: "core-app-jp", assertion:, token_url:, now:,
+          )
+        end
+      end
+    end
+  end
+
   test "verifies PS256 assertions from external RPs while Access signs PS256" do
     token_url = "https://log.umaxica.app/oauth/token"
     now = Time.current
@@ -133,7 +225,7 @@ class OidcClientAssertionJwtTest < ActiveSupport::TestCase
           {
             "iss" => "core-app-jp",
             "sub" => "core-app-jp",
-            "aud" => token_url,
+            "aud" => OidcIssuer.for_client(OidcClientRegistry.find!("core-app-jp")),
             "jti" => SecureRandom.uuid,
             "iat" => now.to_i,
             "exp" => (now + OidcClientAssertionJwt::TTL).to_i,
@@ -161,7 +253,7 @@ class OidcClientAssertionJwtTest < ActiveSupport::TestCase
       {
         "iss" => "core-app-jp",
         "sub" => "core-app-jp",
-        "aud" => token_url,
+        "aud" => OidcIssuer.for_client(OidcClientRegistry.find!("core-app-jp")),
         "jti" => SecureRandom.uuid,
         "iat" => now.to_i,
         "exp" => (now + OidcClientAssertionJwt::TTL).to_i,
@@ -207,7 +299,7 @@ class OidcClientAssertionJwtTest < ActiveSupport::TestCase
             {
               "iss" => "core-app-jp",
               "sub" => "core-app-jp",
-              "aud" => token_url,
+              "aud" => OidcIssuer.for_client(OidcClientRegistry.find!("core-app-jp")),
               "jti" => SecureRandom.uuid,
               "iat" => now.to_i,
               "exp" => (now + OidcClientAssertionJwt::TTL).to_i,
@@ -270,7 +362,7 @@ class OidcClientAssertionJwtTest < ActiveSupport::TestCase
         payload = {
           "iss" => "core-app-jp",
           "sub" => "core-app-jp",
-          "aud" => token_url,
+          "aud" => OidcIssuer.for_client(OidcClientRegistry.find!("core-app-jp")),
           "jti" => SecureRandom.uuid,
           "iat" => now.to_i,
           "exp" => (now + OidcClientAssertionJwt::TTL).to_i,

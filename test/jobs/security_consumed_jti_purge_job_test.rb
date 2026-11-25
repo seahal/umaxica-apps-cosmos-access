@@ -49,7 +49,27 @@ class SecurityConsumedJtiPurgeJobTest < ActiveJob::TestCase
     end
   end
 
+  # An OTP failure window that has ended no longer limits anything: the next failure restarts the
+  # count at one. A window that is still open is the limit itself and must survive.
+  test "deletes OTP failure windows that have ended and keeps open ones" do
+    now = ClientOtpVerificationFailure.database_now
+    ended = otp_failure!(window_expires_at: now - 1.second)
+    open = otp_failure!(window_expires_at: now + 1.minute)
+
+    SecurityConsumedJtiPurgeJob.perform_now
+
+    assert_not ClientOtpVerificationFailure.exists?(ended.id)
+    assert ClientOtpVerificationFailure.exists?(open.id)
+  end
+
   private
+
+  def otp_failure!(window_expires_at:)
+    ClientOtpVerificationFailure.create!(
+      channel: "email", purpose: "authentication", destination_digest: SecureRandom.hex(32),
+      failure_count: 5, window_expires_at: window_expires_at,
+    )
+  end
 
   def consume!(purpose:, expires_at:)
     SecurityConsumedJti.create!(

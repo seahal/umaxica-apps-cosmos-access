@@ -55,16 +55,6 @@ class RefreshTokenSharedTest < ActiveSupport::TestCase
     assert_not_equal digest, legacy
   end
 
-  test "digest_session_identifier returns nil for blank identifiers and encodes nonblank identifiers" do
-    assert_nil DummyToken.digest_session_identifier("")
-    assert_nil DummyToken.digest_session_identifier(nil)
-
-    digest = DummyToken.digest_session_identifier("session-1")
-
-    assert_predicate digest, :present?
-    assert_match(/\A[A-Za-z0-9+\/]+=*\z/, digest)
-  end
-
   test "secure_compare handles blanks safely" do
     assert_not DummyToken.secure_compare?(nil, "x")
     assert_not DummyToken.secure_compare?("x", nil)

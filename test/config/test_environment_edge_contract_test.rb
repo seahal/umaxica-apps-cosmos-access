@@ -44,7 +44,6 @@ class TestEnvironmentEdgeContractTest < ActiveSupport::TestCase
         Umaxica::TestEnvironment::DatabaseSafety.prepare_database_names!(
           catalog: {
             test_databases: ["test_primary_db"],
-            writable_test_databases: ["test_primary_db"],
           },
           environment: { "POSTGRESQL_TEST_PREPARE_DATABASES" => " , " },
         )
@@ -57,12 +56,30 @@ class TestEnvironmentEdgeContractTest < ActiveSupport::TestCase
     cases = {
       "blank host" => database_config(values: { port: 5432, username: "root" }),
       "wrong host" => database_config(values: { host: "other-db", port: 5432, username: "root" }),
-      "port just below" => database_config(values: { host: "primary", port: 5431, username: "root" }),
-      "port just above" => database_config(values: { host: "primary", port: 5433, username: "root" }),
-      "missing port" => database_config(values: { host: "primary", username: "root" }),
+      "port just below" => database_config(
+        values: { host: Umaxica::TestEnvironment::DatabaseSafety::TEST_HOST,
+                  port: 5431,
+                  username: "root", },
+      ),
+      "port just above" => database_config(
+        values: { host: Umaxica::TestEnvironment::DatabaseSafety::TEST_HOST,
+                  port: 5433,
+                  username: "root", },
+      ),
+      "missing port" => database_config(
+        values: { host: Umaxica::TestEnvironment::DatabaseSafety::TEST_HOST,
+                  username: "root", },
+      ),
       "non-test database" => database_config(database: "development_primary_db"),
-      "wrong user" => database_config(values: { host: "primary", port: 5432, username: "other-user" }),
-      "missing user" => database_config(values: { host: "primary", port: 5432 }),
+      "wrong user" => database_config(
+        values: { host: Umaxica::TestEnvironment::DatabaseSafety::TEST_HOST,
+                  port: 5432,
+                  username: "other-user", },
+      ),
+      "missing user" => database_config(
+        values: { host: Umaxica::TestEnvironment::DatabaseSafety::TEST_HOST,
+                  port: 5432, },
+      ),
     }
 
     cases.each do |label, config|
@@ -75,6 +92,26 @@ class TestEnvironmentEdgeContractTest < ActiveSupport::TestCase
         end
       assert_predicate error.message, :present?
     end
+  end
+
+  test "database safety rejects replica configurations before test database setup" do
+    replica_config = Config.new(
+      name: "op_base_app_replica",
+      database: "test_op_base_app_replica_db",
+      configuration_hash: {
+        host: Umaxica::TestEnvironment::DatabaseSafety::TEST_HOST,
+        port: 5432,
+        username: "root",
+        replica: true,
+      },
+    )
+
+    error =
+      assert_raises(Umaxica::TestEnvironment::ConfigurationError) do
+        Umaxica::TestEnvironment::DatabaseSafety.verify!(configurations: [replica_config], environment: {})
+      end
+
+    assert_match(/must use a primary connection/, error.message)
   end
 
   test "database safety validates explicit URL scheme target and database" do
@@ -222,7 +259,7 @@ class TestEnvironmentEdgeContractTest < ActiveSupport::TestCase
   end
 
   def database_config_values
-    { host: "primary", port: 5432, username: "root" }
+    { host: Umaxica::TestEnvironment::DatabaseSafety::TEST_HOST, port: 5432, username: "root" }
   end
 
   def valkey_environment

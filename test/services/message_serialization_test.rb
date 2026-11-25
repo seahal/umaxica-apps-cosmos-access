@@ -39,18 +39,7 @@ class MessageSerializationTest < ActiveSupport::TestCase
     assert_nil SignInFlowBindingCodec.decode(token)
   end
 
-  test "sign-up and org flow bindings refuse authenticated Marshal" do
-    key = Rails.application.key_generator.generate_key("sign_flow_binding")
-    payload = { "k" => "sign_up",
-                "s" => "app",
-                "f" => "serialization-flow",
-                "p" => "pending",
-                "g" => 0,
-                "e" => 15.minutes.from_now.to_i, }
-    token = ActiveSupport::MessageVerifier.new(key, serializer: Marshal).generate(payload, purpose: "sign_flow_binding")
-
-    assert_nil SignFlowBindingCodec.decode(token)
-
+  test "org normal sign-in bindings refuse authenticated Marshal" do
     key = Rails.application.key_generator.generate_key("org_normal_sign_in_binding")
     token = ActiveSupport::MessageVerifier.new(key, serializer: Marshal).generate(
       { "k" => "org_normal_sign_in",
@@ -62,23 +51,6 @@ class MessageSerializationTest < ActiveSupport::TestCase
     )
 
     assert_nil OrgNormalSignInBindingCodec.decode(token)
-  end
-
-  test "sign-up flow binding encodes its persisted phase and round-trips the signed fields" do
-    flow = Struct.new(:public_id, :step, :checkpoint_version, :expires_at).new(
-      "flow-public-id", "contact_pending", 3, 15.minutes.from_now,
-    )
-
-    token = SignFlowBindingCodec.encode(flow:, surface: "app")
-    binding = SignFlowBindingCodec.decode(token)
-
-    assert_equal "sign_up", binding.kind
-    assert_equal "app", binding.surface
-    assert_equal "flow-public-id", binding.flow_public_id
-    assert_equal "contact_pending", binding.phase
-    assert_equal 3, binding.generation
-    assert_equal flow.expires_at.to_i, binding.expires_at
-    assert_raises(ArgumentError) { SignFlowBindingCodec.encode(flow:, surface: "org") }
   end
 
   test "root session reference lookups refuse authenticated Marshal before accessing records" do

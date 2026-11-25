@@ -19,10 +19,11 @@ module SignErrorResponses
   def handle_application_error(exception)
     respond_to do |format|
       format.html do
-        flash[:alert] = exception.message
         safe_redirect_back_or_to("/")
       end
-      format.json { render json: { error: exception.message }, status: exception.status_code }
+      format.json do
+        render json: { error: I18n.t("errors.application_error") }, status: exception.status_code
+      end
       format.any { head exception.status_code }
     end
   end

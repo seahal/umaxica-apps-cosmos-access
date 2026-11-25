@@ -20,33 +20,9 @@ ENV["RAILS_ENV"] ||= "test"
 # to the process environment (compose.yaml, the CI job env), which is set before boot.
 # test/config/host_configuration_consistency_test.rb fails loudly if the two ever diverge.
 ENV["SOCIAL_AUTH_CEREMONY_HMAC_KEY"] = "test-social-auth-ceremony-hmac-key"
-ENV["SMTP_FROM_ADDRESS_APP"] = "from@umaxica.app"
 RubyVM::YJIT.enable if defined?(RubyVM::YJIT)
 
 require_relative "../config/environment"
-
-# Build the test-mode Vite assets before anything renders a view.
-#
-# `config/vite.json` sets `"autoBuild": false` for test, and `/public/vite*` is gitignored, so
-# nothing else in the repository guarantees that `public/vite-test` exists or is current. Every
-# layout under `app/views/layouts` calls `vite_stylesheet_tag`/`vite_typescript_tag`, and
-# `ViteRuby::Manifest#lookup!` raises from inside view rendering when an entry is absent, so a
-# fresh checkout, a CI runner, or a run made after editing `src/` failed with an error naming an
-# entrypoint instead of the missing build. Building here keeps that dependency explicit and
-# satisfied in every environment.
-#
-# Placement matters: this runs in the parent process, before
-# `ActiveSupport::TestCase.parallelize` forks workers, so one build serves the whole run instead
-# of every worker racing to write the same output directory. `ViteRuby::Builder#build` compares a
-# digest of the watched files against `tmp/cache/vite/last-build-test.json` and skips the Vite
-# call when nothing changed, so a repeat run pays only for the digest.
-unless ViteRuby.commands.build
-  abort <<~MESSAGE
-    Vite test-mode build failed, so public/vite-test has no usable manifest and every test that
-    renders a layout would fail on a missing entrypoint. See the Vite output above; the same build
-    runs standalone as `bunx vite build --mode test`.
-  MESSAGE
-end
 
 require "rails/test_help"
 # `Minitest.load(:test_prof)` only requires the Minitest reporter shims
@@ -72,6 +48,7 @@ require_relative "support/sign_in_flow_test_factory"
 require_relative "support/security_mode_test_default"
 require_relative "support/operator_passkey_test_support"
 require_relative "support/sign_up_admission_test_factory"
+require_relative "support/auth_admission_test_factory"
 require_relative "support/sign_up_switch_test_support"
 require_relative "support/session_sign_up_flow_test_support"
 require_relative "support/form_action_policy_helper"
@@ -86,7 +63,6 @@ require_relative "support/set_cookie_assertions"
 require_relative "support/withheld_assertions"
 require_relative "support/cookie_jar_helper"
 require_relative "support/login_cooldown_helper"
-require_relative "support/inertia_page_object"
 require_relative "support/org_entra_first_stage_helper"
 require_relative "support/oidc_authorization_response_helper"
 require_relative "support/auth_ceremony_entry_helper"
@@ -425,7 +401,7 @@ module ActiveSupport
       FqdnAvailabilityRegistry.flag_names.each { |feature| Flipper.enable(feature) }
     end
 
-    # Sign Entry Sentry is an availability gate, so ordinary regression tests
+    # Sign Entry Availability is an availability gate, so ordinary regression tests
     # begin with all four explicitly registered paths available. Blocked-path
     # tests flip only their own flag.
     setup do

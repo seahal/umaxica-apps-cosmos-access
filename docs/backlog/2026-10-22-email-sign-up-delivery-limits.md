@@ -1,10 +1,16 @@
 # Email sign-up delivery limits
 
-Status: Deferred; recorded at the user's request on 2026-10-22. No implementation change is
-authorized by this entry. `.com` authentication was retired after this entry was recorded; this
-entry now covers `.app` only. Stored in `docs/backlog/` at the user's explicit request.
+Status: App email initial issuance and resend use the shared destination request limit (2026-11-19).
+Durable daily and longer delivery budgets are deferred. This entry covers `.app` only.
 
-## Current findings
+The current App email registration controller runs the same destination bucket for first send and
+resend, using a keyed digest of the normalized address. It checks Valkey before issuing an OTP and
+refuses if the counter is unavailable. The profile permits 30 requests per 10 minutes in development
+and 10 per 10 minutes in production. A refused enqueue keeps the charged request and the issuance
+cooldown in place. See the
+[verification record](../../evidence/2026-11-19-app-email-otp-queue-K4N7.md).
+
+## Findings from 2026-10-22
 
 App email sign-up creation has an IP limit of 30/minute and an address limit of 30/10 minutes in
 development. Issuance also checks a 30-second cooldown on the pending email candidate under a

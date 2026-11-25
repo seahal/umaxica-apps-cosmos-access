@@ -87,13 +87,44 @@ class OperatorTokenTest < ActiveSupport::TestCase
     )
   end
 
+  test "operator roots default to eight hours from original browser session" do
+    deadline = @token.device_session.created_at + 8.hours
+
+    assert_equal deadline, @token.discard_at
+    assert @token.active_status?(deadline - 1.second)
+    assert_not @token.active_status?(deadline)
+    assert_not @token.active_status?(deadline + 1.second)
+  end
+
+  test "retained overlong deadlines are clipped during lookup and rotation" do
+    deadline = @token.device_session.created_at + 8.hours
+    @token.rotate_refresh_token!
+    @token.update_column(:discard_at, deadline + 30.days) # Simulate a pre-fix root row.
+
+    assert OperatorToken.active_status(deadline - 1.second).exists?(@token.id)
+    assert_not OperatorToken.active_status(deadline).exists?(@token.id)
+    assert_not OperatorToken.active_status(deadline + 1.second).exists?(@token.id)
+    assert_equal deadline, @token.reload.absolute_session_expiry
+
+    result = OperatorToken.rotate_refresh!(
+      presented_refresh_digest: @token.refresh_token_digest, now: deadline - 1.second,
+    )
+
+    assert_equal :rotated, result.fetch(:status)
+    replacement = result.fetch(:token)
+    assert_equal deadline, replacement.discard_at
+    assert replacement.active_status?(deadline - 1.second)
+    assert_not replacement.active_status?(deadline)
+    assert_not replacement.active_status?(deadline + 1.second)
+  end
+
   test "inherits from OpBaseOrgRecord" do
     assert_operator OperatorToken, :<, OpBaseOrgRecord
   end
 
   test "persists the historical staff identifier" do
     assert_not_nil @token
-    assert_equal @staff, @token.subject_public_id
+    assert_equal "operator-#{@staff}", @token.subject_public_id
   end
 
   test "token cannot bind a device session belonging to another Operator" do
@@ -286,7 +317,7 @@ class OperatorTokenTest < ActiveSupport::TestCase
 
     extra_token = OperatorToken.new(
       authentication_epoch: 0,
-      staff_id: staff, device_session: OperatorDeviceSession.create!(
+      subject_public_id: "operator-#{staff}", device_session: OperatorDeviceSession.create!(
         subject_public_id: "operator-#{staff}",
       ),
       staff_token_status: token_status,

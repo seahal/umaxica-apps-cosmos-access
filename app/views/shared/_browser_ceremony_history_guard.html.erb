@@ -1,0 +1,47 @@
+<style nonce="<%= content_security_policy_nonce %>">main[hidden] { display: none !important; }</style>
+<script nonce="<%= content_security_policy_nonce %>"
+        data-endpoint="<%= endpoint %>" data-snapshot="<%= snapshot %>" data-reference="<%= reference %>"
+        data-refusal="<%= refusal %>">
+  (() => {
+    const { endpoint, snapshot, reference, refusal } = document.currentScript.dataset;
+    const conceal = () => {
+      const main = document.querySelector("main");
+      if (main) {
+        main.inert = true;
+        main.hidden = true;
+      }
+      return main;
+    };
+    let revision = 0;
+    window.addEventListener("pagehide", () => {
+      revision += 1;
+      conceal();
+    });
+    window.addEventListener("pageshow", async event => {
+      if (!event.persisted) return;
+      const check = ++revision;
+      const main = conceal();
+      if (!main) return;
+
+      const headers = { "X-Cosmos-Ceremony-History": snapshot };
+      if (reference) headers["X-Cosmos-Ceremony-Reference"] = reference;
+      let valid = false;
+      try {
+        const response = await fetch(new URL(endpoint, window.location.origin).pathname, {
+          method: "HEAD", credentials: "same-origin", cache: "no-store", redirect: "error", headers
+        });
+        valid = response.status === 204;
+      } catch {
+        // A failed check leaves the stale form unusable.
+      }
+      if (check !== revision) return;
+
+      if (!valid) {
+        main.textContent = refusal;
+        main.setAttribute("role", "alert");
+      }
+      main.hidden = false;
+      main.inert = false;
+    });
+  })();
+</script>

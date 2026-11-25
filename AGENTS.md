@@ -59,6 +59,15 @@ not name; it never narrows the requirement.
   their owners. Keep request state explicit, outside class variables, globals and `Thread.current`.
   Why: misplaced authorization is skipped by the next caller, and shared mutable state leaks data
   across concurrent requests.
+- **MUST:** render every human-facing screen as server-rendered ERB with Rails forms and normal
+  requests. Do not add or extend `inertia_rails`, `@inertiajs/*`, React pages, Vite-rendered screens
+  or the `inertia_clear_history` flag (`adr/cosmos-identity-without-inertia.md`). Do not add or
+  extend Hotwire: Turbo, Stimulus, `turbo-rails`, `@hotwired/*`, `data-turbo*` or
+  `data-controller`; existing uses are removal-only (`adr/access-without-hotwire.md`). Where a
+  screen needs a browser API such as WebAuthn, use plain dependency-free ES modules served by
+  Propshaft, loaded only by the owning surface, with no inline scripts or inline handlers. Why:
+  Inertia keeps page props in browser history, so ceremony data stays readable after sign-out unless
+  every path remembers to clear it (`adr/cosmos-identity-without-inertia.md`).
 - **MUST:** make invalid state, unsupported workflows, failed prerequisites and missing required
   configuration explicit and observable. Keep production independent of test-only requirements. Why:
   a hidden failure surfaces later and elsewhere, and test-aware code hides bugs and creates bypasses
@@ -122,8 +131,10 @@ concern also applies when no listed path is touched.
 - Concern: sign-in, session issuance/limits, login cooldown or sign-out. Load:
   `project/session-issuance.mdc`, `generic/lifecycle-transition-writers.mdc`,
   `adr/root-login-establishment-boundary.md`.
-- Paths: `src/**/*.tsx`, `src/**/*.ts`. Load: `docs/reference/react.md`, `docs/design.md`.
-- Paths: `app/views/**`, `app/assets/**`, `app/javascript/**`, `src/**`. Concern: appearance,
+- Paths: `config/frontend_stacks.yml`, `package.json`, `Gemfile`. Concern: frontend dependency or
+  stack changes. Load: `adr/cosmos-identity-without-inertia.md`, `adr/access-without-hotwire.md`. These paths must
+  keep Access on Propshaft and must not reintroduce Inertia, React, Vite or Hotwire.
+- Paths: `app/views/**`, `app/assets/**`, `app/javascript/**`. Concern: appearance,
   layout, styling or interaction design. Load: `DESIGN.md`, the canonical owner of appearance and
   experience where guidance overlaps.
 - Paths: `openapi/**`. Concern: JSON API endpoints, error responses or API versioning. Load:

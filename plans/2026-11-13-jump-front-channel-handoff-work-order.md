@@ -54,6 +54,11 @@ These conflicts must be resolved by the owner before any implementation beyond S
    until the planned rotation from the other machine. Live end-to-end verification is not possible
    until then; tests are local only.
 
+Revocation transport update (2026-11-23): the later
+[`Governance push-removal work order`](2026-11-14-governance-revocation-push-removal-work-order.md)
+was carried out. The push receiver and verifier are removed; no pull replacement is implemented.
+The earlier instruction above to propose that removal is historical.
+
 ## Fixed constraints from the brief
 
 - Access and Governance share no database, cookies or sessions; each keeps its own signing private

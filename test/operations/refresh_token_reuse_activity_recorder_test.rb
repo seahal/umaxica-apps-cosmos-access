@@ -16,19 +16,20 @@ class RefreshTokenReuseActivityRecorderTest < ActiveSupport::TestCase
       token = create_token(surface)
       raw_refresh_token = token.rotate_refresh_token!
 
-      assert RefreshTokenReuseActivityRecorder.call(token: token, result: "token_family_revoked")
-
       event_model = (surface == :org) ? OperatorChronicle : ClientChronicle
       event_id = (surface == :org) ? OperatorChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED : ClientChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED
-      record =
-        ChronicleRecord.connected_to(role: :writing) do
-          event_model.where(
-            event_id: event_id,
-            subject_id: activity_subject_id(token),
-          ).order(occurred_at: :desc).first
-        end
+      events = event_model.where(
+        event_id: event_id, subject_reference_kind: :governance_public_id, subject_public_id: token.subject_public_id,
+      )
 
-      assert_predicate record, :present?
+      assert_difference -> { events.count }, 1 do
+        assert RefreshTokenReuseActivityRecorder.call(token: token, result: "token_family_revoked")
+      end
+
+      record = events.order(id: :desc).first!
+
+      assert_equal token.subject_public_id, record.actor_public_id
+      assert_equal "governance_public_id", record.actor_reference_kind
       context = record.context.deep_stringify_keys
 
       assert_equal %w(generation result surface token_family_id), context.keys.sort
@@ -50,9 +51,5 @@ class RefreshTokenReuseActivityRecorderTest < ActiveSupport::TestCase
     end
     token.update!(refresh_token_family_id: SecureRandom.uuid)
     token
-  end
-
-  def activity_subject_id(token)
-    token.subject_public_id
   end
 end

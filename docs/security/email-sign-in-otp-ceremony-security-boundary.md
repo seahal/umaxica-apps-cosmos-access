@@ -125,7 +125,7 @@ AAL `none`. This is neither NIST AAL2 nor phishing-resistant proof for stronger 
 5. Require current authorized ceremony for resend; an encrypted token alone is insufficient.
    Preserve failed-attempt budgets.
 6. Fail closed before evidence or Base sessions. Keep cookies, OTPs, issuance references and binding
-   secrets out of email, query parameters, Inertia props and logs; avoid enumeration.
+   secrets out of email, query parameters, rendered browser responses and logs; avoid enumeration.
 7. Preserve Auth/Visa handoff authority and APP/COM data isolation; introduce no token authority.
 
 Binding owner, independent Rails nonce, admission/rotation continuity, credential-global versus

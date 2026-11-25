@@ -61,7 +61,15 @@ class ClientChronicle < ChronicleRecord
 
   encrypts :previous_value
 
+  enum :subject_reference_kind, { numeric: 0, governance_public_id: 1 }, prefix: true
+  enum :actor_reference_kind, { numeric: 0, governance_public_id: 1 }, prefix: true
+
   validates :actor_id, :actor_type, presence: true
+  validates :subject_id, numericality: { only_integer: true }, if: :subject_reference_kind_numeric?
+  validates :actor_id, numericality: { only_integer: true }, if: :actor_reference_kind_numeric?
+  validates :subject_public_id, presence: true, length: { maximum: 255 },
+                                if: :subject_reference_kind_governance_public_id?
+  validates :actor_public_id, presence: true, length: { maximum: 255 }, if: :actor_reference_kind_governance_public_id?
   belongs_to :user_chronicle_event, class_name: "ClientChronicleEvent", foreign_key: :event_id,
                                     inverse_of: :client_chronicles
   belongs_to :user_chronicle_level, class_name: "ClientChronicleLevel", foreign_key: :level_id,
@@ -75,7 +83,7 @@ class ClientChronicle < ChronicleRecord
   validates :level_id, numericality: { only_integer: true }, allow_nil: true
   # Validate that event_id exists in client_chronicle_events table
   validate :event_id_must_exist
-  before_validation :default_actor_to_subject
+  before_validation :default_actor_to_subject, if: :actor_reference_kind_numeric?
   before_create :set_timestamp
 
   scope :recent_activity_first, -> { order(arel_table[:occurred_at].desc, arel_table[:created_at].desc) }
@@ -89,7 +97,7 @@ class ClientChronicle < ChronicleRecord
   def event_id_must_exist
     return if event_id.blank?
 
-    # Always use writing role to check event existence (avoid read replica lag)
+    # Check event existence through the authoritative Chronicle connection before saving the reference.
     operation =
       lambda do
         ChronicleRecord.connected_to(role: :writing) do
@@ -106,7 +114,7 @@ class ClientChronicle < ChronicleRecord
 
   def default_actor_to_subject
     return if actor_id.present? && actor_type.present?
-    return unless subject_id.present? && subject_type.present?
+    return unless subject_reference_kind_numeric? && subject_id.present? && subject_type.present?
 
     self.actor_id = subject_id
     self.actor_type = subject_type

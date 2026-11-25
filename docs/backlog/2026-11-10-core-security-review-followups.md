@@ -35,6 +35,22 @@ Away has no runtime implementation yet. The Jump token issuer (`app/lib/jump_rt_
 final destinations but has no allowlist of permitted final hosts; signing is not permission, so add
 one under `adr/cosmos-outbound-network-access-policy.md`.
 
+### FAPI exception and guard follow-up (2026-11-21)
+
+The accepted November 18 [continuation amendment](../../adr/sign-in-path-continuation-protocol.md)
+permits direct HTTPS navigation on the fixed Base, Visa, and Auth FAPI journey. The
+[Base FAPI specification](../../specs/base-app-fapi-login/spec.md) also requires
+exact registered callback matching for the direct protocol response. Evaluate
+these edges under the later scoped decision.
+
+The [static redirect guard](../../test/unit/security/redirect_target_usage_test.rb)
+still permits only the original Jump helper and fails on the current worktree.
+Before changing that guard, enumerate each direct edge, its destination source,
+and the check that constrains it. Review Toggle, cancellation, and Step-Up edges
+individually; the ordinary Base sign-in exception alone does not establish their
+approval. Keep expected redirect destination and refusal cases with each
+approved edge.
+
 ## 2. Ignore key-carrying JWT headers (decided, owner)
 
 Several verifiers decode the header without verification to read `kid`, then verify with a pinned

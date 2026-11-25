@@ -14,7 +14,8 @@ class AuthenticationLogoutCurrentSession
   # cause - the two.md 5.8 v2 authority-stop cause (D-172, D-173); every root this sign-out ends is
   #         stopped through OpAuthorityStopCommitter with it (BX-1).
   def initialize(cause:, current: nil, resource: nil, token: nil, token_class: nil, session_public_id: nil,
-                 reason: "user_logout", cascade_device_session_tokens: true, precondition: nil)
+                 reason: "user_logout", cascade_device_session_tokens: true, revoke_device_session: true,
+                 precondition: nil, authority_evidence_ref: reason)
     @cause = cause.to_s
     OpAuthorityStopReference.cause_id(@cause)
     @current = current
@@ -23,7 +24,9 @@ class AuthenticationLogoutCurrentSession
     @token_class = token_class
     @session_public_id = session_public_id.presence || current_session_from_current
     @reason = reason
+    @authority_evidence_ref = authority_evidence_ref
     @cascade_device_session_tokens = cascade_device_session_tokens
+    @revoke_device_session = revoke_device_session
     @precondition = precondition
     @stop_results = []
   end
@@ -51,7 +54,7 @@ class AuthenticationLogoutCurrentSession
   end
 
   attr_reader :cause, :current, :resource, :token, :token_class, :session_public_id, :reason,
-              :cascade_device_session_tokens, :precondition
+              :cascade_device_session_tokens, :revoke_device_session, :precondition, :authority_evidence_ref
 
   # REQ-002: a caller's authority decision is re-checked inside the revoking transaction after the
   # parent Device Session row is locked, the first lock of the Device -> root -> RP order. A
@@ -183,6 +186,7 @@ class AuthenticationLogoutCurrentSession
       owner.connection_pool.with_connection do
         persisted_token = token_record.class.unscoped.find_by(id: token_record.id)
         next false unless persisted_token&.revoked?
+        next true unless revoke_device_session
 
         device_session =
           case persisted_token
@@ -214,10 +218,10 @@ class AuthenticationLogoutCurrentSession
     stop_roots_for(token_record, device_session).each do |root|
       @stop_results << OpAuthorityStopCommitter.stop_root(
         root:, cause:, principal_public_id: principal_public_id_for(root),
-        authority_evidence_ref: reason.to_s,
+        authority_evidence_ref: authority_evidence_ref.to_s,
       )
     end
-    device_session&.revoke!(reason: reason)
+    device_session&.revoke!(reason: reason) if revoke_device_session
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotDestroyed, ActiveRecord::StatementInvalid,
          ActiveRecord::ConnectionNotDefined => e
     Rails.logger.warn(

@@ -133,19 +133,17 @@ not secret:
 | Variable                        | Value         | Set on                |
 | :------------------------------ | :------------ | :-------------------- |
 | `password` (development, test)  | `development` | `config/database.yml` |
-| `POSTGRES_PASSWORD`             | `development` | `primary`, `replica`  |
-| `POSTGRES_REPLICATION_PASSWORD` | `replication` | `primary`, `replica`  |
+| `POSTGRES_PASSWORD`             | `development` | `primary`             |
 
-This is deliberate. The stack is development-only, every database it serves is disposable, no port
-is published for `primary` or `replica`, and the values guard nothing reachable off the host. A
-value the whole team can read in the file it is written in is worth more here than a random one
-nobody can look up. Production credentials are unaffected and continue to come from Rails encrypted
-credentials and the provider's own secret store, as described above.
+This is deliberate. The stack is development-only, every database it serves is disposable, the
+primary is published on loopback, and the value guards nothing reachable off the host. A value the
+whole team can read in the file it is written in is worth more here than a random one nobody can look
+up. Production credentials are unaffected and continue to come from Rails encrypted credentials and
+the provider's own secret store, as described above.
 
-Keep the three `core` values identical to the `primary` and `replica` values. PostgreSQL bakes the
-password into `primary-data` at initdb time, so changing a literal without also removing the
-`primary-data` and `replica-data` volumes locks the stack out of its own database. Recreate both
-volumes together after any change.
+Keep the `core` and `primary` values identical. PostgreSQL bakes the password into `primary-data` at
+initdb time, so changing a literal without recreating that volume locks the stack out of its own
+database. Preserve the volume during ordinary container recreation.
 
 There is no host-side secret bootstrap command or credential volume. A fresh clone needs the tracked
 non-secret environment contract and Rails credential keys; provider credentials remain out of band.

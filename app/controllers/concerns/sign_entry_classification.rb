@@ -4,11 +4,11 @@
 # D-59 (two.md section 3.5): the closed Sign Entry classification every Auth entry-boundary
 # controller declares statically. The four values, and nothing else:
 #
-# - `sign_in` / `sign_up` - the realm's interactive entry flows; the Sign Entry Sentry governs them
+# - `sign_in` / `sign_up` - the realm's interactive entry flows; the Sign Entry Availability governs them
 #   and the resolved flow decides which flag the sentry reads.
 # - `parent_intent` - continuations whose effective intent comes from the *verified parent*
 #   (provider callbacks, OIDC handoffs); request parameters never decide the classification.
-# - `excluded` - reachable actions the Sign Entry Sentry does not govern, always with a stated
+# - `excluded` - reachable actions the Sign Entry Availability does not govern, always with a stated
 #   reason: neither a sign entry at all (settings, re-verification, Sign Out, ticket ceremonies,
 #   health/API endpoints). An exclusion without a reason is a guard failure. Unavailable
 #   ceremonies declare that reason explicitly; no standby-only entry is currently registered.

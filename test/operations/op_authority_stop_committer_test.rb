@@ -11,7 +11,10 @@ class OpAuthorityStopCommitterTest < ActiveSupport::TestCase
   setup do
     @principal_public_id = PublicId.generate
     @device = ClientDeviceSession.create!(subject_public_id: @principal_public_id)
-    @root = ClientToken.create!(authentication_epoch: 0, device_session: @device, subject_public_id: @device.subject_public_id)
+    @root = ClientToken.create!(
+      authentication_epoch: 0, device_session: @device,
+      subject_public_id: @device.subject_public_id,
+    )
     @grants =
       %w(core-app-jp warp-app-jp).map do |client_id|
         OpAppGrant.create!(
@@ -84,7 +87,7 @@ class OpAuthorityStopCommitterTest < ActiveSupport::TestCase
     end
   end
 
-  test "an unregistered participant rolls back the root and grant stop" do
+  test "an App grant without a back-channel URI does not prevent the root and grants from stopping" do
     unknown_grant = OpAppGrant.create!(
       authentication_epoch: 0, client_token_id: @root.id,
       device_session_id: @root.device_session_id, oidc_client_id: "unknown-app-client",
@@ -92,20 +95,24 @@ class OpAuthorityStopCommitterTest < ActiveSupport::TestCase
       refresh_token_expires_at: 1.day.from_now,
     )
 
-    assert_no_difference ["OpAppAuthorityStop.count", "OpAppAuthorityStopRootTarget.count",
-                          "OpAppAuthorityStopGrantTarget.count", "OpAppAuthorityStopParticipant.count",] do
-      assert_raises(KeyError) do
-        OpAuthorityStopCommitter.stop_root(
-          root: @root, cause: "browser_logout", principal_public_id: @principal_public_id,
-          authority_evidence_ref: "test:unregistered-client",
-        )
-      end
-    end
-    assert_not_predicate @root.reload, :revoked?
-    (@grants + [unknown_grant]).each { |grant| assert_nil grant.reload.revoked_at }
+    result = OpAuthorityStopCommitter.stop_root(
+      root: @root, cause: "browser_logout", principal_public_id: @principal_public_id,
+      authority_evidence_ref: "test:unregistered-client",
+    )
+
+    assert_predicate result, :stopped?
+    assert_predicate @root.reload, :revoked?
+    (@grants + [unknown_grant]).each { |grant| assert_predicate grant.reload, :revoked? }
+    assert_equal 1, OpAppAuthorityStop.count
+    assert_equal 1, OpAppAuthorityStopRootTarget.where(stop_id: result.stop.id).count
+    assert_equal 3, OpAppAuthorityStopGrantTarget.where(stop_id: result.stop.id).count
+    participants = OpAppAuthorityStopParticipant.where(stop_id: result.stop.id)
+
+    assert_equal %w(core-app-jp warp-app-jp), participants.order(:client_id).map(&:client_id)
+    assert_not participants.exists?(client_id: "unknown-app-client")
   end
 
-  test "an unregistered ORG participant rolls back the root and grant stop" do
+  test "an Org grant without a back-channel URI does not prevent the root and grants from stopping" do
     operator_public_id = PublicId.generate
     operator_device = OperatorDeviceSession.create!(subject_public_id: operator_public_id)
     root = OperatorToken.create!(
@@ -120,17 +127,40 @@ class OpAuthorityStopCommitterTest < ActiveSupport::TestCase
         )
       end
 
-    assert_no_difference ["OpOrgAuthorityStop.count", "OpOrgAuthorityStopRootTarget.count",
-                          "OpOrgAuthorityStopGrantTarget.count", "OpOrgAuthorityStopParticipant.count",] do
-      assert_raises(KeyError) do
-        OpAuthorityStopCommitter.stop_root(
-          root: root, cause: "browser_logout", principal_public_id: operator_public_id,
-          authority_evidence_ref: "test:unregistered-client",
-        )
-      end
-    end
-    assert_not_predicate root.reload, :revoked?
-    grants.each { |grant| assert_nil grant.reload.revoked_at }
+    result = OpAuthorityStopCommitter.stop_root(
+      root: root, cause: "browser_logout", principal_public_id: operator_public_id,
+      authority_evidence_ref: "test:unregistered-client",
+    )
+
+    assert_predicate result, :stopped?
+    assert_predicate root.reload, :revoked?
+    grants.each { |grant| assert_predicate grant.reload, :revoked? }
+    assert_equal 1, OpOrgAuthorityStop.count
+    assert_equal 1, OpOrgAuthorityStopRootTarget.where(stop_id: result.stop.id).count
+    assert_equal 2, OpOrgAuthorityStopGrantTarget.where(stop_id: result.stop.id).count
+    participants = OpOrgAuthorityStopParticipant.where(stop_id: result.stop.id)
+
+    assert_equal ["core-org-jp"], participants.map(&:client_id)
+    assert_not participants.exists?(client_id: "unknown-org-client")
+  end
+
+  test "stop_grant revokes a client grant without a back-channel URI" do
+    grant = OpAppGrant.create!(
+      authentication_epoch: 0, client_token_id: @root.id, device_session_id: @root.device_session_id,
+      oidc_client_id: "conformance-app-client", oidc_scope: "openid", oidc_jti: SecureRandom.uuid,
+      last_used_at: Time.current, refresh_token_expires_at: 1.day.from_now,
+    )
+
+    result = OpAuthorityStopCommitter.stop_grant(
+      grant:, cause: "token_revocation", principal_public_id: @principal_public_id,
+      authority_evidence_ref: "test:grant-without-backchannel",
+    )
+
+    assert_predicate result, :stopped?
+    assert_predicate grant.reload, :revoked?
+    assert_predicate @root.reload, :currently_usable?
+    assert OpAppAuthorityStopGrantTarget.exists?(stop_id: result.stop.id, grant_id: grant.id)
+    assert_not OpAppAuthorityStopParticipant.exists?(stop_id: result.stop.id, grant_id: grant.id)
   end
 
   test "a re-run of the same stop returns the stored stop and writes nothing again" do

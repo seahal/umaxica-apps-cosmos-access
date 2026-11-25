@@ -228,14 +228,20 @@ verification results.
   Flow, after an earlier Cancel, or when callback state/provider/admission no longer matches. Two
   callbacks for one state produce at most one Flow. Current checks cover sequential provider restart
   and both provider entry paths; separate stale signed-cookie generation races remain under review.
+  App Google/Apple Sign In and Sign Up both keep Switch available before the verified callback is
+  accepted. Current Base FAPI callback acceptance and Visa Switch share the parent, binding and ceremony
+  lock order. If Switch wins, the old callback leaves the new browser session and admission untouched.
   See `two.md` §10.7 and `one.md` R-AU-49.
 - AUTH-41: When APP/ORG Sign In is unavailable, the entry Sentry returns 503 before curfew handling
   can cancel an attached, Visa-confirmed and redeemed admission. Immediately before, at and after
   the stored curfew, the binding, admitted ceremony, OIDC transaction, sign-in/sign-up flows and
   browser cookies remain unchanged. With Sign In available, curfew cancellation retains its existing
   behavior. See
-  [`acceptance_wu29_sign_entry_sentry_blocked_test.rb`](../../test/integration/acceptance_wu29_sign_entry_sentry_blocked_test.rb)
-  and [`admission_curfew_test.rb`](../../test/integration/admission_curfew_test.rb).
+  `test/integration/acceptance_wu29_sign_entry_sentry_blocked_test.rb`
+  and `test/integration/admission_curfew_test.rb`.
+  These are historical references. App now uses PAR and the legacy Sentry route was removed.
+  Current tests cover [App passkey availability](../../test/controllers/auth/app/passkey_challenge_availability_test.rb)
+  and [admission curfew boundaries](../../test/values/admission_curfew_value_test.rb).
 - The former AUTH-42 Base/Core/Warp/Palm RP root and Dashboard requirements were retired with those
   local Access surfaces. External RP owners retain responsibility for their own root, callback, and
   session behavior.
@@ -263,6 +269,17 @@ verification results.
   Endpoint for sign-in/sign-up; Discovery continues to advertise Code only. See the
   [Base front-channel profile](../../adr/oidc-authorization-code-only-implicit-and-hybrid-non-adoption.md)
   and [OIDC request profile](../../adr/oidc-authorization-request-profile.md).
+
+- AUTH-46: Visa App and Org advertise RFC 7662 introspection with private-key JWT authentication.
+  Both endpoints return token facts only to the issuing client's authenticated RP and refuse
+  inactive authority on the realm's writer. Unknown, foreign and inactive tokens share the same
+  non-cacheable response. See [Visa introspection](../../specs/visa-token-introspection/spec.md).
+
+- AUTH-47: APP Settings Passkey cancellation requires the same live browser-bound enrollment,
+  discards its candidate and enrollment under the enrollment lock, clears the session binding, and
+  returns a 303 access-denied result to the Base App relying party. Missing, expired and repeated
+  cancellation requests refuse explicitly. See the
+  [Auth passkey enrollment transition](../mermaid/idp-state-machine-transition-inventory.md#idp-client-passkey-ceremony).
 
 Sources:
 [authentication contract](../../.agents/harnesses/rules/generic/authentication-boundaries.mdc),

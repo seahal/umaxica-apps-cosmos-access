@@ -1,0 +1,15 @@
+<% current = local_assigns.fetch(:current) %>
+<nav class="auth-app-toggle" aria-label="<%= t("sign.app.common.switch.label") %>">
+  <% %i(sign_up sign_in).each do |intent| %>
+    <% label = t("sign.app.common.switch.#{intent}") %>
+    <% if intent == current %>
+      <span aria-current="page"><%= label %></span>
+    <% else %>
+      <%= form_with(url: auth_app_sign_toggle_path, method: :post, local: true) do |form| %>
+        <%= form.hidden_field :to, value: intent %>
+        <%= form.hidden_field :ceremony, value: AppSignInPageBindingValue.parameters(session)[:ceremony] %>
+        <%= form.button label, type: :submit %>
+      <% end %>
+    <% end %>
+  <% end %>
+</nav>

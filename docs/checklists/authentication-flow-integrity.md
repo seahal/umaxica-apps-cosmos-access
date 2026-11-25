@@ -11,6 +11,13 @@ GET-refusal/unsafe-HALT amendment F02–F08, retained here. Older ADR descriptio
 recovery or target-only HALTED do not override that amendment. No current implementation pass is
 claimed. Follow [independent investigation](integrated-stack.md#independent-investigation).
 
+## Base App FAPI verification
+
+The FLOW entries retain criteria for the earlier flow implementation; paths shown as code
+include historical references. Use the [Base App FAPI specification](../../specs/base-app-fapi-login/spec.md)
+and [sign-flow acceptance review](../../evidence/2026-11-21-sign-flow-acceptance-5D8M.md)
+for the current protocol and open verification gates.
+
 ## FLOW-1 — Scope and authority
 
 - Basis: F01/F06, AUTH-1/4, SESSION-1–4. Scope: retained Auth/Visa app/org sign-in/up families,
@@ -25,7 +32,7 @@ claimed. Follow [independent investigation](integrated-stack.md#independent-inve
 - No universal `/sign`-GET-created flow, alternate session issuer, RESTRICTED placeholder or weaker
   callback authority is introduced. Check current controllers/locators and public session issuance
   tests, including
-  [root establishment](../../test/integration/root_login_establishment_flow_test.rb). Full
+  `test/integration/root_login_establishment_flow_test.rb`. Full
   family/surface matrix is planned where tests are missing; one app test does not certify all.
 - APP ordinary authentication admission opens only Sign In; Sign Up requires the persisted
   `prompt=create` or the Binding's server-fixed Switch selection. Wrong-intent GET and POST requests
@@ -38,6 +45,16 @@ claimed. Follow [independent investigation](integrated-stack.md#independent-inve
   active immediately before it, but expired at and after it. The 60-second Binding expiry governs
   redemption only; it does not shorten the ceremony or replace the curfew. The acceptance code's
   shorter lifetime remains independent of curfew storage.
+- At and after the stored curfew, Auth and Visa refuse requests that display an actionable form
+  or advance the attempt, including step resets. Commit boundaries check the owning database
+  clock after acquiring locks. An already-open page can remain visible. Auth must commit a new
+  cancellation before the curfew; it may accept a validated replay of an already committed
+  cancellation, and Visa may finish that cancellation after the deadline without granting access.
+- Auth passkey options and result POSTs require a valid Rails authenticity token from the form field
+  or `X-CSRF-Token`, in addition to Fetch Metadata and Origin verification. This endpoint-scoped
+  requirement does not change other Auth or Visa endpoints; the broader Auth controller-base and
+  strategy review remains open in
+  [`csrf-protection-rethink`](../backlog/2026-11-21-csrf-protection-rethink.md).
 - APP sign-up Flows have one immutable Admission owner. Concurrent creation admits at most one
   in-progress Flow per Binding, while terminal history remains distinct. Binding collection retains
   every child until it is terminal, physically purgeable and either cleanup completed or
@@ -63,10 +80,10 @@ claimed. Follow [independent investigation](integrated-stack.md#independent-inve
 - Flow and session workflow state remain unchanged: no halt/advance/cancel, OTP/challenge/provider
   creation or session issuance. No HTML/current-step recovery redirect. Non-phase errors keep their
   existing contract. Check
-  [app phase regression tests](../../test/integration/sign_up_phase_regression_app_test.rb) and
-  [step refusal tests](../../test/policies/sign_up_step_gate_refusals_test.rb), measuring
+  `test/integration/sign_up_phase_regression_app_test.rb` and
+  `test/policies/sign_up_step_gate_refusals_test.rb`, measuring
   before/after records and response. The local sign-in slice also has public-boundary coverage in
-  [app MFA admission tests](../../test/controllers/auth/app/in/challenges_controller_test.rb) and
+  `test/controllers/auth/app/in/challenges_controller_test.rb` and
   the app passkey and MFA controller tests; these references establish only the scenarios they
   actually exercise. Other families/surfaces require explicit planned-to-actual test references.
 - APP entry Cancel has seven explicit HTTP cases: Sign In method selection, Email, Passkey and
@@ -77,8 +94,8 @@ claimed. Follow [independent investigation](integrated-stack.md#independent-inve
   `test/integration/email_signup_http_delivery_commit_test.rb`.
 - The Sign In Email address form exposes a separate parent Cancel POST. It requires no address or
   Turnstile response, keeps CSRF protection and returns a cancellation result to the registered
-  external RP. Coverage: `gait/features/auth/signin/signin_interaction.test.tsx` and the Email
-  address-entry case in `test/integration/email_signup_http_delivery_commit_test.rb`.
+  external RP. Coverage: the Email address-entry case in
+  `test/integration/email_signup_http_delivery_commit_test.rb`.
 - Email registration rechecks authorization before Source commit. A stopped actor is refused with
   HTTP 422 and an overdue Flow with HTTP 410 through the existing expiry writer, with no effective
   contact binding, completion receipt or finalization audit. A committed receipt remains eligible
@@ -98,10 +115,10 @@ claimed. Follow [independent investigation](integrated-stack.md#independent-inve
   `test/integration/social_signup_missing_flow_test.rb`. Completed registration cancellation is
   refused without changing the actor or Flow; see
   `test/services/sign_up/completed_cancellation_boundary_test.rb`.
-- Auth APP browser coverage exercises both sign-up and Flow-less sign-in Email OTP: Back reaches the
-  server-side phase refusal, Forward re-evaluates the current OTP phase, and sign-up cancellation
-  remains an explicit action. See
-  [phase history browser coverage](../../e2e/rails/auth-phase-history.spec.ts).
+- Current [Chromium history cases](../../e2e/rails/auth-phase-history.spec.ts) verify that Back
+  and Forward keep the active registration OTP screen without resending. An older email sign-in
+  form returns 410 without replacing a newer tab's admission. Browser history after sign-in OTP
+  issuance remains open. See the [test record](../../evidence/2026-11-21-access-test-db-rebuild-A7K2.md).
 
 Only APP and ORG are retained Auth/Visa audiences. Removed COM surfaces have no current credential
 ceremony or acceptance cases. APP MFA admission tests also exercise contradictory GET/HEAD,
@@ -120,7 +137,7 @@ evidence for ORG.
   mean phase violation. Missing/forged/unowned bindings cannot halt an arbitrary current flow
   (FLOW-4).
 - Check public HTTP plus locked transitions and audit, existing
-  [state-machine tests](../../test/services/sign_up/state_machine_test.rb) and phase tests. Race
+  `test/services/sign_up/state_machine_test.rb` and phase tests. Race
   testing must demonstrate atomic lock/reload/check/transition; a released-lock precheck followed by
   termination is not proof. The signed-instance codec contract is covered by
   [sign-in binding codec tests](../../test/services/sign_in_flow_binding_codec_test.rb). Full
@@ -140,6 +157,16 @@ evidence for ORG.
   is refused without acquiring authority over B. Cover reachable null/empty/zero/NUL/encoding inputs
   and before/at/after expiry. Expected phase/version/generation is server-verifiable; unsigned
   labels/raw PKs are not authority. No raw locator nonce exposure or OAuth state/PKCE/CSRF/pt reuse.
+- For App passkey, email OTP, Secret, Google and Apple, an ended sign-in request returns a
+  plain-text refusal with no control or redirect. The user can continue with browser history. An old
+  page cannot issue a challenge, resend an OTP, reopen a provider flow or change an active attempt
+  in another tab. Provider callbacks match the pending provider state before consuming it or
+  changing the browser session.
+- On App and Org Auth pages, and the App Visa session-selection page, a persisted browser restore
+  hides the form until a same-origin HEAD confirms the page's original ceremony. The probe must
+  return only a status, leave browser cookies and database state untouched, and never enter
+  authorization, callback, OTP, challenge issuance or session selection. A refusal, mismatch or
+  network error leaves the old form unavailable.
 - Check codec, Rails-generated URLs/bodies, session locator and HTTP tests. Existing app phase tests
   are a starting reference, not complete cross-family coverage; planned gaps must be named. The
   codec and APP public controller references above must be checked against the current HEAD, not
@@ -167,8 +194,8 @@ evidence for ORG.
   an ambient Source or Ticket transaction before creating an OTP. On enqueue refusal, retain the
   committed generation and cooldown for the existing resend/Cancel path. Verify enqueue-time
   visibility from independent database connections; queue acceptance does not establish delivery.
-  Basis: [D-58/RV-69, two.md §12.2](../../two.md). Current APP producer reference:
-  [signup OTP enqueue boundary tests](../../test/operations/sign_up_otp_delivery_concurrency_test.rb).
+  Basis: `two.md`. Current APP producer reference:
+  `test/operations/sign_up_otp_delivery_concurrency_test.rb`.
 - Check actual independent-connection races and public integration counts, not only token_id unique
   index presence. Start at root establishment and phase regression tests; comprehensive
   race/consumer evidence is planned. Boundary tests cover lock waits and deadline before/at/after,

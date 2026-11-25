@@ -48,12 +48,15 @@ begin
   abort("Test databases are in use by another test process") unless database_lock.flock(File::LOCK_EX | File::LOCK_NB)
 
   Rails.application.initialize!
+  require_relative "client_auth_api_fake"
+  RailsE2eClientAuthApiFake.install!
   # The browser journey uses a local deterministic Turnstile verifier; no challenge provider call
   # leaves the test browser or reaches the application server.
   require_relative "../../test/support/turnstile_verifier_stub"
   Rails.application.config.x.turnstile.verifier = "TurnstileVerifierStub"
   TurnstileVerifierStub.challenge_enabled = true
   TurnstileVerifierStub.challenge_response = { "success" => true }
+  TurnstileVerifierStub.response = { "success" => true }
   Umaxica::TestEnvironment::DatabaseSafety.verify_catalog!
   configurations = ActiveRecord::Base.configurations.configs_for(env_name: "test", include_hidden: true)
   test_databases = configurations.map(&:database)
@@ -78,11 +81,15 @@ begin
   availability_adapter = Flipper::Adapters::Memory.new
   Flipper.configure { |configuration| configuration.adapter { availability_adapter } }
   Flipper.new(availability_adapter).enable(FqdnAvailabilityRegistry.flag_name_for(:auth_service))
+  Flipper.new(availability_adapter).enable(FqdnAvailabilityRegistry.flag_name_for(:auth_staff))
   # Browser journeys cross Auth and Base hosts, so expose each Base slot in this isolated adapter.
   %i(base_service base_corporate base_staff).each do |slot|
     Flipper.new(availability_adapter).enable(FqdnAvailabilityRegistry.flag_name_for(slot))
   end
   %i(sign_in_available_app sign_up_available_app).each do |feature|
+    Flipper.new(availability_adapter).enable(feature)
+  end
+  %i(social_ceremony_app_google social_ceremony_app_apple).each do |feature|
     Flipper.new(availability_adapter).enable(feature)
   end
 
@@ -99,7 +106,6 @@ begin
     end
   end
   puts "Rails E2E: Valkey test DBs 4/6 reachable; scope #{ENV.fetch("VALKEY_NAMESPACE_RUN_ID")}:browser"
-  abort("Vite test build failed; inspect the build output") unless ViteRuby.commands.build
   raise Interrupt if stopping
 
   Rails.application.load_server
@@ -114,6 +120,7 @@ rescue Interrupt
 ensure
   server&.stop(true)
   listener.close unless listener.closed?
+  RailsE2eClientAuthApiFake.cleanup! if defined?(RailsE2eClientAuthApiFake)
   if databases_verified
     begin
       ValkeyTestIsolation.cleanup_worker_keys!

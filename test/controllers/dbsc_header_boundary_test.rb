@@ -43,6 +43,14 @@ class DbscHeaderBoundaryTest < Minitest::Test
       @dbsc_challenge_issued_at = dbsc_challenge_issued_at
     end
 
+    def dbsc_challenges = self
+
+    def find_by(purpose:)
+      raise ArgumentError unless purpose == "renewal"
+
+      Struct.new(:challenge, :expires_at).new(dbsc_challenge, dbsc_challenge_issued_at + 5.minutes)
+    end
+
     def id = 1
 
     def lock! = self
@@ -72,8 +80,11 @@ class DbscHeaderBoundaryTest < Minitest::Test
 
     def dbsc_token_record = @record
 
-    def issue_dbsc_challenge_for!(record)
+    def issue_dbsc_challenge_for!(record, purpose:)
+      raise ArgumentError unless purpose == "renewal"
+
       record.dbsc_challenge = "private-challenge"
+      Struct.new(:challenge).new(record.dbsc_challenge)
     end
   end
 

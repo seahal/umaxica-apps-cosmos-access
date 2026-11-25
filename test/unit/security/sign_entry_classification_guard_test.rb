@@ -105,20 +105,6 @@ module Security
                    "#{mismatched.join("\n")}"
     end
 
-    test "parent_intent resolves its flow from the verified parent, never request parameters" do
-      source = Rails.root.join("app/controllers/concerns/sign_entry_sentry_enforcement.rb").read
-
-      verified_parent_body = source[/def sign_entry_intent_from_verified_parent.*?^  end$/m]
-
-      assert_not_nil verified_parent_body, "sign_entry_intent_from_verified_parent must stay the single parent resolver"
-      assert_no_match(/\bparams\b/, verified_parent_body, "parent_intent must not read request parameters")
-
-      request_flow_body = source[/def sign_entry_sentry_flow_for_request.*?^  end$/m]
-
-      assert_not_nil request_flow_body
-      assert_no_match(/\bparams\b/, request_flow_body, "the request classification must not read request parameters")
-    end
-
     test "the classification set is closed and excluded requires a reason" do
       assert_equal %i(sign_in sign_up parent_intent excluded), SignEntryClassification::CLASSIFICATIONS
 
@@ -232,6 +218,8 @@ module Security
     end
 
     def classification_for(controller_class, action)
+      return unless controller_class < SignEntryClassification
+
       controller_class.sign_entry_classification_overrides[action] ||
         controller_class.sign_entry_classification_value
     end

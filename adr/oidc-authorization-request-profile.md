@@ -2,6 +2,8 @@
 
 ## Status
 
+The owner approved the 2026-11-18 Base FAPI amendment below.
+
 **Accepted (2026-10-23); amended 2026-10-24 for WU-39 and 2026-11-14 for the first-party Base
 front-channel ID Token profile.** Owner decisions D-145, D-146, D-147, D-148, D-149 of the 2026-10
 authentication cycle remain implementation work in WU-42 and WU-43; this record is the current
@@ -68,3 +70,44 @@ form fields. Repeated client_id or redirect_uri cannot establish a trusted targe
 local invalid_request. For other recognized parameters, client and exact redirect registration are
 validated first; the registered target receives invalid_request. Unknown parameter names remain
 ignored. The same refusal applies to both App and Org; normal CSRF and rate limits remain in force.
+
+## Accepted amendment (2026-11-18)
+
+This amendment governs the Base FAPI scope described below.
+
+Remove the Base front-channel id_token exception introduced on November 14. The target profile for
+Base is authenticated PAR, response_type=code, PKCE S256, private_key_jwt and DPoP. Browser
+authorization requires one `client_id` and one `request_uri`. It also accepts one copy each of
+`response_type`, `scope`, and `redirect_uri` when they match the pushed request. Redirect URI
+and response type match exactly. Scope matches as an unordered set of nonempty, unique,
+space-separated tokens. Visa uses only the pushed values and refuses other query parameters.
+Visa returns code/state/iss or error/state/iss
+to the registered redirect URI. Base obtains the ID token by authenticated code exchange and
+validates it before committing its local session. Advertise only supported response types.
+
+## Owner decision (2026-11-18): mandatory FAPI rollout
+
+The owner requires FAPI first for Base App and then for every other first-party Visa RP registration
+across App and Org. Inventory the full registry, including Core, Palm, Edit and Warp. Enable only
+migrated registrations. Each must enforce authenticated PAR, code + PKCE S256, private_key_jwt, DPoP
+and issuer validation through every entry point. Delete superseded Visa/RP login handlers,
+front-channel ID-token issuance and callback branches, legacy registration options and compatibility
+switches during implementation. Remove fixtures and tests that require successful legacy login. Keep
+rejection coverage at the supported endpoint. Shared helpers used by the FAPI path remain in scope
+for reuse. An unmigrated RP stays disabled until its browser journey and applicable conformance
+checks pass. Record results per registration. Base passing proves only the first milestone;
+completion requires every target registration to pass or be retired.
+
+### Discovery contract for enabled first-party issuers (N-9)
+
+Publish require_pushed_authorization_requests=true, pushed_authorization_request_endpoint equal to
+the realm's canonical absolute HTTPS PAR URL, dpop_signing_alg_values_supported=["PS256"],
+token_endpoint_auth_methods_supported=["private_key_jwt"],
+token_endpoint_auth_signing_alg_values_supported=["PS256"],
+id_token_signing_alg_values_supported=["PS256"], subject_types_supported=["public"], and jwks_uri
+equal to the issuer's configured absolute HTTPS public signing-key URL. Also publish
+code_challenge_methods_supported=["S256"], authorization_response_iss_parameter_supported=true and
+response_types_supported=["code"]. Assert exact types, array membership and endpoint/issuer mapping
+through the public metadata URL. Exercise advertised PAR/code/DPoP and reject direct authorization,
+Bearer downgrade, legacy client auth and cross-realm substitution on every enabled registration.
+Publish this profile only when the routes actually enforce it.

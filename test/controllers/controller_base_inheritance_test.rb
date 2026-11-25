@@ -92,7 +92,7 @@ class ControllerBaseInheritanceTest < ActiveSupport::TestCase
         class_name
       end.uniq.sort
 
-    framework_prefixes = /\A(?:ActionMailbox|MissionControl|Turbo)::/
+    framework_prefixes = /\A(?:ActionMailbox|MissionControl)::/
     missing.reject! { |class_name| class_name.match?(framework_prefixes) }
 
     assert_empty missing, "Routes reference missing controller classes:\n#{missing.join("\n")}"

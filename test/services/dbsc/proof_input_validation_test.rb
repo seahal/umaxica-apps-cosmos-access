@@ -10,7 +10,7 @@ require_relative "../../../app/lib/dbsc_proof_verifier"
 class DbscProofInputValidationTest < Minitest::Test
   include ActiveSupport::Testing::Assertions
 
-  def test_rejects_missing_or_wrong_type_issued_at_without_time_conversion_errors
+  def test_rejects_present_non_numeric_issued_at_without_time_conversion_errors
     Time.use_zone("UTC") do
       now = Time.current
       [nil, "", "123", [], {}, false].each do |issued_at|
@@ -23,7 +23,7 @@ class DbscProofInputValidationTest < Minitest::Test
         proof = "#{header}.#{payload}.invalid-signature"
 
         result = DbscProofVerifier.call(
-          proof: proof, challenge: "challenge", challenge_issued_at: now, now: now,
+          proof: proof, challenge: "challenge", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL, now: now,
           expected_audience: "https://example.com/dbsc",
         )
 
@@ -42,7 +42,7 @@ class DbscProofInputValidationTest < Minitest::Test
         key, "ES256", { typ: "dbsc+jwt" },
       )
       verifier = DbscProofVerifier.new(
-        proof: proof, challenge: "challenge", challenge_issued_at: now, now: now,
+        proof: proof, challenge: "challenge", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL, now: now,
         expected_audience: "https://example.com/dbsc",
       )
 
@@ -52,7 +52,7 @@ class DbscProofInputValidationTest < Minitest::Test
     end
   end
 
-  def test_rejects_a_missing_issued_at_claim
+  def test_accepts_a_missing_issued_at_claim_for_a_live_challenge
     now = Time.at(1_800_000_000).utc
     key = OpenSSL::PKey::EC.generate("prime256v1")
     proof = JWT.encode(
@@ -61,11 +61,11 @@ class DbscProofInputValidationTest < Minitest::Test
     )
 
     result = DbscProofVerifier.call(
-      proof: proof, challenge: "challenge", challenge_issued_at: now, now: now,
+      proof: proof, challenge: "challenge", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL, now: now,
       expected_audience: "https://example.com/dbsc",
     )
 
-    assert_equal "missing_issued_at", result.error_code
+    assert_predicate result, :ok
   end
 
   def test_checks_issued_at_boundaries_before_converting_untrusted_numeric_dates
@@ -89,7 +89,7 @@ class DbscProofInputValidationTest < Minitest::Test
       )
 
       result = DbscProofVerifier.call(
-        proof: proof, challenge: "challenge", challenge_issued_at: now, now: now,
+        proof: proof, challenge: "challenge", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL, now: now,
         expected_audience: "https://example.com/dbsc",
       )
 

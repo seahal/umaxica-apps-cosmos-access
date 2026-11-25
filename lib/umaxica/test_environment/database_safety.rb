@@ -13,11 +13,12 @@ module Umaxica
     # connection. Catalog inspection is separate and runs before test migrations or browser HTTP service.
     module DatabaseSafety
       DATABASE_URL_NAMES = /(?:\A|_)DATABASE_URL\z/.freeze
-      # The fixed Dev Container test target, written literally in config/database.yml as well.
+      # The fixed host test target, written literally in config/database.yml as well.
       # It is never read from the environment: an exported variable must not be able to redirect
       # a destructive test preparation (user decision 2026-10-19). `db` is compose.yaml's
       # POSTGRES_DB, the administration database that is never itself a test target.
-      TEST_HOST = "primary"
+      # The host is the Unix socket directory compose.yaml bind-mounts from the primary (2026-11-09).
+      TEST_HOST = File.expand_path("../../../tmp/sock/pg", __dir__).freeze
       TEST_PORT = 5432
       TEST_USER = "root"
       ADMIN_DATABASE = "db"
@@ -78,16 +79,9 @@ module Umaxica
                 "configured PostgreSQL test databases are missing: #{missing.join(", ")}"
         end
 
-        writable_configurations =
-          effective_configurations.reject { |configuration| configuration.configuration_hash[:replica] }
-        writable_test_databases = writable_configurations.map { |configuration| configuration.database.to_s }
-        writable_test_databases.uniq!
-        writable_test_databases.sort!
-
         {
           admin_database: admin_database,
           test_databases: expected_databases,
-          writable_test_databases:,
           catalog_databases: available_databases,
           server_address: catalog.is_a?(Hash) ? catalog[:server_address] : nil,
           server_port: catalog.is_a?(Hash) ? catalog[:server_port] : nil,
@@ -104,14 +98,13 @@ module Umaxica
         raise ConfigurationError, "POSTGRESQL_TEST_PREPARE_DATABASES is empty" if names.empty?
 
         verified_databases = catalog.fetch(:test_databases)
-        writable_databases = catalog.fetch(:writable_test_databases)
         unknown = names - verified_databases
         unless unknown.empty?
           raise ConfigurationError,
                 "POSTGRESQL_TEST_PREPARE_DATABASES contains unverified databases: #{unknown.join(", ")}"
         end
 
-        missing = writable_databases - names
+        missing = verified_databases - names
         unless missing.empty?
           raise ConfigurationError,
                 "POSTGRESQL_TEST_PREPARE_DATABASES does not cover every verified test database; " \
@@ -130,6 +123,10 @@ module Umaxica
 
         port = parse_port(values[:port])
         username = values[:username].to_s
+
+        if values[:replica] == true || name.end_with?("_replica") || database.include?("_replica")
+          raise ConfigurationError, "test database #{name} must use a primary connection"
+        end
 
         raise ConfigurationError, "test database #{name} has no host" if host.empty?
         unless host == TEST_HOST

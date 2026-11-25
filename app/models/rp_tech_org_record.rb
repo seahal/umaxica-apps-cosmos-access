@@ -6,5 +6,5 @@ class RpTechOrgRecord < ApplicationRecord
   self.abstract_class = true
   self.strict_loading_by_default = true
 
-  connects_to database: { writing: :rp_tech_org, reading: :rp_tech_org_replica }
+  connects_to database: { writing: :rp_tech_org, reading: :rp_tech_org }
 end

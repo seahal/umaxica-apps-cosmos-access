@@ -33,6 +33,19 @@ module SignDbscRegistrationEndpoint
 
   private
 
+  def require_authenticity_token_for_unsafe_request!
+    return super unless protect_against_forgery? && request.post? && action_name == "create"
+
+    if sec_fetch_site_value == "same-origin" && valid_request_origin?
+      @dbsc_browser_without_csrf_token = !any_authenticity_token_valid?
+    elsif sec_fetch_site_value == "cross-site"
+      instrument_unverified_request
+      handle_unverified_request
+    else
+      super
+    end
+  end
+
   def dbsc_token_record
     @dbsc_locked_root || token_from_refresh_cookie || current_session
   end
@@ -76,7 +89,7 @@ module SignDbscRegistrationEndpoint
 
     if result[:ok]
       token_record = result[:record]
-      set_dbsc_cookie!(result[:session_id], expires_at: dbsc_cookie_expires_at_for(token_record))
+      issue_dbsc_cookie_for!(token_record)
       render json: {
         session_identifier: result[:session_id],
         refresh_url: dbsc_endpoint_url,
@@ -112,27 +125,39 @@ module SignDbscRegistrationEndpoint
     return head :forbidden unless token_record.dbsc_session_id.present? &&
       session_id == token_record.dbsc_session_id
 
-    if proof.blank?
-      challenge = issue_dbsc_challenge_for!(token_record)
-      challenge_value = DbscHeaderSerializer.challenge(challenge: challenge, session_id: token_record.dbsc_session_id)
-      response.set_header(AuthIoKeys::Headers::DBSC_CHALLENGE, challenge_value)
-      response.set_header(AuthIoKeys::Headers::SECURE_DBSC_CHALLENGE, challenge_value)
-      Rails.logger.info(
-        JitLogEvent.format("dbsc.challenge.issued", request_path: request.path),
-      )
-      return head :forbidden
-    end
+    return refuse_dbsc_refresh_with_challenge(token_record) if proof.blank?
 
     result = DbscVerificationService.call(
       record: token_record, session_id: session_id, proof: DbscHeaderParser.string_value(proof),
       expected_audience: dbsc_endpoint_url,
     )
-    return render json: { error: "DBSC verification failed", error_code: result[:error_code] },
-                  status: :unprocessable_content unless result[:ok]
+    unless result[:ok]
+      if @dbsc_browser_without_csrf_token && %w(missing_challenge challenge_expired
+                                                challenge_mismatch).include?(result[:error_code])
+        return refuse_dbsc_refresh_with_challenge(token_record)
+      end
 
-    token_record.update!(dbsc_challenge: nil, dbsc_challenge_issued_at: nil)
-    set_dbsc_cookie!(token_record.dbsc_session_id, expires_at: dbsc_cookie_expires_at_for(token_record))
+      return render json: { error: "DBSC verification failed", error_code: result[:error_code] },
+                    status: :unprocessable_content
+    end
+
+    result.fetch(:challenge).destroy!
+    issue_dbsc_cookie_for!(token_record)
     head :no_content
+  end
+
+  def refuse_dbsc_refresh_with_challenge(root)
+    # A browser without a cached challenge receives a refusal and retries with a signed proof.
+    return head :forbidden if @dbsc_browser_without_csrf_token && request.headers["Sec-Secure-Session-Id"].blank?
+
+    challenge = issue_dbsc_challenge_for!(root, purpose: "renewal")
+    return head :forbidden unless challenge
+
+    value = DbscHeaderSerializer.challenge(challenge: challenge.challenge, session_id: root.dbsc_session_id)
+    response.set_header(AuthIoKeys::Headers::DBSC_CHALLENGE, value)
+    response.set_header(AuthIoKeys::Headers::SECURE_DBSC_CHALLENGE, value)
+    Rails.logger.info(JitLogEvent.format("dbsc.challenge.issued", request_path: request.path))
+    head :forbidden
   end
 
   def dbsc_cookie_attributes_string

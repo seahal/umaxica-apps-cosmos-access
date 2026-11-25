@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.step_up_totp.title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history(:app) %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= t("sign.step_up_totp.title") %></h1>
+        <p class="auth-app-description"><%= t("sign.step_up.description") %></p>
+      </header>
+      <div class="auth-app-body">
+        <%= form_with url: "/verification/totp", method: :post, local: true do |form| %>
+          <% if choices.one? %>
+            <%= form.hidden_field :credential_ref, value: choices.first.first %>
+          <% else %>
+            <%= form.label :credential_ref, t("sign.step_up_totp.authenticator") %>
+            <%= form.select :credential_ref, choices.each_with_index.map { |(ref, label), index| [label.presence || "#{t("sign.step_up_totp.authenticator")} #{index + 1}", ref] } %>
+          <% end %>
+          <%= form.label :otp_code, t("sign.step_up_totp.code") %>
+          <%= form.text_field :otp_code, inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, required: true %>
+          <%= form.submit t("sign.step_up_totp.verify"), class: "auth-app-primary" %>
+        <% end %>
+        <%= link_to t("actions.back"), "/verification", class: "auth-app-link is-muted" %>
+        <%= render "auth/app/sign/cancel", path: "/verification/cancellation", method: :post %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

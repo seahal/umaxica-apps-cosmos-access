@@ -13,6 +13,7 @@ stateDiagram-v2
     consumed --> consumed: claim_authorization_grant!
     pending --> canceled: issue_cancellation! / cancel!
     authenticated --> canceled: issue_cancellation! before finalization
+    authenticated --> canceled: verified replacement retires pending session selection
     canceled --> canceled: same-handoff delivery replay
     canceled --> [*]
     consumed --> [*]

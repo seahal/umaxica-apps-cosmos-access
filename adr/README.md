@@ -25,6 +25,22 @@ values.
 - Keep non-authoritative decision notes and implementation handoff notes in `research/`, not under
   `adr/`.
 
+Current OP/RP integration decision:
+
+- `adr/standards-only-op-and-library-based-rps.md` — Accepted (2026-11-20). Visa is a standards-only
+  OP (OAuth 2.0, FAPI 2.0 Security Profile Final, OIDC 1.0) aiming at OpenID certification; RPs need
+  nothing non-standard and integrate through OIDC libraries; `umaxica-apps-mock-oidc`
+  (`openid-client`) is the reference RP; Ruby FAPI support is built as an add-on to existing gems
+  and offered upstream; Visa tokens stay on RP servers. Amended 2026-11-20: Visa `session_status` is
+  a bounded transition, must not gate Base sign-in, and is replaced by periodic refresh for
+  liveness.
+
+Current browser JavaScript decision:
+
+- `adr/access-without-hotwire.md` — Accepted (2026-11-25). Access uses no Hotwire (Turbo, Stimulus);
+  browser APIs such as WebAuthn use plain ES modules served by Propshaft; existing Hotwire code is
+  removal-only.
+
 Current Inertia decision:
 
 - `adr/inertia-rails-thin-adapter.md` — Inertia Rails is used through its public API only, with no
@@ -119,14 +135,14 @@ Current identity authority decision:
   session-admission boundary and completed App/Com Sign Up enters it through a trusted handoff. D11,
   D12, and D14 remain unresolved.
 
-- [Sign Entry Sentry](sign-entry-sentry.md) — **Accepted (2026-10-22); implemented in the current
-  Rails slice 2026-10-24.** Per-surface Flipper flags `sign_in_available_*` and
+- [Sign Entry Availability](sign-entry-sentry.md) — **Accepted (2026-10-22); implemented in the
+  current Rails slice 2026-10-24.** Per-surface Flipper flags `sign_in_available_*` and
   `sign_up_available_*` (availability polarity, fail closed), two states `ALLOWED`/`BLOCKED`, an
   Auth-hosted `GET /sign/in/sentry` → `/sign/in` and `GET /sign/up/sentry` → `/sign/up` with 503
   when blocked, and no change to Admission, Guardrail, Checkpoint or Sign In First. Enforcement at
-  every point through `SignEntrySentryResolver`, callbacks refused, ORG Emergency outside, and a
-  one-change replacement of `sign_up_suspended_*`; only user-facing details and observability remain
-  open.
+  every point in the original rollout through the availability resolver, callbacks refused, ORG
+  Emergency outside, and a one-change replacement of `sign_up_suspended_*`; only user-facing details
+  and observability remain open.
 
 - `adr/sign-up-finalization-in-auth.md` — **Accepted (2026-10-21, written 2026-10-24; implemented
   2026-10-24)**; Auth creates pending principals and runs the shared Finalization for all six
@@ -226,7 +242,9 @@ Current sign-out decision (target contract; local runtime is partial):
   the realm OP commit and RP sessions end by durable Solid Queue Back-Channel Logout with a
   10-minute plus 30-second residual bound. The `ActionController::API` receiver is a scoped
   exception with explicit FQDN/rate-limit controls. It supersedes the shared-database ADR above only
-  for separated clients.
+  for separated clients. Amended 2026-11-20 (target contract): one sign-out confirmation at Visa
+  only, cancel at Visa stops the sign-out everywhere, RPs end their session only on Back-Channel
+  Logout (deferred), one delivery attempt, this-browser scope, plain-text Visa result pages.
 
 Current IdP flow lifecycle decisions (target contract; runtime not yet migrated):
 
@@ -486,13 +504,14 @@ Current logging / observability decisions:
 
 Current infrastructure / environment decisions:
 
-- `adr/staging-aurora-postgresql-topology.md` — Amazon Aurora PostgreSQL is the direction for
-  production, reached by way of staging. Whenever Aurora is the backend it is one cluster with two
-  DB instances (writer 1 + reader 1, never zero readers) hosting all 20 logical databases behind the
-  cluster and reader endpoints. Production stays on Neon until staging runs. **Staging's own
-  database backend is deferred** — FakeCloud emulates no RDS or Aurora, so it is chosen when staging
-  implementation begins. PostgreSQL major version alignment is deferred; `pg_cron` is kept as an
-  unused local PoC and is deliberately not wired into `config/database.yml`.
+- `adr/staging-aurora-postgresql-topology.md` — Aurora remains a possible managed PostgreSQL
+  backend, and staging's backend is deferred because FakeCloud emulates no RDS or Aurora. Its
+  2026-11-23 amendment supersedes the historical Access reader-endpoint and minimum-reader-count
+  requirements: Access maps both Rails roles to each database's primary. A provider-managed standby
+  may support availability, but Access does not route application reads to it without a new accepted
+  decision. Production currently has no database configuration pending a provider decision.
+  PostgreSQL major-version alignment is deferred; `pg_cron` remains an unused local PoC and is not
+  wired into `config/database.yml`.
 - `adr/aurora-postgresql-minor-version-tracking.md` — development PostgreSQL follows each new Aurora
   PostgreSQL minor release on release day, using the AWS-confirmed community version; misses are
   recorded; production and major upgrades are decided separately.

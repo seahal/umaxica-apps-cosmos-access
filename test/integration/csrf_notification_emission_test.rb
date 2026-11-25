@@ -119,13 +119,16 @@ class CsrfNotificationEmissionTest < ActionDispatch::IntegrationTest
   private
 
   def post_cross_site_authorization
-    with_forgery_protection do
-      post(
-        "/oauth/authorize",
-        params: { client_id: "csrf-probe", response_type: "code" },
-        headers: { "Sec-Fetch-Site" => "cross-site" },
-      )
-    end
+    controller = Visa::App::Oauth::AuthorizationsController
+    previous = controller.allow_forgery_protection
+    controller.allow_forgery_protection = true
+    post(
+      "/oauth/authorize",
+      params: { client_id: "csrf-probe", response_type: "code" },
+      headers: { "Sec-Fetch-Site" => "cross-site" },
+    )
+  ensure
+    controller.allow_forgery_protection = previous
   end
 
   def prepare_visa_authorization_request!
@@ -164,14 +167,6 @@ class CsrfNotificationEmissionTest < ActionDispatch::IntegrationTest
     captured
   ensure
     subscriptions&.each { |subscription| ActiveSupport::Notifications.unsubscribe(subscription) }
-  end
-
-  def with_forgery_protection
-    previous = ActionController::Base.allow_forgery_protection
-    ActionController::Base.allow_forgery_protection = true
-    yield
-  ensure
-    ActionController::Base.allow_forgery_protection = previous
   end
 end
 

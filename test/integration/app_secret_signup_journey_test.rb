@@ -7,7 +7,10 @@ class AppSecretSignupJourneyTest < ActionDispatch::IntegrationTest
 
   test "telephone and secret sign-up entry points refuse without changing existing session authority" do
     device = ClientDeviceSession.create!(subject_public_id: "historical-subject")
-    root = ClientToken.create!(subject_public_id: device.subject_public_id, device_session: device, authentication_epoch: 0)
+    root = ClientToken.create!(
+      subject_public_id: device.subject_public_id, device_session: device,
+      authentication_epoch: 0,
+    )
     root_before = root.reload.attributes
     device_before = device.reload.attributes
     counts = [ClientToken.count, ClientDeviceSession.count, OpAppGrant.count]
@@ -33,8 +36,10 @@ class AppSecretSignupJourneyTest < ActionDispatch::IntegrationTest
       when :delete then delete(path)
       end
 
-      assert_response :service_unavailable
-      assert_equal "Service unavailable", response.body
+      telephone_entry = %w(/sign/up/telephone/new /sign/up/telephone).include?(path)
+
+      assert_response(telephone_entry ? :unprocessable_content : :service_unavailable)
+      assert_equal(telephone_entry ? "この操作はできません" : "Service unavailable", response.body)
       assert_nil response.headers["Location"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
       assert_not response.headers["Set-Cookie"].to_s.match?(/(?:__Host-)?auth_sid=/)

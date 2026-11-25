@@ -15,6 +15,9 @@
 # lifecycle); these rows have no `purge_eligible_at` and would otherwise grow without
 # bound. Client assertions in particular land here once per token request. The
 # `expires_at` index keeps the delete scan cheap.
+#
+# It also deletes `client_otp_verification_failures` rows whose window has ended; such a row limits
+# nothing because the next failure restarts the count at one.
 class SecurityConsumedJtiPurgeJob < ApplicationJob
   queue_as :retention
 
@@ -23,11 +26,23 @@ class SecurityConsumedJtiPurgeJob < ApplicationJob
   def perform(batch_size: 500)
     now = Time.current
 
-    # delete_all routes to the model's connection; force the writing role so the
-    # deletes never land on a read replica.
+    # delete_all routes to the model's connection; select the writing role for
+    # this maintenance operation.
     ActiveRecord::Base.connected_to(role: :writing) do
       SecurityConsumedJti
         .where(SecurityConsumedJti.arel_table[:expires_at].lt(now))
+        .in_batches(of: batch_size)
+        .delete_all
+      ClientSettingsPasskeyEnrollment
+        .where(expires_at: ..ClientSettingsPasskeyEnrollment.database_now)
+        .in_batches(of: batch_size)
+        .delete_all
+      OperatorConsumedPasskeyChallenge
+        .where(expires_at: ..OperatorConsumedPasskeyChallenge.database_now)
+        .in_batches(of: batch_size)
+        .delete_all
+      ClientOtpVerificationFailure
+        .expired_at(ClientOtpVerificationFailure.database_now)
         .in_batches(of: batch_size)
         .delete_all
     end

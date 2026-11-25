@@ -6,7 +6,7 @@ require "test_helper"
 class UmaxicaValkeyConnectionAndCleanupTest < ActiveSupport::TestCase
   setup do
     @suite = "suite-#{SecureRandom.hex(4)}"
-    @namespace = Umaxica::Valkey::Namespaces.authorization_codes(
+    @namespace = Umaxica::Valkey::Namespaces.admission(
       suite_run_id: @suite,
       worker_id: "w0",
       test_id: "connection",

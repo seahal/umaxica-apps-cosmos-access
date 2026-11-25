@@ -1,15 +1,10 @@
-# Authoritative frontend ownership. A Rails application layout is Importmap/Propshaft;
-# an Inertia layout or a documented Vite-only content page is Vite Rails.
+# Authoritative frontend ownership. Access uses server-rendered ERB and Propshaft.
 version: 1
 stacks:
-  importmap:
+  rails_views:
     - visa/app/application
     - visa/org/application
-  vite:
-    - visa/app/inertia
-    - visa/org/inertia
   excluded:
     - email/application
 rules:
-  importmap: [erb, turbo, stimulus, propshaft]
-  vite: [vite, typescript, react, inertia]
+  rails_views: [erb, propshaft]

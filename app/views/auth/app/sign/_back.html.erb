@@ -1,0 +1,7 @@
+<%= link_to path, class: "auth-app-back", aria: { label: t("actions.back") }, title: t("actions.back") do %>
+  <svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19 12H5" />
+    <path d="m12 19-7-7 7-7" />
+  </svg>
+  <span class="auth-app-sr-only"><%= t("actions.back") %></span>
+<% end %>

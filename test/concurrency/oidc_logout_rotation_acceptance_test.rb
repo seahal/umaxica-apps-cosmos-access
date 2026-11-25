@@ -8,11 +8,10 @@ class OidcLogoutRotationAcceptanceTest < ActiveSupport::TestCase
   self.fixture_table_names = []
 
   setup do
+    @device = ClientDeviceSession.create!(subject_public_id: PublicId.generate)
     @root = ClientToken.create!(
-      authentication_epoch: 0, subject_public_id: PublicId.generate,
-      device_session: ClientDeviceSession.create!(
-        subject_public_id: PublicId.generate,
-      ),
+      authentication_epoch: 0, subject_public_id: @device.subject_public_id,
+      device_session: @device,
       user_token_kind_id: ClientTokenKind::BROWSER_WEB,
     )
     @root.rotate_refresh_token!
@@ -34,9 +33,8 @@ class OidcLogoutRotationAcceptanceTest < ActiveSupport::TestCase
     end
     stop_config.fetch(:stop).where(id: stop_ids).delete_all
     OpAppGrant.where(id: @grant&.id).delete_all
-    device_id = @root&.device_session_id
     ClientToken.where(id: root_ids).delete_all
-    ClientDeviceSession.where(id: device_id).delete_all if device_id
+    ClientDeviceSession.where(id: @device&.id).delete_all
   end
 
   test "rotation committed on one connection is stopped on another and refresh after commit fails" do
@@ -96,11 +94,11 @@ class OidcLogoutRotationAcceptanceTest < ActiveSupport::TestCase
   test "ORG committed rotations are stopped across connections and subsequent refresh is refused" do
     [
       ["org", OperatorToken, OpOrgGrant, OperatorDeviceSession, OpOrgAuthorityStopRootTarget,
-       1002, :staff_id, :operator_token_id, "operator", OpBaseOrgRecord,],
-    ].each do |realm, token_class, grant_class, device_class, target_class, actor, owner, parent, type, record_class|
+       :operator_token_id, "operator", OpBaseOrgRecord,],
+    ].each do |realm, token_class, grant_class, device_class, target_class, parent, type, record_class|
+      device = device_class.create!(subject_public_id: PublicId.generate)
       root = token_class.create!(
-        :authentication_epoch => 0, owner => actor,
-        :device_session => device_class.create!(:subject_public_id => PublicId.generate),
+        authentication_epoch: 0, subject_public_id: device.subject_public_id, device_session: device,
       )
       root.rotate_refresh_token!
       grant = grant_class.create!(

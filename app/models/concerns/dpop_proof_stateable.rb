@@ -5,6 +5,7 @@ module DpopProofStateable
   extend ActiveSupport::Concern
 
   TTL_SECONDS = 300
+  NONCE_TTL_SECONDS = 60
 
   class_methods do
     def record_jti!(jti:, jkt:, htm:, htu:, now: Time.current)
@@ -25,27 +26,38 @@ module DpopProofStateable
       false
     end
 
-    def issue_nonce!(now: Time.current)
+    def issue_nonce!(jkt:, htm:, htu:, now: nil)
       nonce = SecureRandom.urlsafe_base64(32)
       ActiveRecord::Base.connected_to(role: :writing) do
-        create!(nonce: nonce, seen_at: now, expires_at: now + TTL_SECONDS.seconds)
+        decision_time = now || database_now
+        create!(
+          nonce: nonce, jkt: jkt.to_s, htm: htm.to_s.upcase, htu: htu.to_s,
+          seen_at: decision_time, expires_at: decision_time + NONCE_TTL_SECONDS.seconds,
+        )
       end
       nonce
     end
 
-    def consume_nonce!(nonce, now: Time.current)
+    def consume_nonce!(nonce, jkt:, htm:, htu:, now: nil)
       return false if nonce.blank?
 
-      state =
-        ActiveRecord::Base.connected_to(role: :writing) do
-          active_at(now).lock.find_by(nonce: nonce, nonce_used_at: nil)
-        end
-      return false unless state
-
       ActiveRecord::Base.connected_to(role: :writing) do
-        state.update!(nonce_used_at: now)
+        transaction do
+          decision_time = now || database_now
+          state = active_at(decision_time).lock.find_by(
+            nonce: nonce, nonce_used_at: nil, jkt: jkt.to_s, htm: htm.to_s.upcase, htu: htu.to_s,
+          )
+          if state
+            decision_time = now || database_now
+            next false unless state.nonce_used_at.nil? && state.expires_at > decision_time
+
+            state.update!(nonce_used_at: decision_time, updated_at: decision_time)
+            true
+          else
+            false
+          end
+        end
       end
-      true
     end
   end
 end

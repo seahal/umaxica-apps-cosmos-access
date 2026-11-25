@@ -28,15 +28,10 @@ class OidcAuthorizeRequestResolver < ApplicationService
   class UnsupportedPrompt < ArgumentError; end
 
   PARAMETER_NAMES = %w(
-    response_type client_id redirect_uri state code_challenge code_challenge_method
+    response_type response_mode client_id redirect_uri state code_challenge code_challenge_method
     scope nonce prompt max_age claims acr_values
   ).freeze
 
-  SUPPORTED_PROMPTS = %w(login none create).freeze
-  PROMPTS_BY_RESOURCE_TYPE = {
-    "client" => %w(none login create).map(&:freeze).freeze,
-    "operator" => %w(none login).map(&:freeze).freeze,
-  }.freeze
   # RFC 7636 4.2: an S256 challenge is BASE64URL(SHA-256) without padding.
   CODE_CHALLENGE_PATTERN = /\A[A-Za-z0-9_-]{43}\z/
   STEP_UP_ACR = "https://visa.umaxica.app/acr/reauthentication".freeze
@@ -54,14 +49,16 @@ class OidcAuthorizeRequestResolver < ApplicationService
   class << self
     public
 
-    def prompt_values_supported(resource_type)
-      PROMPTS_BY_RESOURCE_TYPE.fetch(resource_type.to_s)
+    def step_up_claims_digest(expectation)
+      Digest::SHA256.digest([STEP_UP_CLAIMS, expectation.grant, expectation.subject].join("\0"))
     end
+
+    delegate :prompt_values_supported, to: :OidcAuthorizationRequestMetadataValue
 
     def normalize_prompt(value)
       tokens = value.to_s.split
       return nil if tokens.empty?
-      return tokens.first if tokens.one? && SUPPORTED_PROMPTS.include?(tokens.first)
+      return tokens.first if tokens.one? && OidcAuthorizationRequestMetadataValue::SUPPORTED_PROMPTS.include?(tokens.first)
 
       raise ArgumentError, "prompt is not supported"
     end
@@ -98,6 +95,27 @@ class OidcAuthorizeRequestResolver < ApplicationService
   public
 
   def call
+    client = validate_target!
+    if duplicate_parameters.intersect?(PARAMETER_NAMES)
+      raise DuplicateParameters, "authorization parameters must be unique"
+    end
+
+    validate_response_type!(client)
+    raise RequestError, "scope must include openid" unless scope_includes_openid?
+
+    scope = validate_scope_allowlist!(client)
+    prompt = validate_prompt!
+    validate_code_challenge!
+    max_age = normalize_max_age!
+    validate_state_and_nonce!
+    validate_resource!
+    step_up_requested = validate_claims_request!
+    ValidatedRequest.new(
+      client: client, scope: scope, prompt: prompt, max_age: max_age, step_up_requested: step_up_requested,
+    )
+  end
+
+  def validate_target!
     if duplicate_parameters.intersect?(%w(client_id redirect_uri))
       raise ArgumentError, "authorization target parameters must be unique"
     end
@@ -108,23 +126,7 @@ class OidcAuthorizeRequestResolver < ApplicationService
     raise ArgumentError, "redirect_uri is required" if redirect_uri.blank?
 
     validate_redirect_uri!
-    if duplicate_parameters.intersect?(PARAMETER_NAMES)
-      raise DuplicateParameters, "authorization parameters must be unique"
-    end
-
-    validate_response_type!(client)
-    raise RequestError, "scope must include openid" unless scope_includes_openid?
-
-    scope = validate_scope_allowlist!(client)
-    prompt = validate_prompt!
-    validate_code_challenge!(client)
-    max_age = normalize_max_age!
-    validate_state_and_nonce!
-    validate_resource!
-    step_up_requested = validate_claims_request!
-    ValidatedRequest.new(
-      client: client, scope: scope, prompt: prompt, max_age: max_age, step_up_requested: step_up_requested,
-    )
+    client
   end
 
   private
@@ -133,8 +135,7 @@ class OidcAuthorizeRequestResolver < ApplicationService
 
   def validate_response_type!(client)
     raise RequestError, "response_type is required" if params[:response_type].blank?
-    return if params[:response_type] == "id_token" && client.front_channel_id_token?
-    return if params[:response_type] == "code" && !client.front_channel_id_token?
+    return if params[:response_type] == "code" && client.authorization_response_type == "code"
 
     raise RequestError.new("response_type is not supported for this client", error: "unsupported_response_type")
   end
@@ -148,24 +149,12 @@ class OidcAuthorizeRequestResolver < ApplicationService
     raise UnsupportedPrompt, "prompt value is not supported"
   end
 
-  def validate_code_challenge!(client)
-    if params[:response_type] == "id_token" && client.front_channel_id_token?
-      raise RequestError, "PKCE parameters are not accepted for this client" if pkce_parameters_supplied?
-
-      return
-    end
-
+  def validate_code_challenge!
     raise RequestError, "code_challenge is required" if params[:code_challenge].blank?
     raise RequestError, "code_challenge_method must be 'S256'" unless params[:code_challenge_method] == "S256"
     return if params[:code_challenge].to_s.match?(CODE_CHALLENGE_PATTERN)
 
     raise RequestError, "code_challenge must be 43 base64url characters"
-  end
-
-  def pkce_parameters_supplied?
-    %i(code_challenge code_challenge_method).any? do |key|
-      params.key?(key) || params.key?(key.to_s)
-    end
   end
 
   def normalize_max_age!
@@ -175,8 +164,12 @@ class OidcAuthorizeRequestResolver < ApplicationService
   end
 
   def validate_state_and_nonce!
-    raise RequestError, "state is required" if params[:state].blank?
-    raise RequestError, "nonce is required" if params[:nonce].blank?
+    %i(state nonce).each do |name|
+      next unless params.key?(name)
+      next if params[name].is_a?(String) && params[name].present?
+
+      raise RequestError, "#{name} must be a non-empty string when present"
+    end
   end
 
   def validate_resource!

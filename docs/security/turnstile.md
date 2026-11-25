@@ -125,18 +125,11 @@ not a substitute for step-up on sensitive signed-in actions. Sensitive credentia
 endpoints must require both recent step-up and successful Turnstile unless a documented exception
 exists.
 
-### Email sign-in resend exception
+### App email sign-in resend
 
-APP's `/web/v0/in/email/otp` POST continuation does not require a fresh Turnstile token. It requires
-confirmed sign-in admission, the admitted browser's ceremony and an encrypted, authenticated resend
-state bound to that browser and surface. A real destination also retains its original Contact, owner
-and finalized-binding facts; a released destination cannot be retargeted to a later owner. The state
-has an absolute deadline, and dispatch retains the destination cooldown and failure-budget controls.
-This endpoint creates neither a login session nor authentication evidence without OTP verification.
-
-Direct HTTP submission is expected when these authorities are valid. A missing, unreadable,
-cross-browser or expired state grants no resend authority. Additional CAPTCHA is not the current
-control for this continuation; preserve these bindings and limits when changing it.
+The App's ERB form resends an OTP with `POST /sign/in/email`. Each resend requires a Turnstile
+response with the `signin_email_otp` action bound to the current Auth ceremony. Resend also requires
+the admitted sign-in context and is subject to the destination and cooldown checks.
 
 ### Visible Placement
 

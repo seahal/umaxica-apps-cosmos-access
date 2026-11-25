@@ -15,6 +15,8 @@ module Visa
         AUTHENTICATION_MODE = :open
         OIDC_RESOURCE_TYPE = "client"
 
+        rescue_from RateLimit::CounterUnavailable, with: :render_token_counter_unavailable
+
         prepend_before_action :enforce_fqdn_availability!
         prepend_before_action :apply_default_no_store
         before_action :skip_oauth_session!
@@ -25,7 +27,7 @@ module Visa
           by: -> { request.remote_ip },
           scope: "visa_app_oauth_token",
           name: "token_exchange_ip",
-          store: rate_limit_store,
+          store: required_rate_limit_store,
           only: :create,
           with: -> {
             render_rate_limited(retry_after: 60)

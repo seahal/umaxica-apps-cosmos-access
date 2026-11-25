@@ -41,4 +41,21 @@ class RedirectsExternalTargetFallbackTest < ActiveSupport::TestCase
                  RedirectsExternalTargetResolver.normalized_origin("https://EXAMPLE.test:8443/x")
     assert_equal "http://example.test", RedirectsExternalTargetResolver.normalized_origin("http://example.test:80/x")
   end
+
+  test "retired Auth and Visa .com origins are denied while current Visa origins are accepted" do
+    allowed_origins = [OidcIssuer.for_resource_type("client"), OidcIssuer.for_resource_type("operator")]
+
+    allowed_origins.each do |origin|
+      result = RedirectsExternalTargetResolver.url("#{origin}/oauth/authorize", allowed_urls: allowed_origins)
+
+      assert_predicate result, :ok?, origin
+    end
+
+    ["https://auth.umaxica.com/.well-known/jwks.json", "https://visa.umaxica.com/oauth/authorize"].each do |url|
+      result = RedirectsExternalTargetResolver.url(url, allowed_urls: allowed_origins)
+
+      assert_not result.ok?, url
+      assert_equal "origin_denied", result.failure_reason, url
+    end
+  end
 end

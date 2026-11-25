@@ -3,13 +3,14 @@
 ## Status
 
 Accepted (2026-10-16); **amended 2026-10-24 and implemented locally 2026-10-25; amended again
-2026-10-26 and implemented locally 2026-10-26/27; amended 2026-11-01 for D-59 RP-local logout** (see
-the last sections). The latest amendment governs where it disagrees with an earlier section. The
-2026-10-22 owner decisions are recorded here as the current WU-39 documentation contract. It takes
-effect only for a first-party relying party that has been activated with its own session store under
-the OP/RP persistence separation (release R5). Until a client is so activated, and for every client
-during releases R1 to R4, `adr/first-party-sign-out-shared-database-without-backchannel-logout.md`
-remains fully in force.
+2026-10-26 and implemented locally 2026-10-26/27; amended 2026-11-01 for D-59 RP-local logout;
+amended 2026-11-20 and accepted by the owner the same day (target contract, not implemented): one
+confirmation at Visa, cancel stops everything** (see the last sections). The latest amendment
+governs where it disagrees with an earlier section. The 2026-10-22 owner decisions are recorded here
+as the current WU-39 documentation contract. It takes effect only for a first-party relying party
+that has been activated with its own session store under the OP/RP persistence separation (release
+R5). Until a client is so activated, and for every client during releases R1 to R4,
+`adr/first-party-sign-out-shared-database-without-backchannel-logout.md` remains fully in force.
 
 The direction is already a user decision: OP/RP persistence separation, and sign-out that succeeds
 when the OP revocation and its outbox commit, independent of any RP acknowledgement or cookie purge
@@ -289,3 +290,126 @@ one tab's return context as another tab's request. It does not claim per-tab con
 support. The browser-flow-handle ADR remains the direction for per-tab support; simultaneous
 requests against the cookie-backed Rails session remain an implementation boundary and are recorded
 in the current evidence.
+
+## Owner decision (2026-11-18): recovery with uncertain history
+
+If consumption or revocation history cannot be positively verified after recovery, stop affected
+admission, exchange, refresh and session/token acceptance. Fence the old primary and the affected
+authority generation outside the potentially stale store. If the impact cannot be isolated, widen
+the stop to all trusting surfaces. Invalidate affected pending attempts, codes, grants, refresh
+credentials and OP/RP sessions. Ensure every verifier rejects the old generation and outstanding
+proofs can no longer pass replay checks before reopening. Require a fresh authentication ceremony
+for affected users; silent SSO with an old root cannot recover access. A healthy DB connection or an
+elapsed timeout alone is insufficient. Exercise both the verified-history promotion and the
+uncertain-history forced reauthentication cases. This includes Valkey auth_state admission records
+and reference indexes. An unproven promotion fences the affected readers, writers and pending
+parents before admitting a fresh authentication under a new authority generation.
+
+### Migrated RP storage
+
+Design provenance (2026-11-18): the owner requested disposition of the N findings in the Base FAPI
+spec and ADRs. The owner approved this section on 2026-11-18 as recorded in the Base FAPI final
+review. Commit `4a7e2c1e7` introduced the design.
+
+Represent revoked issuer/realm/client/sid bindings explicitly in rp_op_session_tombstones. In the
+receiver transaction acquire the issuer/realm/client/sid advisory lock even for an absent binding.
+Take affected handle admission locks in stable key order, then lock attempt rows and active
+bindings/sessions. Commit the replay receipt, tombstone, session revocation and active-link removal
+together before acknowledging. Callback finalization uses the same order and refuses a tombstoned
+sid. Store failures follow the existing durable delivery and retry policy. See
+[RP storage](rp-oidc-state-and-return-target.md).
+
+## Amendment (2026-11-20): one confirmation at Visa, cancel stops everything
+
+Owner decisions of 2026-11-20, recorded in
+[`docs/backlog/2026-11-20-visa-logout-screens.md`](../docs/backlog/2026-11-20-visa-logout-screens.md)
+(decisions D1-D10 in
+[`plans/2026-11-20-visa-sign-out-handoff.md`](../plans/2026-11-20-visa-sign-out-handoff.md)).
+Accepted by the owner on 2026-11-20. This is a target contract; it changes no code and claims no
+implementation or test result. Where it disagrees with an earlier section, this amendment governs.
+The back-channel parts (items 6 and 7) take effect only when the owner lifts their deferral.
+
+Standards basis, read 2026-11-20: OpenID Connect RP-Initiated Logout 1.0 (Final, 2022-09-12) is the
+only standard that governs logout confirmation. The OP SHOULD ask the user whether to log out of the
+OP and MUST ask when there is no `id_token_hint` or the hint does not belong to the current session
+(§2; §6 calls hint-less requests a denial-of-service risk); without a hint the OP MUST NOT perform
+post-logout redirection unless it can otherwise confirm the target (§3). RP-side confirmation and
+the timing of the RP's local logout are left to the RP. FAPI 2.0 Security Profile (Final,
+2025-02-22), Back-Channel Logout 1.0 and RFC 9700 set nothing on logout confirmation.
+
+1. **One final confirmation, at Visa only.** First-party RPs do not ask the user to confirm
+   sign-out. Their sign-out control is a CSRF-protected POST that launches to Visa
+   `end_session_endpoint`. Visa shows the only confirmation. The RP-side `GET /sign/out/edit`
+   confirmation of `adr/logout-ceremony-boundary.md` is retired for first-party RPs.
+2. **Visa verifies that the request comes from the RP.** A request is verified only when its
+   `id_token_hint` was issued by Visa, its `aud` is the requesting client, its `sid` identifies a
+   grant of the browser's current root, a sent `client_id` matches it, and the
+   `post_logout_redirect_uri` is registered for that client. `Referer` and `Origin` are not proof. A
+   verified request may name the RP on the confirmation and return to the registered URI. Any other
+   request gets a confirmation that names no RP, stops nothing without the user's explicit choice,
+   and is never redirected (§3); the user stays on Visa. The 2026-10-26 refusal (HTTP 403, plain
+   text) for a verified hint without a matching current root stays in force.
+3. **Cancel at Visa stops the sign-out everywhere.** This reverses D-33 (2) ("RP clears itself
+   first") and the 2026-11-01 amendment's RP-local sign-out: the RP does not revoke or clear its
+   local session, and does not call the RFC 7009 endpoint, before launching. It keeps its session
+   subject to the status and stop contract below. A cancel therefore leaves the user signed in at
+   Visa and at every RP. The accepted gap "cancel at the OP leaves that RP's grant alive" (D-188,
+   `docs/backlog/2026-10-26-rp-grant-alive-after-cancelled-op-logout.md`) no longer arises once this
+   lands.
+4. **Cancel returns the user to where they started.** When the sign-out control is pressed, the RP
+   stores the current page in its own session. For a verified request Visa returns a cancel only
+   through the registered `post_logout_redirect_uri` with the original `state`; the RP, still signed
+   in, sends the user to the stored page. Visa never receives or follows an unregistered return URL.
+   The accepted browser return contract below defines this distinction.
+5. **Visa is the only authority for sign-out state.** No RP session, cookie or local flag outranks
+   it; an RP is signed out only because Visa stopped the root or grant. The stop scope for a browser
+   sign-out is this browser's root only; other devices stay signed in. The confirmation states that
+   every RP signed in from this browser is signed out. Org follows the same contract as App.
+6. **Back-Channel Logout delivers the stop notification (deferred).** Visa notifies each participant
+   with a Back-Channel Logout 1.0 Logout Token; the RP deduplicates by `jti` and ends its session on
+   receipt. Deferred by the owner on 2026-11-20 because Base is the only RP and cross-RP behaviour
+   cannot be verified; implementation starts after Base's current implementation is confirmed sound.
+7. **One delivery attempt, no retries (deferred with item 6).** This replaces the 2026-10-26
+   classification-and-backoff retry by the job. On delivery failure Base enforces the bounded status
+   contract below.
+8. **RPs must be able to send `id_token_hint`.** Items 2 and 4 require the RP to send its ID Token
+   as the hint. This replaces the 2026-11-01 statement that no ID Token hint is persisted in an RP
+   cell for sign-out and that the RP starts the confirmation without a hint. Where the RP keeps the
+   ID Token, and for how long, is to be decided with W3.
+9. **Visa result pages are plain text.** Stop failure, indeterminate RP logout and already signed
+   out answer with `render plain:` (see `DESIGN.md`); only the confirmation and the completion page
+   remain HTML screens.
+
+Still open, decided with item 6: that every stop cause at Visa (expiry, `credential_change`,
+`administrative`, `identity_stop`, withdrawal, `revoke_others`) emits a Logout Token, including the
+no-usable-session path (`complete_no_hint_logout_without_op_session!`) that today only redirects;
+the native RP (Palm); stale pages in other RP tabs.
+
+## Base App and Org bounded sign-out (2026-11-20)
+
+For separated Base cells this target supersedes earlier local-first, refresh-based and
+notification-only behavior. Visa confirms once and commits the stop for the original root. Bind the
+confirmation and the one-use RP return to their original sessions. Cancel preserves a still-valid
+login. Late confirmation, callback and cookie cleanup must preserve a newer login. Completion
+requires verified stop evidence. Unknown outcomes display an indeterminate result.
+
+Visa attempts each signed sid-scoped notification at most once, including ambiguous delivery. Base
+also checks authoritative Visa status at session creation and synchronously on expiry of a positive
+check. Check every protected operation against local revocation, absolute expiry and a 300-second
+maximum measured from status request start. Outages cannot extend that deadline. From Visa stop
+commit + 330 seconds no new protected operation may succeed. The 30 seconds covers clock
+uncertainty. Reject while time or stop history is untrustworthy. A terminal tombstone wins over
+overlapping callbacks and stale positive answers. The release gate is all four acceptance cases for
+each realm in the Access sign-out design.
+[Design and acceptance cases](../docs/backlog/2026-11-20-visa-logout-screens.md).
+
+## Visa cancellation and Base return (owner accepted, 2026-11-20)
+
+Visa records the first terminal decision for the bound operation. Stop and root revocation commit
+together. Base consumes the browser-bound state once and uses the authenticated status check for
+both the operation outcome and the original sid. Only confirmed cancellation with the same
+still-active browser session restores the saved safe local GET. Confirmed stop revokes the old sid
+even when notification was lost. A notification alone proves session end without assigning cause.
+Pending or unavailable results permit a bounded read-only recheck. The 330-second ceiling still
+applies. A replaced login receives a neutral result. Delayed return responses must preserve newer
+credentials. Run R1–R4 alongside AC1–AC4 in both realms before rollout.

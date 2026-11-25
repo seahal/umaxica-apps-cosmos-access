@@ -49,7 +49,8 @@ class OidcAuthorizationTransactionableTest < ActiveSupport::TestCase
           surface: "app", intent: "authentication", client_id: "secret-reference-test",
           redirect_uri: "https://rp.example.test/callback", response_type: "code", scope: "openid",
           state: SecureRandom.hex(16), nonce: SecureRandom.hex(16),
-          pkce: { code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" }, login_challenge: "#{@transaction_prefix}-secret-#{index}",
+          pkce: { code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" },
+          login_challenge: "#{@transaction_prefix}-secret-#{index}",
           login_challenge_expires_at: now + 15.minutes, expires_at: now + 15.minutes, now: now,
         )
       end
@@ -93,7 +94,8 @@ class OidcAuthorizationTransactionableTest < ActiveSupport::TestCase
           surface: surface, intent: "authentication", client_id: "expiry-test",
           redirect_uri: "https://rp.example.test/callback", response_type: "code", scope: "openid",
           state: SecureRandom.hex(16), nonce: SecureRandom.hex(16),
-          pkce: { code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" }, login_challenge: "#{@transaction_prefix}-#{surface}-#{microseconds}",
+          pkce: { code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" },
+          login_challenge: "#{@transaction_prefix}-#{surface}-#{microseconds}",
           login_challenge_expires_at: deadline, expires_at: deadline, now: deadline - 1.minute,
         )
 
@@ -136,7 +138,8 @@ class OidcAuthorizationTransactionableTest < ActiveSupport::TestCase
         surface: surface, intent: "authentication", client_id: "result-test",
         redirect_uri: "https://rp.example.test/callback", response_type: "code", scope: "openid",
         state: SecureRandom.hex(16), nonce: SecureRandom.hex(16),
-        pkce: { code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" }, login_challenge: "#{@transaction_prefix}-result-#{surface}",
+        pkce: { code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" },
+        login_challenge: "#{@transaction_prefix}-result-#{surface}",
         login_challenge_expires_at: now + 20.seconds, expires_at: now + 30.seconds, now: now,
       )
       transaction =
@@ -206,6 +209,31 @@ class OidcAuthorizationTransactionableTest < ActiveSupport::TestCase
       },
       transaction.authorize_params,
     )
+  end
+
+  test "authorization transaction coordinator persists omitted state and nonce as empty strings in both realms" do
+    [
+      ["app", "client", "base-app-ww", ClientOidcAuthorizationTransaction],
+      ["org", "operator", "base-org-ww", OperatorOidcAuthorizationTransaction],
+    ].each do |surface, resource_type, client_id, model|
+      client = OidcClientRegistry.find!(client_id)
+      transaction = OidcAuthorizationTransactionCoordinator.issue!(
+        surface:, intent: "authentication", params: {
+          client_id:,
+          redirect_uri: client.redirect_uris_by_realm.fetch(resource_type).first,
+          response_type: "code",
+          scope: "openid",
+          code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          code_challenge_method: "S256",
+        },
+      ).transaction
+
+      assert_instance_of model, transaction
+      assert_equal "", transaction.state
+      assert_equal "", transaction.nonce
+      assert_not_nil transaction.state
+      assert_not_nil transaction.nonce
+    end
   end
 
   test "retries a generated OIDC transaction reference collision at the database boundary" do
@@ -601,9 +629,10 @@ class OidcAuthorizationTransactionableTest < ActiveSupport::TestCase
     end
   end
 
-
-  [[ClientOidcAuthorizationTransaction, ClientOidcAuthorizationPkceChallenge, "app"],
-   [OperatorOidcAuthorizationTransaction, OperatorOidcAuthorizationPkceChallenge, "org"],].each do |model, pkce_model, surface|
+  [
+    [ClientOidcAuthorizationTransaction, ClientOidcAuthorizationPkceChallenge, "app"],
+    [OperatorOidcAuthorizationTransaction, OperatorOidcAuthorizationPkceChallenge, "org"],
+  ].each do |model, pkce_model, surface|
     test "#{surface}: a Code transaction stores its PKCE only in the child row" do
       transaction = create_transaction(model, surface: surface, unique: "pkce-code")
 
@@ -626,15 +655,11 @@ class OidcAuthorizationTransactionableTest < ActiveSupport::TestCase
       assert_equal before, model.count
     end
 
-    test "#{surface}: an id_token transaction stores no PKCE and its parameters carry none" do
-      transaction = create_transaction(model, surface: surface, unique: "pkce-front", response_type: "id_token", pkce: nil)
+    test "#{surface}: an id_token transaction is refused with or without PKCE" do
+      assert_raises(ArgumentError) do
+        create_transaction(model, surface: surface, unique: "pkce-front", response_type: "id_token", pkce: nil)
+      end
 
-      assert_equal 0, pkce_model.where(oidc_authorization_transaction_id: transaction.id).count
-      assert_not transaction.authorize_params.key?(:code_challenge)
-      assert_equal "id_token", transaction.authorize_params.fetch(:response_type)
-    end
-
-    test "#{surface}: an id_token transaction with PKCE is refused" do
       assert_raises(ArgumentError) do
         create_transaction(model, surface: surface, unique: "pkce-front-extra", response_type: "id_token")
       end
@@ -645,8 +670,12 @@ class OidcAuthorizationTransactionableTest < ActiveSupport::TestCase
 
   def create_transaction(transaction_class, surface:, unique: "one", prompt: nil, max_age: nil, response_type: "code",
                          pkce: :default)
-    pkce = { code_challenge: OidcPkce.challenge_for("verifier-#{unique}-#{"v" * 40}"), code_challenge_method: "S256" } if
-      pkce == :default
+    if pkce == :default
+      pkce = {
+        code_challenge: OidcPkce.challenge_for("verifier-#{unique}-#{"v" * 40}"),
+        code_challenge_method: "S256",
+      }
+    end
     transaction_class.create_transaction!(
       surface: surface,
       intent: "sign_in",

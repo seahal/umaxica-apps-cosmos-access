@@ -5,8 +5,8 @@ this document holds the steps.
 
 ## Scope
 
-- Development and test PostgreSQL: `podman/psql-pub/Containerfile` and
-  `podman/psql-sub/Containerfile` (currently `postgres:18.6-bookworm`).
+- Development and test PostgreSQL: `podman/psql-pub/Containerfile` (currently
+  `postgres:18.6-bookworm`).
 - Minor versions within the PostgreSQL major series in use.
 - Not covered: production or staging upgrades, and major version upgrades (see the last two
   sections).
@@ -15,7 +15,7 @@ this document holds the steps.
 
 1. Confirm the release belongs to the major series used here.
 2. Determine the corresponding community PostgreSQL version (next section).
-3. On the same day, update both Containerfiles to the matching `postgres:<major>.<minor>` image.
+3. On the same day, update the primary Containerfile to the matching `postgres:<major>.<minor>` image.
 4. Rebuild the database containers and run the verification below.
 5. Record the result in `evidence/` with the Aurora version, the PostgreSQL version, the commit hash
    and the outcome of each check.
@@ -45,8 +45,8 @@ Use the existing suites and tooling; do not add tests for the version change its
   (`docs/operations/db-workflow.md`).
 - The extensions in use still load: `btree_gist`, `citext` and `pgcrypto` in the structure files,
   plus the preloaded `pg_stat_statements` and the `pg_cron` PoC on the local primary.
-- Key SQL and database features behave as before: constraints, deferred constraints, triggers,
-  read/write split to the replica.
+- Key SQL and database features behave as before: constraints, deferred constraints, triggers, and
+  both Rails roles reading and writing through the same primary connection.
 - Read the PostgreSQL release notes for every minor version skipped over, and act on listed
   incompatibilities, behaviour changes, known issues and required post-upgrade steps.
 

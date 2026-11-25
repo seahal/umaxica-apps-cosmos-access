@@ -147,8 +147,10 @@ devcontainer up \
   --workspace-folder .
 ```
 
-`down` destroys the tmpfs-backed `primary` and `replica` data. Rebuild the development and test
-databases and re-clone the replica afterwards.
+`podman compose down` removes containers and preserves the named `primary-data` volume. Recreate the
+primary container with `podman compose up -d --force-recreate primary`; use the migrations-only
+procedure in `db-workflow.md` if its development or test schemas need preparation. This recovery
+uses the existing primary volume and does not recreate database data.
 
 ## Related
 

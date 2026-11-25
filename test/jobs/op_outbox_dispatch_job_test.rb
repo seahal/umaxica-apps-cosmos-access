@@ -62,14 +62,15 @@ class OpOutboxDispatchJobTest < ActiveSupport::TestCase
     assert_equal({ OpLogoutTokenIssuer::EVENT => {} }, claims.fetch("events"))
     assert_not claims.key?("nonce")
     id_token = OidcIdTokenIssuer.call(
-      resource_type: "client", subject: "cli_#{@device.subject_public_id}",
+      resource_type: "client", subject: @device.subject_public_id,
       client: OidcClientRegistry.find!("core-app-jp"), nonce: "nonce", sid: @grant.public_id,
+      acr: "aal1", amr: ["pwd"], auth_time: Time.current,
     )
     id_claims, id_header = decode_op_id_token_for_test(id_token, resource_type: "client")
 
     assert_equal "id-token+jwt", id_header.fetch("typ")
     assert_equal "nonce", id_claims.fetch("nonce")
-    assert_equal "cli_#{@device.subject_public_id}", id_claims.fetch("sub")
+    assert_equal @device.subject_public_id, id_claims.fetch("sub")
 
     assert_equal @grant.public_id, id_claims.fetch("sid")
     assert_equal id_claims.fetch("sid"), claims.fetch("sid")
@@ -188,6 +189,27 @@ class OpOutboxDispatchJobTest < ActiveSupport::TestCase
     assert_predicate ClientToken.find(@grant.client_token_id).reload, :revoked?
     assert_not_nil @grant.reload.revoked_at
     assert_equal [status("acknowledged"), "acknowledged", 2],
+                 [@event.reload.status_id, @event.last_outcome, @event.delivery_attempts]
+  end
+
+  test "a failed Base logout notification is final after one send" do
+    @event.update!(client_id: "base-app-ww")
+    OidcBackchannelLogoutClient.stub(:call, "http_503") { OpOutboxDispatchJob.perform_now }
+
+    assert_equal [status("refused"), "http_503", 1],
+                 [@event.reload.status_id, @event.last_outcome, @event.delivery_attempts]
+    OidcBackchannelLogoutClient.stub(:call, ->(**) { flunk("Base must not be notified twice") }) do
+      OpOutboxDispatchJob.perform_now
+    end
+  end
+
+  test "a crashed Base logout delivery claim cannot be reclaimed" do
+    @event.update_columns(client_id: "base-app-ww", lease_expires_at: 1.minute.ago, delivery_attempts: 1)
+    OidcBackchannelLogoutClient.stub(:call, ->(**) { flunk("Base delivery must not be reclaimed") }) do
+      OpOutboxDispatchJob.perform_now
+    end
+
+    assert_equal [status("refused"), "delivery_unknown", 1],
                  [@event.reload.status_id, @event.last_outcome, @event.delivery_attempts]
   end
 

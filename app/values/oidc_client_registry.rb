@@ -11,6 +11,7 @@ module OidcClientRegistry
   class ClientAuthenticationConfigurationError < StandardError; end
 
   DEFAULT_ALLOWED_SCOPES = %w(openid profile email).freeze
+  ID_TOKEN_SIGNED_RESPONSE_ALGORITHMS = %w(RS256 PS256).freeze
 
   ClientConfiguration =
     Data.define(
@@ -18,22 +19,10 @@ module OidcClientRegistry
       :aud, :resource_type,
       :name, :domains, :allowed_scopes, :registered_token_endpoint_auth_method,
       :metadata_token_endpoint_auth_method, :jwt_namespace, :required_operator_capability,
-      :authorization_response_type,
+      :authorization_response_type, :id_token_signed_response_alg,
     ) do
-      def public_client?
-        registered_token_endpoint_auth_method == "none"
-      end
-
-      def confidential_client?
-        !public_client?
-      end
-
       def private_key_jwt_client?
         registered_token_endpoint_auth_method == "private_key_jwt"
-      end
-
-      def front_channel_id_token?
-        authorization_response_type == "id_token"
       end
     end
   AssertionAuthenticationResult =
@@ -54,6 +43,8 @@ module OidcClientRegistry
     return nil unless config
 
     registered_auth_method = config[:token_endpoint_auth_method]
+    return nil unless registered_auth_method == "private_key_jwt"
+
     # A realm may be configured from several ENV keys that resolve to the same host (the public and
     # private auth origins are identical outside production), so collapse repeats here rather than
     # letting every consumer see the same URI twice.
@@ -74,10 +65,16 @@ module OidcClientRegistry
       domains: domains_from_redirect_uris(all_redirect_uris),
       allowed_scopes: normalize_allowed_scopes(config.fetch(:allowed_scopes, DEFAULT_ALLOWED_SCOPES)),
       registered_token_endpoint_auth_method: registered_auth_method,
-      metadata_token_endpoint_auth_method: registered_auth_method || metadata_auth_method(client_id.to_s),
+      metadata_token_endpoint_auth_method: registered_auth_method,
       jwt_namespace: config[:jwt_namespace],
       authorization_response_type: config.fetch(:authorization_response_type, "code"),
+      id_token_signed_response_alg: id_token_signed_response_alg_for(config),
     )
+  end
+
+  def par_client?(client, resource_type:)
+    client && client.resource_type == resource_type &&
+      client.private_key_jwt_client? && client.authorization_response_type == "code"
   end
 
   # @param client_id [String]
@@ -194,7 +191,8 @@ module OidcClientRegistry
       clients.values.filter_map do |config|
         next unless normalize_resource_type(config[:resource_type]) == normalized_resource_type
 
-        config[:token_endpoint_auth_method].presence
+        method = config[:token_endpoint_auth_method]
+        method if method == "private_key_jwt"
       end
     result.uniq!
     result
@@ -202,6 +200,14 @@ module OidcClientRegistry
 
   def normalize_allowed_scopes(allowed_scopes)
     Array(allowed_scopes).map(&:to_s).freeze
+  end
+
+  def id_token_signed_response_alg_for(config)
+    algorithm = config.fetch(:id_token_signed_response_alg, "RS256")
+    return algorithm if ID_TOKEN_SIGNED_RESPONSE_ALGORITHMS.include?(algorithm)
+
+    raise ClientAuthenticationConfigurationError,
+          "unsupported id_token_signed_response_alg: #{algorithm.inspect}"
   end
 
   # --- private ---
@@ -234,6 +240,7 @@ module OidcClientRegistry
         PUBLIC_CORE_SERVICE_URL PUBLIC_CORE_STAFF_URL
         PUBLIC_PALM_SERVICE_URL PUBLIC_TECH_STAFF_URL
       ).map { |name| [name, ENV.fetch(name)] }
+    env_signature << ["OIDC_CONFORMANCE_SUITE_ALIAS", OidcClientStoresStaticClientStore.conformance_suite_alias]
 
     env_signature.freeze
   end
@@ -244,12 +251,6 @@ module OidcClientRegistry
 
   def resolve_secret_credential(client_id)
     OidcClientSecretResolver.resolve(client_id)
-  end
-
-  # This method is metadata/diagnostic-only. It must not be used for token endpoint authentication
-  # or authorization decisions.
-  def metadata_auth_method(_client_id)
-    "client_secret_post"
   end
 
   def domains_from_redirect_uris(redirect_uris)
@@ -284,6 +285,6 @@ module OidcClientRegistry
   private_class_method :clients, :build_clients, :client_config_signature,
                        :resolve_secret_credential, :domains_from_redirect_uris,
                        :redirect_uris_by_realm_for,
-                       :normalize_resource_type, :metadata_auth_method, :normalize_allowed_scopes,
+                       :normalize_resource_type, :normalize_allowed_scopes, :id_token_signed_response_alg_for,
                        :normalize_host
 end

@@ -147,8 +147,7 @@ class AuthenticationCurrentResourceResolver
         scope.first
       end
 
-    # Use the primary database for revocation-sensitive checks so a recently
-    # revoked session cannot slip through replica lag.
+    # Read the current root state from the primary for revocation-sensitive checks.
     operation = lambda { token_connection_owner.connected_to(role: :writing, &check_logic) }
     defined?(Prosopite) ? Prosopite.pause(&operation) : operation.call
   end

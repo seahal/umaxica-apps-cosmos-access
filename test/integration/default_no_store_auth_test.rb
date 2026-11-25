@@ -20,8 +20,9 @@ class DefaultNoStoreAuthTest < ActionDispatch::IntegrationTest
 
     get("/sign/in")
 
-    assert_response :service_unavailable
-    assert_equal "no-store", response.headers.fetch("Cache-Control")
+    assert_response :bad_request
+    assert_nil response.headers["Location"]
+    assert_includes response.headers.fetch("Cache-Control").split(/,\s*/), "no-store"
   end
 
   test "Auth app ApplicationController response halted by the availability gate is no-store" do
@@ -31,7 +32,7 @@ class DefaultNoStoreAuthTest < ActionDispatch::IntegrationTest
     get("/sign/in", params: { ri: "jp" })
 
     assert_response :service_unavailable
-    assert_equal "no-store", response.headers.fetch("Cache-Control")
+    assert_includes response.headers.fetch("Cache-Control").split(/,\s*/), "no-store"
   end
 
   test "Auth org root is an unowned 404 without a redirect" do
@@ -49,8 +50,9 @@ class DefaultNoStoreAuthTest < ActionDispatch::IntegrationTest
 
     get("/sign/in")
 
-    assert_response :service_unavailable
-    assert_equal "no-store", response.headers.fetch("Cache-Control")
+    assert_response :bad_request
+    assert_nil response.headers["Location"]
+    assert_includes response.headers.fetch("Cache-Control").split(/,\s*/), "no-store"
   end
 
   test "Auth org ApplicationController response halted by the availability gate is no-store" do
@@ -60,7 +62,7 @@ class DefaultNoStoreAuthTest < ActionDispatch::IntegrationTest
     get("/sign/in", params: { ri: "jp" })
 
     assert_response :service_unavailable
-    assert_equal "no-store", response.headers.fetch("Cache-Control")
+    assert_includes response.headers.fetch("Cache-Control").split(/,\s*/), "no-store"
   end
 
   test "Auth app BareController robots.txt is no-store" do

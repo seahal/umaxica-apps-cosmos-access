@@ -55,8 +55,6 @@ podman volume rm umaxicaappscosmosaccessdc_rustfs-data0 \
 +  # on loopback for every developer, and it is not a Dev Container-only service.
    primary:
      container_name: cosmos-access-devcontainer-primary
-   replica:
-     container_name: cosmos-access-devcontainer-replica
    valkey-cache:
      container_name: cosmos-access-devcontainer-valkey-cache
    valkey-rate-limit:
@@ -119,14 +117,13 @@ Run on a machine that can rebuild. Record failures here rather than deleting the
 - [ ] `docker compose config` succeeds — syntax compatibility only, Docker is not a supported engine
 - [ ] `podman compose config` still lists all five observability services (they are no longer
       profile-gated)
-- [ ] plain `podman compose up -d` starts `core`, `primary`, `replica`, `valkey-cache`,
+- [ ] plain `podman compose up -d` starts `core`, `primary`, `valkey-cache`,
       `valkey-rate-limit`, `fakecloud`
 - [ ] stop, restart, `down`, `up` again all succeed
 
 ### Existing infrastructure (regression)
 
 - [ ] `primary` reaches healthy
-- [ ] `replica` reaches healthy and `pg_stat_wal_receiver.status = 'streaming'`
 - [ ] `valkey-cache` and `valkey-rate-limit` reach healthy
 - [ ] Rails boots in `core`
 

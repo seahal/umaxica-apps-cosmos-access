@@ -10,9 +10,6 @@ module Visa
 
           AUTHENTICATION_MODE = :open
 
-          layout "visa/org/inertia"
-          inertia_share chrome: -> { surface_chrome }
-          inertia_share clear_history: -> { session[:inertia_clear_history] == true }
           declare_authentication_mode! :open
 
           public

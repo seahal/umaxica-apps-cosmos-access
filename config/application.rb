@@ -59,6 +59,8 @@ require_relative "../lib/auth_phase_refusal_response_boundary"
 require_relative "../lib/visa_csp_report_response_boundary"
 require_relative "../lib/access_personal_response_cache_control"
 require_relative "../lib/trusted_forwarded_headers"
+require_relative "../lib/fqdn_availability_middleware"
+require_relative "../lib/auth_browser_assets_middleware"
 require_relative "../lib/umaxica/test_environment/database_safety"
 
 module Jit
@@ -96,10 +98,6 @@ module Jit
 
     # Accept JSON messages only; authenticated legacy Marshal payloads are rejected too.
     config.active_support.message_serializer = JSON
-
-    # The application uses Turbo for browser navigation, not Turbo Native's history endpoints.
-    # Keep those framework routes out of the Auth, Visa, and operator host constraints.
-    config.turbo.draw_routes = false
 
     # Raw email content is not application logging data. Keep the Rails delivery
     # mechanism and its notifications intact while disabling ActionMailer's
@@ -144,14 +142,24 @@ module Jit
       required: Rails.env.production?,
     )
     config.action_dispatch.trusted_proxies = trusted_proxies
-    config.middleware.insert_before(
-      ActionDispatch::RemoteIp,
-      TrustedForwardedHeaders,
-      trusted_proxies: trusted_proxies,
-    )
-    # Reject oversized JSON before Rails parameter parsing can read an unbounded request body.
-    # Multipart and other upload content types retain their existing, separate limits.
-    config.middleware.insert_after(ActionDispatch::RequestId, RequestBodySizeLimit)
+    initializer "jit.fqdn_availability", after: "propshaft.assets_middleware",
+                                         before: :build_middleware_stack do |app|
+      boundary = app.config.public_file_server.enabled ? ActionDispatch::Static : ActionDispatch::Executor
+      app.config.middleware.insert_before(
+        boundary, TrustedForwardedHeaders, trusted_proxies: app.config.action_dispatch.trusted_proxies,
+      )
+      app.config.middleware.insert_after(TrustedForwardedHeaders, FqdnAvailabilityMiddleware)
+      if Rails.env.production?
+        app.config.middleware.insert_after(
+          FqdnAvailabilityMiddleware, AuthBrowserAssetsMiddleware,
+          assembly: app.assets, hosts: app.config.x.boot_config.fetch(:hosts),
+        )
+      end
+    end
+    # Reject oversized JSON and OIDC PAR form bodies before Rack::MethodOverride or Rails
+    # parameter parsing can read an unbounded request body. Multipart uploads retain their
+    # separate limits.
+    config.middleware.insert_before(Rack::MethodOverride, RequestBodySizeLimit)
     # Outside ShowExceptions so a confirmed credential deletion survives an exception response.
     config.middleware.insert_before(ActionDispatch::ShowExceptions, CredentialDeletionFinalizer)
     config.middleware.insert_before(CredentialDeletionFinalizer, AuthPhaseRefusalResponseBoundary)

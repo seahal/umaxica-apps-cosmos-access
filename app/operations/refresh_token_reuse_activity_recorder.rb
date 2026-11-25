@@ -15,7 +15,7 @@ class RefreshTokenReuseActivityRecorder
   end
 
   def call
-    audit_class, event_id, actor_type, actor_id, surface = audit_target
+    audit_class, event_id, actor_type, actor_public_id, surface = audit_target
 
     context = {
       token_family_id: @token.refresh_token_family_id,
@@ -25,8 +25,8 @@ class RefreshTokenReuseActivityRecorder
     }.compact
     AuthenticationAuditWriter.write_reference(
       audit_class, event_id,
-      subject_type: actor_type, subject_id: actor_id.to_s,
-      actor_type: actor_type, actor_id: actor_id.to_s, context: context,
+      subject_type: actor_type, subject_public_id: actor_public_id,
+      actor_type: actor_type, actor_public_id: actor_public_id, context: context,
     )
   end
 

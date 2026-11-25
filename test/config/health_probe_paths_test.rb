@@ -61,6 +61,34 @@ class HealthProbePathsTest < ActiveSupport::TestCase
     end
   end
 
+  test "only current Auth and Visa hosts are authorized by Host Authorization" do
+    hosts = Rails.configuration.x.boot_config.fetch(:hosts)
+    allowed_hosts =
+      %i(auth_service auth_staff visa_service visa_staff).map do |surface|
+        hosts.public_send(surface).host
+      end
+    host_authorization = ActionDispatch::HostAuthorization.new(
+      ->(_env) { [200, { "content-type" => "text/plain" }, ["reached the app"]] },
+      allowed_hosts,
+    )
+
+    allowed_hosts.each do |host|
+      status, = host_authorization.call(
+        Rack::MockRequest.env_for("http://#{host}/health", "HTTP_HOST" => host),
+      )
+
+      assert_equal 200, status, "#{host} must be an authorized Auth or Visa host"
+    end
+
+    ["auth.umaxica.com", "visa.umaxica.com"].each do |host|
+      status, = host_authorization.call(
+        Rack::MockRequest.env_for("http://#{host}/health", "HTTP_HOST" => host),
+      )
+
+      assert_equal 403, status, "#{host} must be refused by Host Authorization"
+    end
+  end
+
   private
 
   def call_middleware(path, host:)

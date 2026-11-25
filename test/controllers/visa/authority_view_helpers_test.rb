@@ -26,7 +26,7 @@ class VisaAuthorityViewHelpersTest < ActionDispatch::IntegrationTest
 
       device_session = Struct.new(:public_id).new(session_public_id)
       root = Struct.new(:device_session).new(device_session)
-      resolver_result = Struct.new(:root).new(root)
+      resolver_result = OpBrowserSessionResolver::Result.new(root:, payload: nil, failure_reason: nil)
       authenticated_controller = build_controller(controller_class)
 
       OpBrowserSessionResolver.stub(:call, resolver_result) do

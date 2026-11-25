@@ -50,6 +50,10 @@ Required claims: `iss`, `exp`, `aud`, `sub`, `client_id`, `iat`, `jti`.
 - `scope` is the RFC 8693 space-delimited string. Actor domain is `domain:client|operator|visitor`
   rather than a registered `act` claim.
 - `acr`, `nbf`, `sid`, `authn_ctx`, `amr`, and `cnf` remain documented private or optional claims.
+- Each RP access JWT gets a fresh `jti` on code exchange, refresh, and Step-Up. The signed `sid`
+  identifies the RP grant. UserInfo, Introspection, and Revocation check its client, subject,
+  sender binding, activity, and expiry. Live legacy JWTs with a grant-derived `jti` use the same
+  checks. First-party browser tokens retain their session JTI binding.
 
 Auth token families are distinguished by issuer, audience, client identity, and scope. Payload `typ`
 is not reintroduced.

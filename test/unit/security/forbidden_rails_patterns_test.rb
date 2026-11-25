@@ -15,9 +15,18 @@ class ForbiddenRailsPatternsTest < ActiveSupport::TestCase
     "ignored rescue nil" => /rescue\s+nil\b/,
     "thread-local request state" => /\bThread\.current\b/,
     "class variable request state" => /@@[A-Za-z_]/,
-    # History encryption is on globally (config/initializers/inertia_rails.rb). A per-render or
-    # per-controller `encrypt_history:` is either redundant or an opt-out, so neither may appear.
-    "Inertia history encryption override" => /\bencrypt_history:/,
+  }.freeze
+
+  FORBIDDEN_FRONTEND_PATTERNS = {
+    "Inertia Rails integration" => /\binertia_rails\b/i,
+    "Inertia JavaScript package" => /@inertiajs\//i,
+    "Inertia rendering" => /\brender\s+inertia\s*:/i,
+    "Inertia shared props" => /\binertia_share\b/i,
+    "Inertia history flag" => /\binertia_clear_history\b/i,
+    "Vite Rails integration" => /\bvite_rails\b/i,
+    "Vite view helper" => /\bvite_[a-z0-9_]*_tag\b/i,
+    "Vite Ruby runtime" => /\bViteRuby\b/,
+    "Vite browser client" => /@vite\//i,
   }.freeze
 
   SHARED_SELF_SERVICE_RENDER_PATTERN = /render\s+["']acme\/shared\/self_service\/show["']/.freeze
@@ -37,6 +46,23 @@ class ForbiddenRailsPatternsTest < ActiveSupport::TestCase
       end
 
     assert_empty offenders, "Forbidden security patterns found:\n#{offenders.join("\n")}"
+  end
+
+  test "application runtime has no Inertia or Vite integration" do
+    offenders =
+      frontend_runtime_paths.flat_map do |path|
+        relative_path = path.relative_path_from(Rails.root).to_s
+        content = File.binread(path).encode("UTF-8", invalid: :replace, undef: :replace)
+
+        content.each_line.with_index(1).filter_map do |line, line_number|
+          matched_name = FORBIDDEN_FRONTEND_PATTERNS.find { |_name, pattern| line.match?(pattern) }&.first
+          next unless matched_name
+
+          "#{relative_path}:#{line_number}: #{matched_name}: #{line.strip}"
+        end
+      end
+
+    assert_empty offenders, "Removed frontend integration found:\n#{offenders.join("\n")}"
   end
 
   test "acme controllers do not render the shared self service placeholder directly" do
@@ -133,6 +159,10 @@ class ForbiddenRailsPatternsTest < ActiveSupport::TestCase
 
   def application_paths
     Rails.root.glob("{app,lib}/**/*").select { |path| File.file?(path) }
+  end
+
+  def frontend_runtime_paths
+    Rails.root.glob("{app,config,lib}/**/*").select { |path| File.file?(path) }
   end
 
   def route_paths

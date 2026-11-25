@@ -48,17 +48,22 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
         ri: "jp",
       }
 
-      get "/oauth/authorize", params: parameters
+      ["id_token", "token", "code id_token", "unknown"].each do |type|
+        [nil, "fragment", "query"].each do |mode|
+          request_parameters = parameters.merge(response_type: type)
+          request_parameters[:response_mode] = mode if mode
+          get "/oauth/authorize", params: request_parameters
 
-      assert_equal 503, response.status, "#{client_id} #{response.parsed_body.inspect}"
-      assert_equal "temporarily_unavailable", response.parsed_body.fetch("error")
-      assert_equal "Base front-channel ID Token issuance is unavailable", response.parsed_body.fetch(
-        "error_description",
-      )
-      assert_nil response.location
-      assert_equal before, transaction_class.count
-      assert_equal "no-referrer", response.headers["Referrer-Policy"]
-      assert_includes response.headers.fetch("Cache-Control"), "no-store"
+          assert_unsupported_response_redirect(request_parameters, mode: mode || "fragment")
+          assert_equal before, transaction_class.count
+          assert_equal "no-referrer", response.headers["Referrer-Policy"]
+          assert_includes response.headers.fetch("Cache-Control"), "no-store"
+        end
+      end
+
+      get "/oauth/authorize", params: parameters.except(:state)
+
+      assert_unsupported_response_redirect(parameters.except(:state))
     end
   end
 
@@ -158,13 +163,11 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
 
       follow_redirect!
 
-      assert_equal 503, response.status, client_id
+      assert_unsupported_response_redirect(parameters)
       assert_equal "no-referrer", response.headers["Referrer-Policy"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
       assert_equal transactions_before, transaction_class.count, surface
       assert_equal bindings_before, binding_class.count, surface
-      assert_equal "temporarily_unavailable", response.parsed_body.fetch("error")
-      assert_nil response.location
     end
   end
 
@@ -177,7 +180,7 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
       https!
       client = OidcClientRegistry.find!(client_id)
       parameters = {
-        response_type: "code",
+        response_type: "id_token",
         client_id: client_id,
         redirect_uri: client.redirect_uris_by_realm.fetch(resource_type).first,
         code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
@@ -194,7 +197,7 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
         get "/oauth/authorize", params: invalid_parameters
 
         assert_response :bad_request
-        assert_equal "invalid_request", response.parsed_body.fetch("error")
+        assert_equal "unsupported_response_type", response.body
         assert_nil response.location
         assert_equal before, transaction_class.count
         assert_equal "no-referrer", response.headers["Referrer-Policy"]
@@ -203,16 +206,18 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "protocol errors after the registered redirect is trusted return through Jump with issuer and state" do
+  test "malformed code request fields return protocol errors through Jump after target validation" do
     [
-      ["PUBLIC_VISA_SERVICE_URL", "base-app-ww", "client", ClientOidcAuthorizationTransaction],
-      ["PUBLIC_VISA_STAFF_URL", "base-org-ww", "operator", OperatorOidcAuthorizationTransaction],
+      ["PUBLIC_VISA_SERVICE_URL", "core-app-jp", "client", ClientOidcAuthorizationTransaction],
+      ["PUBLIC_VISA_STAFF_URL", "core-org-jp", "operator", OperatorOidcAuthorizationTransaction],
     ].each do |visa_host_env, client_id, resource_type, transaction_class|
       host! ENV.fetch(visa_host_env)
       https!
       client = OidcClientRegistry.find!(client_id)
       base_parameters = {
-        response_type: "id_token",
+        response_type: "code",
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        code_challenge_method: "S256",
         client_id: client_id,
         redirect_uri: client.redirect_uris_by_realm.fetch(resource_type).first,
         scope: "openid profile",
@@ -221,17 +226,13 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
         ri: "jp",
       }
       invalid_requests = [
-        [base_parameters.merge(response_type: "code"), "unsupported_response_type"],
-        [base_parameters.merge(response_type: "token"), "unsupported_response_type"],
-        [base_parameters.merge(response_type: "id_token token"), "unsupported_response_type"],
-        [base_parameters.merge(scope: "profile"), "invalid_request"],
-        [base_parameters.merge(state: ""), "invalid_request"],
-        [base_parameters.except(:nonce), "invalid_request"],
-        [base_parameters.merge(code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"), "invalid_request"],
-        [base_parameters.merge(code_challenge_method: "S256"), "invalid_request"],
+        base_parameters.merge(scope: "profile"),
+        base_parameters.merge(state: ""),
+        base_parameters.except(:code_challenge),
+        base_parameters.merge(code_challenge_method: "plain"),
       ]
 
-      invalid_requests.each do |invalid_parameters, expected_error|
+      invalid_requests.each do |invalid_parameters|
         before = transaction_class.count
         get "/oauth/authorize", params: invalid_parameters
 
@@ -242,9 +243,9 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
         error_target = URI.parse(JWT.decode(error_rt, nil, false).first.fetch("url"))
         error_parameters = Rack::Utils.parse_query(error_target.query)
 
-        assert_equal expected_error, error_parameters.fetch("error")
+        assert_equal "invalid_request", error_parameters.fetch("error")
         assert_equal error_parameters.fetch("iss"), OidcIssuer.for_resource_type(resource_type)
-        if invalid_parameters.fetch(:state, "").present?
+        if invalid_parameters.fetch(:state).present?
           assert_equal error_parameters.fetch("state"), invalid_parameters.fetch(:state)
         else
           assert_not error_parameters.key?("state")
@@ -256,17 +257,19 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "prompt none without an OP session returns login_required without allocating a transaction" do
+  test "Core App and Org interactive and silent requests both require PAR" do
     [
-      ["PUBLIC_VISA_SERVICE_URL", "base-app-ww", "client", ClientOidcAuthorizationTransaction],
-      ["PUBLIC_VISA_STAFF_URL", "base-org-ww", "operator", OperatorOidcAuthorizationTransaction],
+      ["PUBLIC_VISA_SERVICE_URL", "core-app-jp", "client", ClientOidcAuthorizationTransaction],
+      ["PUBLIC_VISA_STAFF_URL", "core-org-jp", "operator", OperatorOidcAuthorizationTransaction],
     ].each do |visa_host_env, client_id, resource_type, transaction_class|
       host! ENV.fetch(visa_host_env)
       https!
       client = OidcClientRegistry.find!(client_id)
       state = SecureRandom.urlsafe_base64(24, padding: false)
       parameters = {
-        response_type: "id_token",
+        response_type: "code",
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        code_challenge_method: "S256",
         client_id: client_id,
         redirect_uri: client.redirect_uris_by_realm.fetch(resource_type).first,
         scope: "openid profile",
@@ -277,30 +280,30 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
       }
       before = transaction_class.count
 
-      get "/oauth/authorize", params: parameters
+      [parameters.except(:prompt), parameters, parameters.except(:nonce)].each do |fields|
+        get "/oauth/authorize", params: fields
 
-      assert_response :redirect
-      assert_equal before, transaction_class.count
-      error_rt = Rack::Utils.parse_query(URI.parse(response.location).query).fetch("rt")
-      error_target = URI.parse(JWT.decode(error_rt, nil, false).first.fetch("url"))
-      error_parameters = Rack::Utils.parse_query(error_target.query)
-
-      assert_equal "login_required", error_parameters.fetch("error")
-      assert_equal error_parameters.fetch("state"), state
-      assert_equal error_parameters.fetch("iss"), OidcIssuer.for_resource_type(resource_type)
+        assert_response :bad_request
+        assert_equal "invalid_request", response.parsed_body.fetch("error")
+        assert_equal "pushed authorization request is required", response.parsed_body.fetch("error_description")
+        assert_nil response.location
+        assert_equal before, transaction_class.count
+      end
     end
   end
 
   test "step-up requests stay unavailable and do not create a normal sign-in transaction" do
     [
-      ["PUBLIC_VISA_SERVICE_URL", "base-app-ww", "client", ClientOidcAuthorizationTransaction],
-      ["PUBLIC_VISA_STAFF_URL", "base-org-ww", "operator", OperatorOidcAuthorizationTransaction],
+      ["PUBLIC_VISA_SERVICE_URL", "core-app-jp", "client", ClientOidcAuthorizationTransaction],
+      ["PUBLIC_VISA_STAFF_URL", "core-org-jp", "operator", OperatorOidcAuthorizationTransaction],
     ].each do |visa_host_env, client_id, resource_type, transaction_class|
       host! ENV.fetch(visa_host_env)
       https!
       client = OidcClientRegistry.find!(client_id)
       parameters = {
-        response_type: "id_token",
+        response_type: "code",
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        code_challenge_method: "S256",
         client_id: client_id,
         redirect_uri: client.redirect_uris_by_realm.fetch(resource_type).first,
         scope: "openid profile",
@@ -332,7 +335,7 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
        ClientOidcAuthorizationTransaction, "login", "auth_service",],
       ["PUBLIC_VISA_STAFF_URL", "base-org-ww", "operator",
        OperatorOidcAuthorizationTransaction, "login", "auth_staff",],
-    ].each do |visa_host_env, client_id, resource_type, transaction_class, prompt, auth_host_kind|
+    ].each do |visa_host_env, client_id, resource_type, transaction_class, prompt, _auth_host_kind|
       host! ENV.fetch(visa_host_env)
       https!
       client = OidcClientRegistry.find!(client_id)
@@ -351,10 +354,8 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
       transaction_count = transaction_class.count
       get "/oauth/authorize", params: parameters
 
-      assert_equal 503, response.status, "#{client_id} prompt=#{prompt}"
+      assert_unsupported_response_redirect(parameters)
       assert_equal transaction_count, transaction_class.count
-      assert_nil response.location
-      assert_equal "temporarily_unavailable", response.parsed_body.fetch("error")
       assert_equal "no-referrer", response.headers["Referrer-Policy"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
     end
@@ -363,10 +364,12 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
   test "Org prompt create remains refused by the realm request contract" do
     host! ENV.fetch("PUBLIC_VISA_STAFF_URL")
     https!
-    client = OidcClientRegistry.find!("base-org-ww")
+    client = OidcClientRegistry.find!("core-org-jp")
     parameters = {
-      response_type: "id_token",
-      client_id: "base-org-ww",
+      response_type: "code",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      code_challenge_method: "S256",
+      client_id: "core-org-jp",
       redirect_uri: client.redirect_uris_by_realm.fetch("operator").first,
       scope: "openid profile",
       state: "org-create-prompt",
@@ -408,7 +411,7 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
       assert_response :bad_request
       assert_equal before, transaction_class.count
       assert_nil response.location
-      assert_equal "invalid_request", response.parsed_body.fetch("error")
+      assert_equal "unsupported_response_type", response.body
       assert_equal "no-referrer", response.headers["Referrer-Policy"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
       assert_includes ["client", "operator"], endpoint_resource_type
@@ -516,5 +519,24 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
         assert_equal before, transaction_class.count
       end
     end
+  end
+  private
+
+  def assert_unsupported_response_redirect(parameters, mode: "fragment")
+    assert_response :found
+    target = URI.parse(response.location)
+    registered_uri = URI.parse(parameters.fetch(:redirect_uri))
+    returned = Rack::Utils.parse_query((mode == "query") ? target.query : target.fragment)
+
+    assert_equal "unsupported_response_type", returned.fetch("error")
+    if parameters.key?(:state)
+      assert_equal parameters.fetch(:state), returned.fetch("state")
+    else
+      assert_not returned.key?("state")
+    end
+    target.query = registered_uri.query if mode == "query"
+    target.fragment = nil if mode == "fragment"
+
+    assert_equal registered_uri, target
   end
 end

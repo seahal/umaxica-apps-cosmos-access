@@ -48,8 +48,9 @@ discipline. This is why Access, which holds the most sensitive screens, renders 
 
 ## Decision
 
-1. Identity renders all screens with Rails defaults: server-rendered ERB views, forms submitted as
-   normal requests, and Stimulus only where a ceremony needs browser APIs (for example WebAuthn).
+1. Identity renders all screens with Rails defaults: server-rendered ERB views and forms submitted
+   as normal requests. Amended 2026-11-25: Stimulus and the rest of Hotwire are not used; browser
+   APIs such as WebAuthn are reached through plain ES modules (`adr/access-without-hotwire.md`).
 2. Identity does not use `inertia_rails`, `@inertiajs/*`, Inertia pages under `src/pages/`, or the
    `inertia_clear_history` session flag. Every response that ends a session or ceremony relies on
    ordinary navigation and `Cache-Control: no-store` instead of client history clearing.
@@ -105,8 +106,10 @@ narrowed as follows; everything else in them stands.
   that every new path must remember.
 - Ceremony screens lose client-side page transitions; Identity's small screen count keeps this cost
   low.
-- Identity's frontend toolchain shrinks to Vite, Stimulus and CSS; React and Inertia dependencies
-  can be removed once no Identity screen uses them.
+- Access uses Propshaft and CSS, with plain ES modules only where a browser API is required
+  (amended 2026-11-25 by `adr/access-without-hotwire.md`; Turbo, Stimulus and Importmap are
+  removal-only). React, Inertia and Vite have been removed as
+  tracked in `docs/backlog/2026-11-19-remove-inertia-rails.md`.
 - The remaining repositories keep `adr/inertia-rails-thin-adapter.md` unchanged, including its
   history-clearing duty.
 - Conversion should follow the screen placement decided by the split, so only screens Identity keeps
@@ -121,3 +124,17 @@ finish controller callbacks. The boundary matches each configured host and its o
 the same slash normalization as the Rails router without decoding escaped path segments. It changes
 caching headers only and preserves the authentication, authorization, CSRF and rate-limit pipeline.
 Public metadata and other surfaces retain their existing cache policy.
+
+## Mandatory no-Inertia amendment (2026-11-19)
+
+Decided by the owner on 2026-11-19. The Status line's "direction only" no longer applies to new
+work: Access never adds Inertia again. No change may add or extend `inertia_rails`, `@inertiajs/*`,
+an Inertia layout, a page under `src/pages/`, `render inertia:`, `inertia_share` or the
+`inertia_clear_history` flag. The code that still uses Inertia (the Visa App and Org OIDC logout
+endpoints, `SurfaceInertiaPage`, `SurfaceChrome` and the `visa/*/inertia` layouts) is removal-only:
+each screen is replaced by ERB, then its Inertia page, layout and dependencies are deleted. When the
+last screen is converted, `inertia_rails` and `@inertiajs/*` are removed from `Gemfile` and
+`package.json`, and the `vite` stack is removed from `config/frontend_stacks.yml`.
+`AGENTS.md` and `DESIGN.md` carry this rule for agents and reviewers; the removal work is tracked in
+`docs/backlog/2026-11-19-remove-inertia-rails.md`.
+

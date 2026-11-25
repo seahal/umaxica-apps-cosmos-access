@@ -30,6 +30,22 @@ module FeatureFlags
 
   POLARITIES = %i(suspension availability).freeze
 
+  # These flags are registered and seeded ahead of wiring the ceremony checks.
+  AUTH_PATH_AVAILABILITY = {
+    sign_in_available_app_passkey: "Permits App passkey sign-in.",
+    sign_in_available_app_email_otp: "Permits App email OTP sign-in.",
+    sign_in_available_app_secret: "Permits App Secret sign-in.",
+    sign_in_available_app_google: "Permits App Google sign-in.",
+    sign_in_available_app_apple: "Permits App Apple sign-in.",
+    sign_up_available_app_email: "Permits App email sign-up.",
+    sign_up_available_app_telephone: "Permits App telephone sign-up.",
+    sign_up_available_app_google: "Permits App Google sign-up.",
+    sign_up_available_app_apple: "Permits App Apple sign-up.",
+    sign_in_available_org_passkey: "Permits Org normal passkey sign-in.",
+    sign_out_available_app: "Permits new App browser sign-outs.",
+    sign_out_available_org: "Permits new Org browser sign-outs.",
+  }.freeze
+
   REGISTRY =
     [
       Flag.new(
@@ -61,10 +77,6 @@ module FeatureFlags
         effect: "Permits new sign-up ceremonies on the org surface.",
       ),
       Flag.new(
-        name: :turnstile_degraded_mode, polarity: :suspension,
-        effect: "Accepts requests that failed Turnstile verification while the provider is degraded.",
-      ),
-      Flag.new(
         name: :social_ceremony_app_apple, polarity: :availability,
         effect: "Permits the Apple ceremony on the app surface.",
       ),
@@ -76,11 +88,14 @@ module FeatureFlags
         name: :social_ceremony_org_entra, polarity: :availability,
         effect: "Permits the Entra ceremony on the org surface.",
       ),
+      *AUTH_PATH_AVAILABILITY.map do |name, effect|
+        Flag.new(name:, polarity: :availability, effect:)
+      end,
       *FqdnAvailabilityRegistry::SLOT_NAMES.map do |slot|
         Flag.new(
           name: FqdnAvailabilityRegistry.flag_name_for(slot), polarity: :availability,
           effect: "Serves requests for the #{slot} FQDN. Off or unset returns 503 before rate " \
-                  "limiting and before authentication. Health probes are unaffected.",
+                  "limiting and authentication, while health probes remain available.",
         )
       end,
     ].index_by(&:name).freeze

@@ -14,7 +14,15 @@ class OpBrowserRefreshCookieSizeTest < ActionDispatch::IntegrationTest
     https!
     cookies[AuthenticationCookieName.refresh] = refresh_token
 
-    post "/edge/v0/token/refresh", headers: { "Accept" => "application/json" }
+    events = ClientChronicle.where(
+      event_id: ClientChronicleEvent::TOKEN_REFRESHED, subject_reference_kind: :governance_public_id,
+      subject_public_id: root.subject_public_id,
+    )
+
+    assert_difference -> { events.count }, 1 do
+      post "/edge/v0/token/refresh", headers: { "Accept" => "application/json" }
+    end
+    assert_equal root.subject_public_id, events.order(id: :desc).first!.actor_public_id
 
     assert_response :ok
     access_cookie_value = response.cookies.fetch(cookie_name)
@@ -32,7 +40,15 @@ class OpBrowserRefreshCookieSizeTest < ActionDispatch::IntegrationTest
     https!
     cookies[AuthenticationCookieName.refresh] = refresh_token
 
-    post "/edge/v0/token/refresh", headers: { "Accept" => "application/json" }
+    events = OperatorChronicle.where(
+      event_id: OperatorChronicleEvent::TOKEN_REFRESHED, subject_reference_kind: :governance_public_id,
+      subject_public_id: root.subject_public_id,
+    )
+
+    assert_difference -> { events.count }, 1 do
+      post "/edge/v0/token/refresh", headers: { "Accept" => "application/json" }
+    end
+    assert_equal root.subject_public_id, events.order(id: :desc).first!.actor_public_id
 
     assert_response :ok
     access_cookie_value = response.cookies.fetch(cookie_name)

@@ -40,12 +40,13 @@ module Webauthn
     }.freeze
 
     def self.for(purpose)
-      return purpose if purpose.is_a?(UvPolicy)
+      return purpose if REGISTRY.value?(purpose)
 
-      REGISTRY.fetch(purpose.to_sym) do
-        raise UnknownPurposeError,
-              "Unknown UV policy purpose: #{purpose.inspect} (expected one of #{REGISTRY.keys.inspect})"
-      end
+      registered = REGISTRY[purpose.to_sym] if purpose.is_a?(String) || purpose.is_a?(Symbol)
+      return registered if registered
+
+      raise UnknownPurposeError,
+            "Unknown UV policy purpose: #{purpose.inspect} (expected one of #{REGISTRY.keys.inspect})"
     end
 
     def self.all = REGISTRY.values

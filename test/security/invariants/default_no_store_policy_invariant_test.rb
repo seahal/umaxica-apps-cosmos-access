@@ -13,6 +13,12 @@ module Security
         Auth::App::BareController,
         Auth::Org::BareController,
         Auth::App::Apple::NotificationsController,
+        Auth::App::BaseFapiAdmissionsController,
+        Auth::Org::BaseFapiAdmissionsController,
+        Auth::App::Sign::In::PasskeysController,
+        Visa::IntrospectionsController,
+        Visa::App::Oidc::SessionStatusesController,
+        Visa::Org::Oidc::SessionStatusesController,
         Visa::App::AuthorityController,
         Visa::Org::AuthorityController,
         Visa::App::BareController,
@@ -21,11 +27,14 @@ module Security
         Visa::App::Api::V0::SensitiveAdmissionSessionsController,
         Visa::App::Api::V0::SensitiveAdmissionsController,
         Visa::App::Oauth::TokensController,
+        Visa::App::Oauth::PushedAuthorizationRequestsController,
         Visa::App::Oauth::RevocationsController,
         Visa::Org::Api::V0::RevocationCommandsController,
         Visa::Org::Api::V0::SensitiveAdmissionSessionsController,
         Visa::Org::Api::V0::SensitiveAdmissionsController,
         Visa::Org::Oauth::RevocationsController,
+        Visa::Org::Oauth::TokensController,
+        Visa::Org::Oauth::PushedAuthorizationRequestsController,
       ].freeze
 
       IN_SCOPE_NAMESPACES = %w(Auth Visa).freeze
@@ -92,7 +101,14 @@ module Security
           Rails.root.glob("app/controllers/**/*.rb").select do |path|
             path.read.match?(/^\s*include ::DefaultNoStore\b/)
           end
-        expected = POLICY_ROOTS.map { |root| Rails.root.join("app/controllers/#{root.name.underscore}.rb") }
+        shared_admissions = [Auth::App::BaseFapiAdmissionsController, Auth::Org::BaseFapiAdmissionsController]
+        expected =
+          (POLICY_ROOTS - shared_admissions).map do |root|
+            Rails.root.join("app/controllers/#{root.name.underscore}.rb")
+          end
+        expected << Rails.root.join("app/controllers/concerns/base_fapi_auth_admission.rb")
+        # Step-up has a separate policy and lifecycle; this inventory covers sign-in and sign-out roots.
+        declaring_files.reject! { |path| path == Rails.root.join("app/controllers/concerns/base_step_up_passkey.rb") }
 
         assert_equal expected.map(&:to_s).sort, declaring_files.map(&:to_s).sort
       end

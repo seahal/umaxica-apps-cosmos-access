@@ -23,10 +23,11 @@ class OidcRealmNormalizationTest < ActiveSupport::TestCase
     assert_raises(ArgumentError) { OidcSubject.for(resource) }
   end
 
-  test "explicit client realm assigns the client prefix" do
-    resource = OpenStruct.new(public_id: "client-reference")
+  test "subject is the unprefixed public identifier in every realm" do
+    resource = OpenStruct.new(public_id: PublicId.generate)
 
-    assert_equal "cli_client-reference", OidcSubject.for(resource, resource_type: "client")
+    assert_equal resource.public_id, OidcSubject.for(resource, resource_type: "client")
+    assert_equal resource.public_id, OidcSubject.public_id_from(resource.public_id, resource_type: "client")
   end
 
   test "audience lookup rejects missing empty and unknown realms" do
@@ -36,7 +37,7 @@ class OidcRealmNormalizationTest < ActiveSupport::TestCase
   end
 
   test "an explicitly invalid realm is rejected" do
-    resource = OpenStruct.new(public_id: "client-reference")
+    resource = OpenStruct.new(public_id: PublicId.generate)
 
     assert_raises(ArgumentError) { OidcSubject.for(resource, resource_type: false) }
   end

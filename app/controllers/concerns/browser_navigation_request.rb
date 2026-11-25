@@ -9,6 +9,8 @@ module BrowserNavigationRequest
   extend ActiveSupport::Concern
 
   NAVIGATION_DESTINATIONS = %w(document).freeze
+  SPECULATIVE_PURPOSES = /(?:\A|[,;\s])(?:prefetch|prerender)(?:\z|[,;\s])/i
+  private_constant :SPECULATIVE_PURPOSES
 
   private
 
@@ -20,6 +22,10 @@ module BrowserNavigationRequest
 
   def document_navigation_request?
     browser_navigation_request? && request.headers["Sec-Fetch-Dest"].to_s == "document"
+  end
+
+  def speculative_navigation_request?
+    SPECULATIVE_PURPOSES.match?(request.headers["Sec-Purpose"].to_s)
   end
 
   # Browser-set Fetch Metadata used to diagnose a refused top-level navigation.

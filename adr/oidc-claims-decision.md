@@ -150,3 +150,33 @@ scope-filtered UserInfo endpoint with the returned access token, then resolve th
 Identity and RP session before setting cookies. Discovery advertises only accepted endpoints and
 grants. The earlier “not yet consistently implemented” list is superseded for these paths; real
 provider and deployment verification remain operational prerequisites.
+
+## `claims` request parameter (owner decision, 2026-11-25)
+
+Visa treats the OpenID Connect `claims` request parameter as a step-up channel only, and keeps
+rejecting every other use.
+
+- Accepted: exactly the canonical step-up request
+  (`OidcAuthorizationRequestMetadataValue::STEP_UP_CLAIMS`: essential `acr` with the step-up value
+  and essential `auth_time` in `id_token`).
+- `unmet_authentication_requirements`: the same shape with another essential `acr` value.
+- `invalid_request`: any other `claims` object (for example requesting `email` or `name`), invalid
+  JSON, an empty value, or `acr_values` that conflict with the claims request.
+  (`OidcAuthorizeRequestResolver#validate_claims_request!`)
+- Discovery does not advertise `claims_parameter_supported`, so it defaults to `false`: general
+  `claims` support is not offered. Returned claims depend on `scope` and consent only.
+
+Known trade-offs, accepted by the owner:
+
+- OpenID Connect Core 1.0 section 5.5 says an OP that does not support the parameter SHOULD
+  ignore it and return claims it considers useful. Visa rejects instead of ignoring, which is
+  stricter than that recommendation and can fail standard RPs that add a `claims` parameter.
+- The step-up form is used while Discovery says "not supported", so RP libraries that honour the
+  flag may not send it; first-party RPs send it by contract.
+- The conformance module `fapi2-security-profile-final-test-claims-parameter-identity-claims`
+  is skipped by the suite because of the Discovery flag (run evidence
+  `evidence/2026-11-25-oidf-conformance-run-K7Q2.md`). If the flag is ever set to `true`, that
+  module will run and is expected to fail under the current rejection rule.
+
+Alternatives considered and not taken: ignoring non-step-up `claims` (the section 5.5
+recommendation), and general `claims` support advertised as `true`.

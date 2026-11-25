@@ -1,8 +1,11 @@
 # Login rate-limit guarantees
 
-Status: Deferred; recorded at the user's request on 2026-10-22. No implementation change is
-authorized by this entry. `.com` authentication was retired after this entry was recorded; this
-entry now covers `.app` and `.org`. Stored in `docs/backlog/` at the user's explicit request.
+Status: Partially implemented (2026-11-19). This entry covers `.app` and `.org`.
+
+App FAPI passkey sign-in and App email signup issuance and resend require a working request counter.
+A missing count returns 503. The email signup controller test simulates an unavailable destination
+counter and verifies that no OTP job is queued. App email signup retains the existing IP and
+destination windows. Remaining endpoint coverage, including Org, is open.
 
 ## Current findings
 
@@ -60,3 +63,11 @@ read, not established as passing. No HTTP flood or real email/SMS delivery was p
 - [Step-up email OTP sustained delivery limits](2026-10-22-step-up-email-otp-delivery-limits.md)
 - [Password-reset abuse policy before introducing a reset flow](2026-10-22-password-reset-abuse-policy.md)
 - [Invitation email delivery policy before reopening issuance](2026-10-22-invitation-email-abuse-policy.md)
+
+## 2026-11-20 review follow-up
+
+Static review of `79d4cc443aa8e1c771372bacd4fa5cc2ee91be9c` with local changes. Deployment reachability, runtime exploitation and remediation were unverified.
+
+### Secret sign-in budget ordering
+
+Medium priority, low to medium difficulty. Failed Turnstile submissions can consume the identifier budget shared with the account holder when Secret sign-in admission is available. Preserve the IP throttle and debit the identifier budget after successful Turnstile verification. [secrets_controller.rb](../../app/controllers/auth/app/sign/in/secrets_controller.rb).

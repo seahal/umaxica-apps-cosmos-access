@@ -3,6 +3,10 @@
 This application uses multiple PostgreSQL databases. Follow these development and test environment
 rules to avoid schema-change incidents.
 
+Access defines one primary connection per configured database. Each model maps Rails' reading and
+writing roles to that same connection; no read-replica databases or replication service are part of
+the local Access topology.
+
 ## Schema Authority
 
 **Migrations are the reconstruction authority** for development and test databases.
@@ -74,16 +78,15 @@ tables across roughly 25 databases frequently violates that assumption:
 The installed Rails `db:migrate` initializes an empty database from an available structure dump.
 That also imports migration version receipts without the business/reference rows produced by data
 migrations. Consequently, drop/create followed by ordinary migrate is not proof of reconstruction.
-The repository's `db:test:prepare` verifies the configured test database catalog and selected
-database names, then invokes `DatabaseTasks.migrate(skip_initialize: true)` for each selected
-writer. This executes migrations without importing dump receipts. Existing database contents are not
-reset.
+The repository's `db:test:prepare` verifies the configured primary test database catalog and selected
+database names, then invokes `DatabaseTasks.migrate(skip_initialize: true)` for each selected primary.
+This executes migrations without importing dump receipts. Existing database contents are not reset.
 
 ## Commands
 
 ```bash
 # The configured test databases must exist. POSTGRESQL_TEST_PREPARE_DATABASES
-# lists the writable test databases; the Dev Container environment supplies it.
+# lists the configured primary test databases; the environment supplies it.
 RAILS_ENV=test bin/rails db:test:prepare
 
 bin/rails db:verify_no_schema_drift
@@ -99,7 +102,8 @@ configured test catalog and the explicit preparation list, then applies migratio
 existing data. It does not create an additional database fleet.
 
 Rails forks the test processes. The existing `ParallelTestDatabaseCloner` retains the ordinary
-schema-stamped `test_*_<worker>` copies and explicitly selects the primary connection. Its SQL
+schema-stamped `test_*_<worker>` copies and explicitly selects the primary connection. It clones
+only configured primary test databases. Its SQL
 TEMPLATE copies preserve migration-created reference rows and function ownership; Rails' default
 schema-loading preparation still cannot reproduce these. See the
 [reference-data backlog](../../plans/backlog/2026-10-20-reference-data-outside-migrations.md).

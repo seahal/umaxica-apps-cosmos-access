@@ -7,8 +7,10 @@ require "test_helper"
 class OidcTokenExchangeBoundaryTest < ActiveSupport::TestCase
   self.fixture_table_names = []
 
-  test "authenticated authorization code exchange is explicitly unavailable without transaction facts" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new("none", "code")
+  test "authorization code exchange refuses unauthenticated public clients" do
+    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type, :resource_type).new(
+      "none", "code", "client",
+    )
 
     OidcClientRegistry.stub(:find, client) do
       result = OidcTokenExchangeCoordinator.call(
@@ -19,13 +21,12 @@ class OidcTokenExchangeBoundaryTest < ActiveSupport::TestCase
       )
 
       assert_not result.success?
-      assert_equal "temporarily_unavailable", result.error
-      assert_equal "authorization-code issuance is unavailable for this client", result.error_description
+      assert_equal "invalid_client", result.error
       assert_nil result.token_response
     end
   end
 
-  test "Base clients cannot receive tokens from either Token Endpoint grant" do
+  test "Base clients reject invalid authorization codes and unknown refresh tokens" do
     %w(base-app-ww base-org-ww).each do |client_id|
       client = OidcClientRegistry.find!(client_id)
       assertion_result = OidcClientRegistry::AssertionAuthenticationResult.new(
@@ -50,12 +51,36 @@ class OidcTokenExchangeBoundaryTest < ActiveSupport::TestCase
           )
 
           assert_not result.success?, "#{client_id} #{grant.fetch(:grant_type)} must fail closed"
-          assert_equal "unauthorized_client", result.error
-          assert_equal "Base front-channel clients do not use the Token Endpoint", result.error_description
+          assert_equal "invalid_grant", result.error
           assert_nil result.token_response
         end
       end
     end
+  end
+
+  test "cross-realm client assertions are rejected without consuming their JTI" do
+    client = OidcClientRegistry.find!("base-app-ww")
+    assertion = OidcClientAssertionJwt.issue(
+      client_id: client.client_id, token_url: OidcIssuer.token_endpoint("client"),
+    )
+    assertion_jti, = JWT.decode(assertion, nil, false)
+
+    result = OidcTokenExchangeCoordinator.call(
+      grant_type: "authorization_code",
+      code: "unused-code",
+      client_id: client.client_id,
+      client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE,
+      client_assertion: assertion,
+      token_endpoint_uri: OidcIssuer.token_endpoint("operator"),
+      expected_resource_type: "operator",
+    )
+
+    assert_equal "invalid_client", result.error
+    assert_not SecurityConsumedJti.exists?(
+      purpose: SecurityConsumedJti::PURPOSES.fetch(:oidc_client_assertion),
+      issuer: client.client_id,
+      jti_digest: SecurityConsumedJti.digest_jti(assertion_jti.fetch("jti")),
+    )
   end
 
   test "token exchange service does not mint actor-root sessions" do
@@ -113,8 +138,14 @@ class OidcTokenExchangeBoundaryTest < ActiveSupport::TestCase
 
     assert_equal "invalid_client", unknown.error
 
-    public_client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new("none", "code")
+    public_client =
+      Struct.new(
+        :registered_token_endpoint_auth_method, :authorization_response_type, :resource_type,
+      ).new(
+        "none", "code", "client",
+      )
     credential_sets = [
+      {},
       { client_secret: "unexpected-secret" },
       { client_assertion: "unexpected-assertion" },
       { client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE },
@@ -136,12 +167,15 @@ class OidcTokenExchangeBoundaryTest < ActiveSupport::TestCase
     end
   end
 
-  test "refresh exchange rejects unresolved and mismatched token ownership before rotation" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new("none", "code")
+  test "refresh exchange rejects unresolved and mismatched token ownership before issuance" do
+    client = OidcClientRegistry.find!("core-app-jp")
+    assertion = OidcClientRegistry::AssertionAuthenticationResult.new(
+      authenticated: true, client: client, step_up_claims_state: :none, step_up_expectation: nil,
+    )
     mismatched_client = Struct.new(:usage).new(Struct.new(:oidc_client_id).new("another-client"))
-    unsupported_usage = Struct.new(:usage).new(Struct.new(:oidc_client_id).new("public-client"))
+    unsupported_usage = Struct.new(:usage).new(Struct.new(:oidc_client_id).new(client.client_id))
 
-    OidcClientRegistry.stub(:find, client) do
+    OidcClientRegistry.stub(:verify_client_assertion, assertion) do
       [
         [nil, "refresh token not found"],
         [mismatched_client, "refresh token is not bound to this client"],
@@ -151,7 +185,9 @@ class OidcTokenExchangeBoundaryTest < ActiveSupport::TestCase
           result = OidcTokenExchangeCoordinator.call(
             grant_type: "refresh_token",
             refresh_token: "present-refresh-token",
-            client_id: "public-client",
+            client_id: client.client_id,
+            client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE,
+            client_assertion: "verified-assertion", token_endpoint_uri: OidcIssuer.token_endpoint("client"),
             expected_resource_type: "client",
           )
 

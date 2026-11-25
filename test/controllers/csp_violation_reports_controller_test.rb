@@ -180,14 +180,16 @@ class CspViolationReportsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "ordinary state-changing endpoint still rejects tokenless post when forgery protection is enabled" do
-    host! ENV.fetch("PUBLIC_VISA_SERVICE_URL")
+    host!(ENV.fetch("PUBLIC_VISA_SERVICE_URL"))
 
-    with_forgery_protection do
-      # This is explicitly a cross-site request without a token.
-      post visa_app_oidc_logout_path, headers: { "Sec-Fetch-Site" => "cross-site" }
-    end
+    controller = Visa::App::Oidc::LogoutsController
+    previous = controller.allow_forgery_protection
+    controller.allow_forgery_protection = true
+    post(visa_app_oidc_logout_path, headers: { "Sec-Fetch-Site" => "cross-site" })
 
     assert_response :unprocessable_content
+  ensure
+    controller.allow_forgery_protection = previous if controller
   end
 
   private

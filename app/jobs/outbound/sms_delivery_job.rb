@@ -36,7 +36,9 @@ module Outbound
       binding = TelephoneSignUpOtpDeliveryBindingValue.for_sms(otp_binding: payload.fetch(:otp_binding))
       raise ArgumentError, "unsupported Telephone signup delivery realm" unless binding.surface == "app"
 
-      raise GovernanceLookupUnavailableError, "Governance Telephone signup delivery authority is unavailable"
+      TelephoneSignUpOtpDeliveryGuard.call(binding:, destination: payload.fetch(:to), code: payload.fetch(:otp_code)) do
+        OutboundSms.deliver_now(**payload.slice(:to, :title, :body))
+      end
     end
 
     def deliver_current_registration_otp(payload)

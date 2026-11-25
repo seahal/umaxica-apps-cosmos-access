@@ -116,13 +116,14 @@ class StepUpAuditDeliveryJobTest < ActiveSupport::TestCase
   end
 
   test "the recurring sweep delivers a row after its enqueue is lost and repeated delivery is idempotent" do
+    session_id_digest = Digest::SHA256.hexdigest(PublicId.generate)
     event_uuid = SecureRandom.uuid
     @event_uuids << event_uuid
     event = ClientStepUpAuditOutbox.create!(
       event_uuid:, event_type: "step_up.requested", realm: "APP", client_id: "base-app-ww",
       subject_ref: "subject-ref", context_ref: PublicId.generate, reason_code: "requested",
       payload: { rp_state_ref: PublicId.generate, return_target_kind: "relative" },
-      occurred_at: ClientStepUpAuditOutbox.database_now,
+      occurred_at: ClientStepUpAuditOutbox.database_now, session_id_digest:,
       delivery_state_id: ClientStepUpAuditOutboxDeliveryState::PENDING,
     )
 
@@ -132,6 +133,7 @@ class StepUpAuditDeliveryJobTest < ActiveSupport::TestCase
 
     assert_equal ClientStepUpAuditOutboxDeliveryState::DELIVERED, event.reload.delivery_state_id
     assert_equal 1, Chronicle.where(event_uuid: event.event_uuid).count
+    assert_equal session_id_digest, Chronicle.find_by!(event_uuid:).metadata.fetch("session_id_digest")
     attempt = ClientStepUpAuditOutboxAttempt.find_by!(outbox_id: event.id)
 
     assert_equal [1, "delivered", "none"], [attempt.attempt_number, attempt.outcome, attempt.failure_code]

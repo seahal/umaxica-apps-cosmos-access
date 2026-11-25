@@ -12,7 +12,6 @@ Inside a Dev Container the supported entry point is:
 
 ```bash
 bundle exec rails test
-bun vitest run
 ```
 
 Orchestration supplies `VALKEY_KVS_HOST`. Do not export `VALKEY_TEST_HOST`, `CACHE_REDIS_URL`,
@@ -44,7 +43,7 @@ manifest or per-run database fleet. Both share a process lock and must not run c
 ## Rails System Test
 
 `test/application_system_test_case.rb` uses Rails' `driven_by :playwright` integration with
-Capybara and Chromium. It reuses `test_helper.rb` for fixtures, Vite builds, database safety,
+  Capybara and Chromium. It reuses `test_helper.rb` for fixtures, Propshaft assets, database safety,
 the test-process lock, and Valkey isolation. Select one worker before loading that helper:
 
 ```bash
@@ -63,10 +62,13 @@ also supply `RUBY_DEBUG_ENABLE=0` for unattended execution.
 
 CSRF remains at the ordinary test-environment default (disabled); do not set `RAILS_BROWSER_E2E`
 for this command. The separate TypeScript E2E retains its existing CSRF setting. System tests
-currently cover the Auth liveness response and browser back navigation to the retired Auth root.
-The current Auth root returns `unknown_host`; the historical TypeScript public-landing test assumes
-a React page there and no longer matches the current routes. No authentication admission is
-fabricated to restore that page. React, forms, and authentication journeys remain follow-up scope.
+cover the Auth liveness response, browser back navigation to the retired Auth root, and an APP
+passkey deadline flow. The deadline test creates an isolated admitted attempt, opens the passkey
+form in Chromium, advances its binding and ceremony expiry using the owning database clock, then
+checks that the already-open page's next challenge request receives HTTP 410 without a challenge.
+It uses no external identity provider. The current Auth root returns `unknown_host`; authentication
+browser scenarios use the Auth availability and admission routes documented by the Rails browser
+E2E guide.
 
 Rails saves failure screenshots under `tmp/screenshots/`; application diagnostics use `log/test.log`.
 These artifacts can contain page data and must be reviewed before sharing. The current smoke

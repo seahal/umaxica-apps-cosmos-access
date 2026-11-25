@@ -153,7 +153,7 @@ needed for investigation are in the criteria above.
 | D-9      | MIG-2: separate operational backfill, preserve known facts and stop ambiguous rows.               |
 | D-10     | MIG-4: verified-cutover DB write barrier, no automatic old-table removal.                         |
 | D-11     | MIG-3: isolated committed-transaction tests and safe cleanup.                                     |
-| C01      | PROC-3/4: full-suite ban replaced by recurring Rails and Vitest gates.                            |
+| C01      | PROC-3/4: full-suite ban replaced by recurring Rails and JavaScript static-check gates.          |
 | C02      | MIG-1/2/4: E waiver never authorizes shared resets or Avatar/public-ID loss.                      |
 | C03      | PROC-1/MIG-2: draft provenance/status/applied state rechecked.                                    |
 | C04      | AV-4/5/7, MIG-3: rejected Avatar proposals are not acceptance alternatives.                       |

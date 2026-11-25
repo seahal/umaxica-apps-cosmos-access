@@ -8,6 +8,7 @@ class OutboundSms < ApplicationService
   PROVIDERS = {
     "aws_sns" => OutboundSmsProvidersAwsSns,
     "test" => OutboundSmsProvidersTest,
+    "file" => OutboundSmsProvidersFile,
   }.freeze
 
   SUSPENDED_ERROR = "outbound sms channel is suspended"

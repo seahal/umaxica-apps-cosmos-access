@@ -13,6 +13,9 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
       root = roots.find(ActiveRecord::FixtureSet.identify(:one))
       device = devices.find(root.device_session_id)
       client = OidcClientRegistry.find!(client_id)
+      proof_key = OpenSSL::PKey::RSA.generate(3072)
+      jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
+      thumbprint = JitSecurityJwtThumbprintCalculator.calculate(jwk)
       root.update!(authentication_context: "normal") if type == "operator"
       roots.where(id: root.id).update_all(last_used_at: 2.years.ago)
       token = AuthenticationTokenService.encode(
@@ -20,9 +23,9 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
              session_public_id: root.public_id, base_session_public_id: root.public_id,
              oidc_sid: PublicId.generate, oidc_jti: SecureRandom.uuid, expires_at: 5.minutes.from_now,
              scopes: %w(openid), issuer: OidcIssuer.for_resource_type(type), audiences: [client.aud],
-             subject: "#{OidcSubject.prefix_for(type)}_#{device.subject_public_id}",
+             subject: device.subject_public_id,
              jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type), client_id: client.client_id,
-             authentication_context: root.strict_authentication_context_value.to_s,
+             authentication_context: root.strict_authentication_context_value.to_s, dpop_jkt: thumbprint,
       )
       connections = []
       observer = ->(event) { connections << event.payload.fetch(:connection).pool.db_config.name }
@@ -32,6 +35,7 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
           roots.connection_class_for_self.connected_to(role: :reading) do
             result = OidcAccessTokenAuthenticator.call(
               access_token: token, resource_type: type, host: OidcIssuer.host_for_resource_type(type),
+              **dpop_arguments(proof_key, jwk, token, OidcIssuer.host_for_resource_type(type)),
             )
           end
         end
@@ -54,6 +58,9 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
       device = devices.find(root.device_session_id)
       root.update!(authentication_context: "normal") if type == "operator"
       client = OidcClientRegistry.find!(client_id)
+      proof_key = OpenSSL::PKey::RSA.generate(3072)
+      jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
+      thumbprint = JitSecurityJwtThumbprintCalculator.calculate(jwk)
       host = OidcIssuer.host_for_resource_type(type)
       claims = {
         "iss" => OidcIssuer.for_resource_type(type),
@@ -62,9 +69,10 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
         "nbf" => Time.current.to_i,
         "exp" => 5.minutes.from_now.to_i,
         "jti" => SecureRandom.uuid,
-        "sub" => "#{OidcSubject.prefix_for(type)}_#{device.subject_public_id}",
+        "sub" => device.subject_public_id,
         "client_id" => client_id,
         "scope" => "openid",
+        "cnf" => { "jkt" => thumbprint },
         "acr" => "aal1",
         "sid" => PublicId.generate,
         "umx_base_sid" => root.public_id,
@@ -73,7 +81,7 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
       [
         { "iss" => "https://foreign.example" }, { "aud" => ["foreign-audience"] },
         { "client_id" => other_client }, { "client_id" => "unregistered" },
-        { "sub" => "#{OidcSubject.prefix_for(type)}_another-principal" },
+        { "sub" => PublicId.generate },
         { "sub" => "wrong-prefix_subject" }, { "umx_base_sid" => PublicId.generate },
         { "umx_base_sid" => "" }, { "exp" => 1.minute.ago.to_i },
         { AuthenticationContextValue::CLAIM => nil }, { AuthenticationContextValue::CLAIM => "" },
@@ -95,7 +103,7 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
 
       assert_equal "insufficient_scope", OidcAccessTokenAuthenticator.call(
         access_token: token, resource_type: type,
-        host: host,
+        host: host, **dpop_arguments(proof_key, jwk, token, host),
       ).error
       [nil, "", "not-a-jwt"].each do |missing|
         assert_equal "invalid_token", OidcAccessTokenAuthenticator.call(
@@ -114,26 +122,31 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
       device = devices.find(root.device_session_id)
       root.update!(authentication_context: "normal") if type == "operator"
       client = OidcClientRegistry.find!(client_id)
+      proof_key = OpenSSL::PKey::RSA.generate(3072)
+      jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
+      thumbprint = JitSecurityJwtThumbprintCalculator.calculate(jwk)
       token = AuthenticationTokenService.encode(
         nil, host: OidcIssuer.host_for_resource_type(type), resource_type: type,
              session_public_id: root.public_id, base_session_public_id: root.public_id,
              oidc_sid: PublicId.generate, oidc_jti: SecureRandom.uuid, expires_at: 5.minutes.from_now,
              scopes: %w(openid), issuer: OidcIssuer.for_resource_type(type), audiences: [client.aud],
-             subject: "#{OidcSubject.prefix_for(type)}_#{device.subject_public_id}",
+             subject: device.subject_public_id,
              jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type), client_id: client_id,
-             authentication_context: root.strict_authentication_context_value.to_s,
+             authentication_context: root.strict_authentication_context_value.to_s, dpop_jkt: thumbprint,
       )
       [statuses::RESTRICTED, statuses::REVOKED, statuses::EXPIRED].each do |status|
         roots.where(id: root.id).update_all(status_key => status)
 
         assert_equal "invalid_token", OidcAccessTokenAuthenticator.call(
           access_token: token, resource_type: type, host: OidcIssuer.host_for_resource_type(type),
+          **dpop_arguments(proof_key, jwk, token, OidcIssuer.host_for_resource_type(type)),
         ).error
       end
       roots.where(id: root.id).update_all(status_key => statuses::ACTIVE, :rotated_at => Time.current)
 
       assert_equal "invalid_token", OidcAccessTokenAuthenticator.call(
         access_token: token, resource_type: type, host: OidcIssuer.host_for_resource_type(type),
+        **dpop_arguments(proof_key, jwk, token, OidcIssuer.host_for_resource_type(type)),
       ).error
       roots.where(id: root.id).update_all(rotated_at: nil, created_at: 1.hour.ago)
       now = Time.current.change(usec: 0)
@@ -143,6 +156,7 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
           roots.where(id: root.id).update_all(discard_at: now + offset.seconds)
           result = OidcAccessTokenAuthenticator.call(
             access_token: token, resource_type: type, host: OidcIssuer.host_for_resource_type(type),
+            **dpop_arguments(proof_key, jwk, token, OidcIssuer.host_for_resource_type(type)),
           )
 
           assert_equal offset.positive?, result.success?, "expiry offset #{offset}"
@@ -161,7 +175,7 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
         nil, host: host, resource_type: "client", session_public_id: root.public_id,
              base_session_public_id: root.public_id, oidc_sid: PublicId.generate, oidc_jti: SecureRandom.uuid,
              expires_at: 5.minutes.from_now, scopes: %w(openid), issuer: OidcIssuer.for_resource_type("client"),
-             audiences: [client.aud], subject: "cli_#{device.subject_public_id}",
+             audiences: [client.aud], subject: device.subject_public_id,
              jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"), client_id: client.client_id,
              authentication_context: "normal", dpop_jkt: thumbprint,
       )
@@ -180,5 +194,20 @@ class OidcAccessTokenAuthenticatorTest < ActiveSupport::TestCase
         access_token: token, resource_type: "client", host: host, authorization_scheme: "Bearer",
       ).error
     end
+  end
+
+  private
+
+  def dpop_arguments(key, jwk, token, host)
+    uri = "https://#{host}/oauth/userinfo"
+    claims = {
+      htm: "GET",
+      htu: uri,
+      iat: Time.current.to_i,
+      jti: SecureRandom.uuid,
+      ath: Base64.urlsafe_encode64(Digest::SHA256.digest(token), padding: false),
+    }
+    proof = JWT.encode(claims, key, "PS256", { typ: "dpop+jwt", jwk: })
+    { authorization_scheme: "DPoP", dpop_proof: proof, request_method: "GET", request_uri: uri }
   end
 end

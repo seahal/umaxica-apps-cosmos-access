@@ -36,7 +36,8 @@ sources before writing button markup.
 ### Google — required and permitted values
 
 - Text colour: `#1F1F1F` on the light and neutral themes, `#E3E3E3` on the dark theme.
-- Font: Google Sans Medium, 14/20.
+- Font: Google Sans Medium, weight 500. The shared 48px button uses a 20px/24px label to match
+  Apple's button text size and keep both providers equally prominent.
 - Web and Android padding: 12px before the logo, 10px after the logo, 12px after the text. iOS
   padding: 16px, 12px, 16px.
 - Shape: rectangular or pill.
@@ -90,51 +91,39 @@ do not redraw a logo by hand.
 
 ### Google — in the repository
 
-`public/images/social/google_sign_in_light.svg` and `google_sign_in_dark.svg` are the complete
-official button artwork, taken unmodified from Google's `signin-assets.zip`
-(`Android + Web/SVG/{Light,Dark}/Theme=…, Show text=Yes, Shape=Square`). Only the file names were
-changed. Each is 180×40 with the wording drawn as paths, so it needs no font and no recolouring.
-
-They are served from `public/` rather than the asset pipeline, because the pipeline resolves through
-a precompiled manifest that CI does not build.
-
-The artwork carries English "Sign in with Google" wording, so the button's accessible name is that
-same English string rather than the locale string. The sign-up page uses the same asset: the zip has
-no "Sign up with Google" variant, and "Sign in with Google" is one of the three permitted calls to
-action. If a localised or sign-up variant is wanted later, take it from Google, do not typeset one.
+`public/images/social/google_g_light.svg` and `google_g_dark.svg` are the official icon-only "G"
+artwork (`Android + Web/SVG/{Light,Dark}/Theme=…, Show text=No, Shape=Pill`), taken unmodified from
+Google's `signin-assets.zip` (downloaded 2026-11-20 from
+<https://developers.google.com/static/identity/images/signin-assets.zip>); only the file names were
+changed. The button is HTML, not a picture of a button, so its label can be localised as the
+guidelines encourage: light theme fill `#FFFFFF`, 1px stroke `#747775`, text `#1F1F1F`; dark theme
+fill `#131314`, stroke `#8E918F`, text `#E3E3E3`; 48px tall, 24px pill radius; padding 12px, a
+20px "G", 10px between the logo and label, and 12px after the label. The 40x40 SVG is presented
+through a centred 20x20 window to reveal its unmodified 20x20 "G" artwork. The label uses Google
+Sans Medium at 20px/24px with Roboto and Arial as fallbacks (the font is not fetched from Google,
+so no request leaves the ceremony page). The dark artwork and colours are selected with
+`prefers-color-scheme`.
 
 ### Apple — in the repository
 
-`src/features/auth/signin/SocialProviderButton.tsx` and
-`src/features/auth/signup/SocialProviderButton.tsx` render a custom Apple button, styled in
-`src/styles/social_button.css` to the guideline constraints: black with a bezel on light backgrounds
-and white with an outline on dark, 8px corner radius, title at 17px in the system font (roughly 43%
-of the button height), 4px vertical margin and 8% minimum right margin. The title comes from the
-locale and every locale value is on the permitted call-to-action list.
+`public/images/social/apple_logo_white.svg` (black button) and `apple_logo_black.svg` (white button)
+are the unmodified "Left-aligned - White/Black - Medium" SVGs from Apple Design Resources'
+`Logo-Sign-in-with-Apple.dmg` (downloaded 2026-11-20 from
+<https://devimages-cdn.apple.com/design/resources/download/Logo-Sign-in-with-Apple.dmg>); only the
+file names were changed. The button is black with white logo and title on light backgrounds and
+white with black logo and title on dark backgrounds (no outline on dark, per the HIG), 48px tall,
+24px pill radius, and the same full width and 20px/24px, weight-500 title as Google's button. The
+SVG's intrinsic 31:44 aspect ratio is preserved while it is scaled to 48px tall; it is not cropped.
+The artwork includes horizontal padding, so the CSS gap is 1.5px and the visible logo-to-title gap
+is about 10px. The title uses the system font and the button keeps 8% horizontal padding. The title
+comes from the locale; every value is on the permitted call-to-action list.
 
-Both buttons are 180x40 and stacked in a `.social-provider-buttons` list, because each provider
-requires that its button is not less prominent than the other's. 180x40 is the natural size of the
-Google artwork, which must not be scaled out of ratio, and is above Apple's 140x30 minimum.
+Both buttons are the same size, full width of the column and stacked in `.auth-app-social`, because
+each provider requires that its button is not less prominent than the other's.
 
-The logo is `public/images/social/apple_logo_white.svg` on the black button and
-`apple_logo_black.svg` on the white button. Both are the unmodified 31x44 left-aligned medium SVG
-from Apple Design Resources; only the file names were changed. They are drawn at 28x40, the same
-ratio at the button height, and flush against the left edge, because the artwork already carries its
-own padding and its own opaque background matching the button colour. The button clips them to its
-corner radius.
-
-The complete download from <https://developer.apple.com/design/resources/> — left-aligned and
-logo-only, in PDF, PNG and SVG, at every offered size — is archived unmodified under
-`src/assets/brand/sign-in-with-apple/`. Take any future variant from there rather than editing the
-served files. The download requires an Apple Developer account, so re-fetching needs a maintainer.
-
-`Auth::CommonHelper::APPLE_SIGN_IN_LOGOS_PRESENT` resolves the served files' presence once at load,
-and the button falls back to its title alone if a deployment lacks them. Do not turn that into a
-per-request check, and do not substitute a redrawn logo.
-
-Community Sketch and Figma files that reproduce the button are not official artwork and must not be
-used as the source, however accurate they look. <https://appleid.apple.com/signinwithapple/button>
-is useful for previewing colour, corner radius, and size, but it is not an artwork download either.
+Community Sketch and Figma files that reproduce the buttons are not official artwork and must not be
+used as the source. <https://appleid.apple.com/signinwithapple/button> is useful for previewing
+colour, corner radius and size, but it is not an artwork download.
 
 ## Sources
 

@@ -42,7 +42,6 @@ class ControllerInheritanceInvariantTest < ActiveSupport::TestCase
     app/controllers/auth/app/sign/up/guard/emails_controller.rb
     app/controllers/auth/app/sign/up/guard/googles_controller.rb
     app/controllers/auth/app/sign/up/guard/telephones_controller.rb
-    app/controllers/auth/app/sign/up/telephones_controller.rb
     app/controllers/auth/app/verification/emails_controller.rb
     app/controllers/auth/app/verification/redeliveries_controller.rb
     app/controllers/auth/org/sign/in/passkeys_controller.rb

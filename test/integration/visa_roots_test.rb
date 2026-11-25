@@ -11,7 +11,7 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       browser.host!(host)
       browser.https!
       assert_no_difference ["ClientToken.count", "OperatorToken.count"] do
-        browser.post("/edge/v0/token/dbsc", params: {}, as: :json)
+        browser.post("/dbsc/session", params: {}, as: :json)
       end
 
       assert_equal 422, browser.response.status
@@ -37,21 +37,20 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
         device_class: OperatorDeviceSession,
       },
     ].each do |configuration|
-      owner_id = 100_001
       owner_attribute = configuration.fetch(:owner_attribute)
       device = configuration.fetch(:device_class).create!(
-        :subject_public_id => "device-owner",
+        subject_public_id: "device-owner",
       )
       token = configuration.fetch(:token_class).create!(
         owner_attribute => "device-owner", :authentication_epoch => 0, :device_session => device,
       )
       token.update!(authentication_context: "normal") if configuration.fetch(:resource_type) == "operator"
       token.rotate_refresh_token!
-      token.update!(dbsc_challenge: SecureRandom.urlsafe_base64(32), dbsc_challenge_issued_at: Time.current)
+      token.dbsc_challenges.create!(purpose: "registration", challenge: SecureRandom.urlsafe_base64(32), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
       host = configuration.fetch(:host)
       type = configuration.fetch(:resource_type)
       payload = AuthorizationTokenClaims.build(
-        resource: nil, subject: owner_id.to_s, resource_type: type, issued_at: Time.current,
+        resource: nil, subject: device.subject_public_id, resource_type: type, issued_at: Time.current,
         access_token_ttl: 60.seconds, session_public_id: device.public_id, oidc_jti: token.oidc_jti,
         authentication_context: AuthenticationContextValue::NORMAL_KEY,
       )
@@ -74,59 +73,66 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       assert_predicate registration, :present?, host
       assert_equal registration, browser.response.headers[AuthIoKeys::Headers::DBSC_REGISTRATION], host
       assert_includes registration, "(ES256 RS256);", host
-      assert_includes registration, 'path="/edge/v0/token/dbsc"', host
+      assert_includes registration, 'path="/dbsc/session"', host
       assert_includes registration, "challenge=", host
-      assert_predicate token.reload.dbsc_challenge, :present?, host
+      assert_predicate token.reload.dbsc_challenges.find_by(purpose: "registration").challenge, :present?, host
     end
   end
 
-  test "Visa DBSC challenge expiry is strict at the five-minute boundary for APP and ORG" do
-    now = Time.current.change(usec: 0)
-    travel_to(now) do
-      %w(app org).each do |surface|
-        [-1, 0, 1].each do |offset|
-          case surface
-          when "app"
-            device = ClientDeviceSession.create!(subject_public_id: "client-#{offset}")
-            token = ClientToken.create!(authentication_epoch: 0, subject_public_id: device.subject_public_id, device_session: device)
-            host = ENV.fetch("PUBLIC_VISA_SERVICE_URL")
-          when "org"
-            device = OperatorDeviceSession.create!(
-              subject_public_id: "operator-#{offset}",
+  %w(registration renewal).each do |purpose|
+    test "Visa DBSC #{purpose} without iat enforces challenge expiry for App and Org" do
+      now = Time.current.change(usec: 0)
+      travel_to(now) do
+        [
+          [ClientToken, ClientDeviceSession, "PUBLIC_VISA_SERVICE_URL"],
+          [OperatorToken, OperatorDeviceSession, "PUBLIC_VISA_STAFF_URL"],
+        ].each do |token_class, device_class, host_key|
+          [-1, 0, 1].each do |offset|
+            device = device_class.create!(subject_public_id: PublicId.generate)
+            token = token_class.create!(
+              authentication_epoch: 0, subject_public_id: device.subject_public_id, device_session: device,
             )
-            token = OperatorToken.create!(authentication_epoch: 0, subject_public_id: device.subject_public_id, device_session: device)
-            host = ENV.fetch("PUBLIC_VISA_STAFF_URL")
-          else
-            raise ArgumentError, "unsupported Visa surface"
-          end
-          token.update!(
-            dbsc_challenge: SecureRandom.hex(16),
-            dbsc_challenge_issued_at: now - DbscProofVerifier::CHALLENGE_TTL + Rational(offset, 1_000_000),
-          )
-          browser = open_session
-          browser.host!(host)
-          browser.https!
-          browser.cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
-          key = OpenSSL::PKey::EC.generate("prime256v1")
-          jwk = JWT::JWK.new(key, use: "sig", kid: SecureRandom.uuid)
-          proof = JWT.encode(
-            { "jti" => token.reload.dbsc_challenge,
-              "aud" => "https://#{host}/edge/v0/token/dbsc",
-              "iat" => now.to_i, }, key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export },
-          )
-          browser.post(
-            "/edge/v0/token/dbsc",
-            params: {},
-            as: :json,
-            headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof) },
-          )
+            key = OpenSSL::PKey::EC.generate("prime256v1")
+            jwk = JWT::JWK.new(key).export
+            jwt_headers = { "typ" => "dbsc+jwt" }
+            headers = {}
+            if purpose == "registration"
+              jwt_headers["jwk"] = jwk
+            else
+              session_id = SecureRandom.uuid
+              binding_attribute = DbscRecordAdapter.binding_method_attribute(token)
+              token.update!(
+                binding_attribute => DbscRecordAdapter.binding_method_class(token)::DBSC,
+                DbscRecordAdapter.dbsc_status_attribute(token) => DbscRecordAdapter.dbsc_status_class(token)::ACTIVE,
+                :dbsc_session_id => session_id, :dbsc_public_key => jwk,
+              )
+              headers["Sec-Secure-Session-Id"] = DbscHeaderSerializer.string(session_id)
+            end
+            nonce = token.dbsc_challenges.create!(
+              purpose: purpose, challenge: SecureRandom.hex(16),
+              expires_at: now + Rational(offset, 1_000_000),
+            )
+            browser = open_session
+            host = ENV.fetch(host_key)
+            browser.host!(host)
+            browser.https!
+            browser.cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
+            proof = JWT.encode(
+              { "jti" => nonce.challenge, "aud" => "https://#{host}/dbsc/session" },
+              key, "ES256", jwt_headers,
+            )
+            headers["Secure-Session-Response"] = DbscHeaderSerializer.string(proof)
+            browser.post("/dbsc/session", as: :json, headers: headers)
 
-          assert_equal(offset.negative? ? 422 : 201, browser.response.status, "#{surface} offset #{offset}")
-          if offset.negative?
-            assert_equal "challenge_expired", browser.response.parsed_body.fetch("error_code")
-            assert_not browser.response.cookies.key?(AuthenticationCookieName.dbsc)
-          else
-            assert_predicate browser.response.cookies[AuthenticationCookieName.dbsc], :present?
+            success_status = (purpose == "registration") ? 201 : 204
+
+            assert_equal(
+              offset.positive? ? success_status : 422, browser.response.status,
+              "#{host_key} offset #{offset}",
+            )
+            assert_equal offset.positive?, browser.response.cookies.key?(AuthenticationCookieName.dbsc)
+            assert_equal !offset.positive?, token.dbsc_challenges.exists?(purpose: purpose)
+            assert_equal "challenge_expired", browser.response.parsed_body.fetch("error_code") unless offset.positive?
           end
         end
       end
@@ -135,8 +141,14 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
 
   test "Visa APP DBSC registration accepts a session-bound proof and rejects a wrong audience" do
     device = ClientDeviceSession.create!(subject_public_id: "client-dbsc")
-    token = ClientToken.create!(authentication_epoch: 0, subject_public_id: device.subject_public_id, device_session: device)
-    token.update!(dbsc_challenge: SecureRandom.hex(16), dbsc_challenge_issued_at: ClientToken.database_now)
+    token = ClientToken.create!(
+      authentication_epoch: 0, subject_public_id: device.subject_public_id,
+      device_session: device,
+    )
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: SecureRandom.hex(16),
+      expires_at: ClientToken.database_now + DbscProofVerifier::CHALLENGE_TTL,
+    )
     browser = open_session
     host = ENV.fetch("PUBLIC_VISA_SERVICE_URL")
     browser.host!(host)
@@ -145,12 +157,12 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     key = OpenSSL::PKey::EC.generate("prime256v1")
     jwk = JWT::JWK.new(key, use: "sig", kid: SecureRandom.uuid)
     wrong_host = ENV.fetch("PUBLIC_VISA_STAFF_URL")
-    payload = { "jti" => token.reload.dbsc_challenge,
-                "aud" => "https://#{wrong_host}/edge/v0/token/dbsc",
+    payload = { "jti" => token.reload.dbsc_challenges.find_by(purpose: "registration").challenge,
+                "aud" => "https://#{wrong_host}/dbsc/session",
                 "iat" => Time.current.to_i, }
     proof = JWT.encode(payload, key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export })
     browser.post(
-      "/edge/v0/token/dbsc",
+      "/dbsc/session",
       params: {},
       as: :json,
       headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof) },
@@ -159,13 +171,13 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     assert_equal 422, browser.response.status
     assert_equal "audience_mismatch", browser.response.parsed_body.fetch("error_code")
     assert_not browser.response.cookies.key?(AuthenticationCookieName.dbsc)
-    assert_predicate token.reload.dbsc_challenge, :present?
+    assert_predicate token.reload.dbsc_challenges.find_by(purpose: "registration").challenge, :present?
 
-    payload["aud"] = "https://#{host}/edge/v0/token/dbsc"
+    payload["aud"] = "https://#{host}/dbsc/session"
     wrong_key = OpenSSL::PKey::EC.generate("prime256v1")
     forged = JWT.encode(payload, wrong_key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export })
     browser.post(
-      "/edge/v0/token/dbsc",
+      "/dbsc/session",
       params: {},
       as: :json,
       headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(forged) },
@@ -174,11 +186,11 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     assert_equal 422, browser.response.status
     assert_equal "invalid_proof", browser.response.parsed_body.fetch("error_code")
     assert_not browser.response.cookies.key?(AuthenticationCookieName.dbsc)
-    assert_predicate token.reload.dbsc_challenge, :present?
+    assert_predicate token.reload.dbsc_challenges.find_by(purpose: "registration").challenge, :present?
 
     proof = JWT.encode(payload, key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export })
     browser.post(
-      "/edge/v0/token/dbsc",
+      "/dbsc/session",
       params: {},
       as: :json,
       headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof) },
@@ -187,24 +199,30 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     assert_equal 201, browser.response.status
     assert_predicate browser.response.cookies[AuthenticationCookieName.dbsc], :present?
     assert_equal ClientTokenDbscStatus::ACTIVE, token.reload.user_token_dbsc_status_id
-    assert_nil token.dbsc_challenge
+    assert_nil token.dbsc_challenges.find_by(purpose: "registration")
 
     browser.post(
-      "/edge/v0/token/dbsc",
+      "/dbsc/session",
       params: {},
       as: :json,
       headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof) },
     )
 
     assert_equal 422, browser.response.status
-    assert_equal "missing_challenge", browser.response.parsed_body.fetch("error_code")
+    assert_equal "already_bound", browser.response.parsed_body.fetch("error_code")
     assert_not browser.response.cookies.key?(AuthenticationCookieName.dbsc)
   end
 
   test "Visa ORG DBSC registration accepts a session-bound proof and rejects a wrong audience" do
     device = OperatorDeviceSession.create!(subject_public_id: "operator-dbsc")
-    token = OperatorToken.create!(authentication_epoch: 0, subject_public_id: device.subject_public_id, device_session: device)
-    token.update!(dbsc_challenge: SecureRandom.hex(16), dbsc_challenge_issued_at: OperatorToken.database_now)
+    token = OperatorToken.create!(
+      authentication_epoch: 0, subject_public_id: device.subject_public_id,
+      device_session: device,
+    )
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: SecureRandom.hex(16),
+      expires_at: OperatorToken.database_now + DbscProofVerifier::CHALLENGE_TTL,
+    )
     browser = open_session
     host = ENV.fetch("PUBLIC_VISA_STAFF_URL")
     browser.host!(host)
@@ -213,12 +231,12 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     key = OpenSSL::PKey::EC.generate("prime256v1")
     jwk = JWT::JWK.new(key, use: "sig", kid: SecureRandom.uuid)
     wrong_host = ENV.fetch("PUBLIC_VISA_SERVICE_URL")
-    payload = { "jti" => token.reload.dbsc_challenge,
-                "aud" => "https://#{wrong_host}/edge/v0/token/dbsc",
+    payload = { "jti" => token.reload.dbsc_challenges.find_by(purpose: "registration").challenge,
+                "aud" => "https://#{wrong_host}/dbsc/session",
                 "iat" => Time.current.to_i, }
     proof = JWT.encode(payload, key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export })
     browser.post(
-      "/edge/v0/token/dbsc",
+      "/dbsc/session",
       params: {},
       as: :json,
       headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof) },
@@ -227,13 +245,13 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     assert_equal 422, browser.response.status
     assert_equal "audience_mismatch", browser.response.parsed_body.fetch("error_code")
     assert_not browser.response.cookies.key?(AuthenticationCookieName.dbsc)
-    assert_predicate token.reload.dbsc_challenge, :present?
+    assert_predicate token.reload.dbsc_challenges.find_by(purpose: "registration").challenge, :present?
 
-    payload["aud"] = "https://#{host}/edge/v0/token/dbsc"
+    payload["aud"] = "https://#{host}/dbsc/session"
     wrong_key = OpenSSL::PKey::EC.generate("prime256v1")
     forged = JWT.encode(payload, wrong_key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export })
     browser.post(
-      "/edge/v0/token/dbsc",
+      "/dbsc/session",
       params: {},
       as: :json,
       headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(forged) },
@@ -242,11 +260,11 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     assert_equal 422, browser.response.status
     assert_equal "invalid_proof", browser.response.parsed_body.fetch("error_code")
     assert_not browser.response.cookies.key?(AuthenticationCookieName.dbsc)
-    assert_predicate token.reload.dbsc_challenge, :present?
+    assert_predicate token.reload.dbsc_challenges.find_by(purpose: "registration").challenge, :present?
 
     proof = JWT.encode(payload, key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export })
     browser.post(
-      "/edge/v0/token/dbsc",
+      "/dbsc/session",
       params: {},
       as: :json,
       headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof) },
@@ -255,17 +273,17 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     assert_equal 201, browser.response.status
     assert_predicate browser.response.cookies[AuthenticationCookieName.dbsc], :present?
     assert_equal OperatorTokenDbscStatus::ACTIVE, token.reload.staff_token_dbsc_status_id
-    assert_nil token.dbsc_challenge
+    assert_nil token.dbsc_challenges.find_by(purpose: "registration")
 
     browser.post(
-      "/edge/v0/token/dbsc",
+      "/dbsc/session",
       params: {},
       as: :json,
       headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof) },
     )
 
     assert_equal 422, browser.response.status
-    assert_equal "missing_challenge", browser.response.parsed_body.fetch("error_code")
+    assert_equal "already_bound", browser.response.parsed_body.fetch("error_code")
     assert_not browser.response.cookies.key?(AuthenticationCookieName.dbsc)
   end
 

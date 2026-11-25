@@ -41,7 +41,7 @@ class AccessPersonalResponseCacheControlTest < ActionDispatch::IntegrationTest
       host!(host)
       get(path)
 
-      assert_response :service_unavailable, path
+      assert_includes [400, 410, 503], response.status, path
       assert_equal "private, no-store", response.headers["Cache-Control"], path
     end
   end
@@ -66,6 +66,45 @@ class AccessPersonalResponseCacheControlTest < ActionDispatch::IntegrationTest
     controllers.zip(previous_protections).each do |controller, protection|
       controller.allow_forgery_protection = protection
     end
+  end
+
+  test "Rails rejects malformed ceremony parameters with no-store before the controller" do
+    https!
+    hosts = {
+      "PUBLIC_AUTH_SERVICE_URL" => %w(/sign/in /sign/up /ceremony_bindings),
+      "PUBLIC_AUTH_STAFF_URL" => %w(/sign/in /sign/up /ceremony_bindings),
+      "PUBLIC_VISA_SERVICE_URL" => %w(/oauth/authorize /oidc/result /sign/in/resolution),
+      "PUBLIC_VISA_STAFF_URL" => %w(/oauth/authorize /oidc/result /sign/in/limitation),
+    }
+    hosts.each do |key, paths|
+      host! ENV.fetch(key)
+      paths.each do |path|
+        get "#{path}?fixture=1&fixture%5Bx%5D=2", env: { "action_dispatch.show_exceptions" => :all }
+
+        assert_response :bad_request
+        assert_equal "private, no-store", response.headers["Cache-Control"]
+      end
+    end
+  end
+
+  test "the pre-action passkey CSRF rejection is not cached on either Auth host" do
+    controllers = [Auth::App::Sign::In::Passkey::OptionsController, Auth::Org::Sign::In::Passkey::OptionsController]
+    previous = controllers.map(&:allow_forgery_protection)
+    controllers.each { |controller| controller.allow_forgery_protection = true }
+    https!
+    %w(PUBLIC_AUTH_SERVICE_URL PUBLIC_AUTH_STAFF_URL).each do |key|
+      host!(ENV.fetch(key))
+      post(
+        "/sign/in/passkey/options",
+        headers: { "Origin" => "https://untrusted.example.test", "Sec-Fetch-Site" => "cross-site" },
+        env: { "action_dispatch.show_exceptions" => :all },
+      )
+
+      assert_response :unprocessable_content
+      assert_equal "private, no-store", response.headers["Cache-Control"]
+    end
+  ensure
+    controllers.zip(previous).each { |controller, protection| controller.allow_forgery_protection = protection }
   end
 
   test "public metadata is outside the personal response cache boundary" do

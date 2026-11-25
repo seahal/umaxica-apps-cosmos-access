@@ -100,6 +100,12 @@ class OperatorToken < OpBaseOrgRecord
   validates :public_id, presence: true, length: { is: PublicId::GENERATION_SIZE }, uniqueness: true
   include ::RefreshTokenable
 
+  has_many :dbsc_challenges, class_name: "OperatorTokenDbscChallenge", foreign_key: :token_id,
+                             inverse_of: :token, dependent: :delete_all
+
+  has_one :dbsc_credential, class_name: "OperatorTokenDbscCredential", foreign_key: :token_id, inverse_of: :token,
+                            dependent: :delete, strict_loading: false
+
   after_create :set_initial_device_session_current_token
   validates :refresh_token_digest, uniqueness: true, allow_nil: true
   include ::SignedSessionReference
@@ -141,8 +147,10 @@ class OperatorToken < OpBaseOrgRecord
 
   LOGIN_SESSION_TTL = SecurityTokenLifetimes::OPERATOR_REFRESH_TOKEN_TTL
   DELETION_GRACE_PERIOD = 1.day
-  MAX_SESSIONS_PER_STAFF = 1
-  MAX_TOTAL_SESSIONS_PER_STAFF = 2
+  # Owner decision (2026-11-20): one more ordinary session than before, kept free for an MCP client.
+  # The total includes one temporary (restricted) session.
+  MAX_SESSIONS_PER_STAFF = 2
+  MAX_TOTAL_SESSIONS_PER_STAFF = 3
 
   attribute :staff_token_status_id, default: OperatorTokenStatus::ACTIVE
   attribute :staff_token_kind_id, default: OperatorTokenKind::BROWSER_WEB
@@ -189,19 +197,49 @@ class OperatorToken < OpBaseOrgRecord
 
   validate :enforce_concurrent_session_limit, on: :create
   validates :device_session_id, :subject_public_id, exclusion: { in: [nil] }
+  validates :subject_public_id, length: { maximum: 255 }
   # Unique indexes that include the primary key back composite references; checked only for an explicit id.
   validates :id, uniqueness: { scope: %i(device_session_id) }, allow_nil: true, if: :will_save_change_to_id?
   attr_accessor :skip_session_limit_check
 
+  def self.currently_valid_at(now = Time.current)
+    recent_devices =
+      OperatorDeviceSession.where(OperatorDeviceSession.arel_table[:created_at].gt(now - LOGIN_SESSION_TTL))
+    super.where(device_session_id: recent_devices.select(:id))
+  end
+  public_class_method :currently_valid_at
+
+  public
+
+  def absolute_session_expiry
+    SessionAbsoluteExpiryValue.cap(proposed_expiry: discard_at, absolute_expiry: default_lapses_at)
+  end
+
+  def expired?(now = Time.current)
+    super || absolute_session_expiry <= now
+  end
+
   private
+
+  def default_lapses_at(now: nil)
+    device_created_at = association(:device_session).target&.created_at
+    if device_created_at.nil? && device_session_id
+      device_created_at = OperatorDeviceSession.where(id: device_session_id).pick(:created_at)
+    end
+
+    (device_created_at || created_at || now || self.class.database_now) + LOGIN_SESSION_TTL
+  end
+
+  def ensure_lapses_at
+    self.discard_at = absolute_session_expiry
+  end
 
   def step_up_authority_binding
     [OperatorStepUpSession, OperatorStepUpCeremonyTransaction, OperatorAuthCeremonySession, :staff_token_id]
   end
 
-  # This is a model-level validation to provide a friendly error message to the user.
-  # The primary enforcement of the session limit is done by a database trigger,
-  # which is more reliable and avoids race conditions.
+  # This model-level validation is the enforcement of the concurrent session limit; there is no
+  # database trigger for it.
   #
   # The row ceiling protects the root issuer when active-capacity admission and row creation race.
   # Historical RESTRICTED rows do not authenticate and therefore do not consume root capacity.

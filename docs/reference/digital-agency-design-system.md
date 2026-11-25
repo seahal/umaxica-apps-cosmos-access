@@ -196,11 +196,8 @@ invented. All source retrievals succeeded. Relevance and adoption are separate d
 | resource-list | [Overview](https://design.digital.go.jp/dads/components/resource-list/), [changelog](https://design.digital.go.jp/dads/components/resource-list/changelog/) | 2026-09-09 | Confirmed; Existing control/content or navigation pattern |
 
 
-Native HTML is preferred for ordinary selection and existing direct date entry. React Aria
-remains responsible for existing buttons, text fields, choices and modal interactions where it
-adds keyboard/focus behavior. Adobe's [quality guidance](https://react-aria.adobe.com/quality)
-was checked; library validation does not establish application accessibility. The existing
-`I18nProvider` public API now follows Rails `html[lang]`. No new library or production dependency
-is introduced in this acceptance change. ERB retains Rails FormTagHelper/form_with and native
-controls; [Rails FormTagHelper](https://api.rubyonrails.org/classes/ActionView/Helpers/FormTagHelper.html)
-was consulted for labels, descriptions and unchanged field submission.
+Native HTML is preferred for ordinary selection and direct date entry. Access screens use Rails
+`FormTagHelper`/`form_with` and native controls; accessibility still requires checking the rendered
+application behavior. The Rails `html[lang]` value owns locale metadata. See
+[Rails FormTagHelper](https://api.rubyonrails.org/classes/ActionView/Helpers/FormTagHelper.html)
+for labels, descriptions and field submission.

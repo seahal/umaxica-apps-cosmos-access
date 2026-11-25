@@ -42,6 +42,8 @@ module Webauthn
         id: rp_id,
         name: RP_NAME,
         allowed_origins: [origin],
+        verify_cross_origin: true,
+        allowed_top_origins: [],
         encoding: :base64url,
         credential_options_timeout: 120_000,
       )

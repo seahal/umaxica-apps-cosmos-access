@@ -272,6 +272,16 @@ class OidcClientRegistryTest < ActiveSupport::TestCase
     assert_equal OidcClientStoresStaticClientStore.clients.keys.sort, ids.sort
   end
 
+  test "refuses registrations without private key JWT" do
+    [nil, "none", "client_secret_post"].each do |method|
+      registration = { resource_type: "client", token_endpoint_auth_method: method }
+      OidcClientRegistry.stub(:clients, { "unaccepted" => registration }) do
+        assert_nil OidcClientRegistry.find("unaccepted")
+        assert_empty OidcClientRegistry.revocation_endpoint_auth_methods_for("client")
+      end
+    end
+  end
+
   test "first-party client does not expose ambiguous token endpoint auth method" do
     client = OidcClientRegistry.find!("warp-app-jp")
 
@@ -289,8 +299,6 @@ class OidcClientRegistryTest < ActiveSupport::TestCase
 
       assert_equal "private_key_jwt", client.registered_token_endpoint_auth_method
       assert_predicate client, :private_key_jwt_client?
-      assert_predicate client, :confidential_client?
-      assert_not_predicate client, :public_client?
       assert_equal namespace, client.jwt_namespace
     end
   end
@@ -314,13 +322,6 @@ class OidcClientRegistryTest < ActiveSupport::TestCase
     end
   end
 
-  test "explicit registered none client is public" do
-    client = visitor_account(registered_token_endpoint_auth_method: "none", client_secret: nil)
-
-    assert_predicate client, :public_client?
-    assert_not_predicate client, :confidential_client?
-  end
-
   test "retired native clients are not registered and Palm is confidential" do
     %w(app-ios-rp app-android-rp).each do |client_id|
       assert_nil OidcClientRegistry.find(client_id)
@@ -329,15 +330,6 @@ class OidcClientRegistryTest < ActiveSupport::TestCase
     client = OidcClientRegistry.find!("palm-app-jp")
 
     assert_equal "private_key_jwt", client.registered_token_endpoint_auth_method
-    assert_predicate client, :confidential_client?
-    assert_not_predicate client, :public_client?
-  end
-
-  test "missing registered auth method with blank secret remains confidential" do
-    client = visitor_account(registered_token_endpoint_auth_method: nil, client_secret: "")
-
-    assert_not_predicate client, :public_client?
-    assert_predicate client, :confidential_client?
   end
 
   test "core client is registered to regional redirect hosts" do
@@ -373,16 +365,13 @@ class OidcClientRegistryTest < ActiveSupport::TestCase
     assert_equal "client", client.resource_type
   end
 
-  test "only the Base App and Base Org registrations use the front-channel ID Token profile" do
+  test "Base App and Base Org registrations use the authorization code profile" do
     app_client = OidcClientRegistry.find!("base-app-ww")
     org_client = OidcClientRegistry.find!("base-org-ww")
     other_client = OidcClientRegistry.find!("core-app-jp")
 
-    assert app_client.front_channel_id_token?
-    assert org_client.front_channel_id_token?
-    assert_equal "id_token", app_client.authorization_response_type
-    assert_equal "id_token", org_client.authorization_response_type
-    assert_not other_client.front_channel_id_token?
+    assert_equal "code", app_client.authorization_response_type
+    assert_equal "code", org_client.authorization_response_type
     assert_equal "code", other_client.authorization_response_type
   end
 
@@ -405,6 +394,7 @@ class OidcClientRegistryTest < ActiveSupport::TestCase
       jwt_namespace: nil,
       required_operator_capability: nil,
       authorization_response_type: "code",
+      id_token_signed_response_alg: "PS256",
       **overrides,
     )
   end

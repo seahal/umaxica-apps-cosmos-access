@@ -9,20 +9,20 @@ class DeviceSessionPrincipalPublicIdTest < ActiveSupport::TestCase
     [
       [ClientDeviceSession, :subject_public_id, "E"],
       [OperatorDeviceSession, :subject_public_id, "F"],
-    ].each do |model, actor_key, prefix|
+    ].each do |model, _actor_key, prefix|
       row = model.create!(
-        :public_id => prefix * 21,
-        :subject_public_id => "original-retention-subject",
+        public_id: prefix * 21,
+        subject_public_id: "original-retention-subject",
       )
       assert_raises(ActiveRecord::ReadonlyAttributeError) do
-        row.update!(principal_public_id: "different-retention-subject")
+        row.update!(subject_public_id: "different-retention-subject")
       end
-      assert_equal "original-retention-subject", row.reload.principal_public_id
+      assert_equal "original-retention-subject", row.reload.subject_public_id
       seen_at = model.database_now
       row.update!(last_seen_at: seen_at)
 
       assert_equal seen_at, row.reload.last_seen_at
-      assert_equal "original-retention-subject", row.principal_public_id
+      assert_equal "original-retention-subject", row.subject_public_id
     end
   end
 
@@ -30,22 +30,22 @@ class DeviceSessionPrincipalPublicIdTest < ActiveSupport::TestCase
     [
       [ClientDeviceSession, :subject_public_id, "A"],
       [OperatorDeviceSession, :subject_public_id, "O"],
-    ].each do |model, actor_key, prefix|
+    ].each do |model, _actor_key, prefix|
       subject = "#{prefix}#{"x" * 254}"
       result = model.insert_all!(
-        [{ :public_id => "#{prefix}#{"1" * 20}", :subject_public_id => subject }],
+        [{ public_id: "#{prefix}#{"1" * 20}", subject_public_id: subject }],
         returning: %w(id),
       )
       row = model.find(result.rows.first.first)
 
-      assert_equal subject, row.principal_public_id
-      assert_equal 255, row.principal_public_id.length
+      assert_equal subject, row.subject_public_id
+      assert_equal 255, row.subject_public_id.length
 
       [nil, "", "   ", "\t\n", "#{prefix}#{"x" * 255}"].each do |invalid|
         error =
           assert_raises(ActiveRecord::StatementInvalid) do
             model.transaction(requires_new: true) do
-              model.where(id: row.id).update_all(principal_public_id: invalid)
+              model.where(id: row.id).update_all(subject_public_id: invalid)
             end
           end
         expected_cause =
@@ -58,7 +58,7 @@ class DeviceSessionPrincipalPublicIdTest < ActiveSupport::TestCase
           end
 
         assert_instance_of expected_cause, error.cause
-        assert_equal subject, row.reload.principal_public_id
+        assert_equal subject, row.reload.subject_public_id
       end
     end
   end

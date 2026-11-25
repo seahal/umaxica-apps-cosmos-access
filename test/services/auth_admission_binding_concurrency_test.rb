@@ -183,5 +183,98 @@ class AuthAdmissionBindingConcurrencyTest < ActiveSupport::TestCase
       issuance&.transaction&.delete
       sessions&.each(&:delete)
     end
+
+    test "#{surface} waiting authentication commit rechecks curfew after acquiring parent and binding locks" do
+      issuance = OidcTestEntry.issue!(
+        surface:, intent: "sign_in", base_browser_nonce: SecureRandom.hex(32), base_token: nil,
+      )
+      model = BaseAuthAdmissionCoordinator.admission_binding_model(surface)
+      auth_model = model.auth_admission_session_class
+      binding = model.find_by!(entry_ref: issuance.reference)
+      attached, raw_sid = auth_model.issue!(expires_at: binding.curfew_at)
+      binding.attach_auth_session!(auth_session: attached, confirmation_ref: SecureRandom.uuid)
+      binding.confirm_base!(base_token: nil, browser_digest: binding.base_browser_digest)
+      BaseAuthAdmissionCoordinator.consume_entry_reference!(
+        reference: issuance.reference, surface:, expected_intent: "sign_in", binding:, raw_auth_sid: raw_sid,
+      )
+      admitted, = auth_model.rotate_and_admit!(
+        admission_purpose: "authentication_handoff", previous_raw_sid: raw_sid,
+        authorization_transaction_ref: issuance.transaction.transaction_id, expires_at: binding.curfew_at,
+      )
+      binding.redeem!(auth_session: attached, admitted_auth_session: admitted)
+      deadline = model.database_now + 2.seconds
+      binding.update_column(:curfew_at, deadline)
+
+      holder_ready = Queue.new
+      waiter_started = Queue.new
+      release_holder = Queue.new
+      outcome = Queue.new
+      holder =
+        Thread.new do
+          model.connection_pool.with_connection do
+            BaseAuthAdmissionCoordinator.with_live_authentication_admission!(
+              binding: model.includes(:authorization_transaction).find(binding.id), ceremony_session_id: admitted.id,
+            ) do
+              holder_ready << true
+              release_holder.pop
+            end
+          end
+        ensure
+          ActiveRecord::Base.connection_handler.clear_active_connections!
+        end
+      Timeout.timeout(10) { holder_ready.pop }
+      waiter =
+        Thread.new do
+          model.connection_pool.with_connection do |connection|
+            connection.transaction do
+              connection.execute("SET LOCAL lock_timeout = '10s'")
+              waiter_started << connection.select_value("SELECT pg_backend_pid()").to_i
+              BaseAuthAdmissionCoordinator.with_live_authentication_admission!(
+                binding: model.includes(:authorization_transaction).find(binding.id), ceremony_session_id: admitted.id,
+              ) do
+                outcome << :committed
+              end
+            end
+          rescue BaseAuthAdmissionCoordinator::Denied => e
+            outcome << e
+          ensure
+            ActiveRecord::Base.connection_handler.clear_active_connections!
+          end
+        end
+
+      waiter_pid = Timeout.timeout(10) { waiter_started.pop }
+      Timeout.timeout(10) do
+        loop do
+          blocked =
+            model.uncached do
+              model.connection.select_value("SELECT cardinality(pg_blocking_pids(#{Integer(waiter_pid)})) > 0")
+            end
+          break if blocked
+
+          Thread.pass
+        end
+      end
+      remaining = deadline - model.database_now
+      sleep(remaining + 0.1) if remaining.positive?
+      release_holder << true
+      holder.join(10)
+      result = Timeout.timeout(10) { outcome.pop }
+      waiter.join(10)
+
+      assert_instance_of BaseAuthAdmissionCoordinator::Denied, result
+      assert_equal "expired_admission", result.code
+      assert_predicate binding.reload, :redeemed?
+      assert_predicate admitted.reload, :admitted?
+      assert_not_predicate admitted, :authentication_evidence_recorded?
+      assert_equal "pending", issuance.transaction.reload.status_name
+    ensure
+      release_holder << true if release_holder
+      holder&.join(10)
+      waiter&.join(10)
+      binding&.delete
+      auth_model&.where(previous_sid_digest: attached&.sid_digest)&.delete_all if attached
+      attached&.delete
+      issuance&.transaction&.delete
+    end
   end
 end

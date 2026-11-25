@@ -11,6 +11,14 @@ Owner, 2026-11-14: remove it ahead of the replacement design
 accepted replacement. Revocation is handled later by the browser-carried handoff (pull, fail
 closed); nothing replaces it in this order.
 
+## Implementation status (2026-11-23)
+
+The push routes, controllers, verifier, coordinator, command operation/value, acknowledgement codec,
+push-only settings and endpoint tests were removed. No pull replacement was added. The APP result
+finalizer still reads `OpAppGovernanceRevocationReceipt`, so this implementation retains both APP
+and Org receipt models and tables. The earlier instruction below to drop the models and tables is
+superseded for this change; no migration or structure-file change was made.
+
 ## Remove (observed 2026-11-14; follow references until the set closes)
 
 - Routes and controllers: `app/controllers/visa/app/api/v0/revocation_commands_controller.rb`,

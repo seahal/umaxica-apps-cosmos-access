@@ -24,12 +24,12 @@ module Valkey
         cancellation_handoff
       ).freeze
       BINDING_FIELDS = %w(
-        actor_type surface subject_ref base_session_ref ceremony_session_ref
+        actor_type surface subject_ref base_session_ref ceremony_session_ref result_generation result_digest
       ).freeze
       STATES = %w(issued consumed).freeze
       FIELDS = %w(
         version purpose state actor_type surface subject_ref base_session_ref
-        ceremony_session_ref reference result_generation issued_at expires_at consumed_at
+        ceremony_session_ref reference result_generation result_digest issued_at expires_at consumed_at
       ).freeze
 
       ConsumeResult =
@@ -189,14 +189,14 @@ module Valkey
       end
 
       def issue!(purpose:, actor_type:, surface:, subject_ref: nil, base_session_ref: nil,
-                 ceremony_session_ref: nil, reference: nil, result_generation: nil, raw_code: nil,
+                 ceremony_session_ref: nil, reference: nil, result_generation: nil, result_digest: nil, raw_code: nil,
                  ttl: CODE_TTL, now: Time.current)
         purpose = purpose.to_s
         raise ArgumentError, "unsupported admission purpose" unless PURPOSES.include?(purpose)
 
         validate_actor_surface!(actor_type:, surface:)
 
-        raw = raw_code.to_s.presence || SecureRandom.urlsafe_base64(CODE_BYTES, padding: false)
+        raw = raw_code.to_s.presence || SecureRandom.urlsafe_base64(CODE_BYTES)
         reference = reference.to_s.presence || SecureRandom.uuid
         raise ArgumentError, "admission reference is blank" if reference.blank?
 
@@ -214,6 +214,7 @@ module Valkey
           "ceremony_session_ref" => ceremony_session_ref.to_s.presence,
           "reference" => reference,
           "result_generation" => result_generation,
+          "result_digest" => result_digest,
           "issued_at" => now.iso8601,
           "expires_at" => (now + ttl).iso8601,
         }.compact
@@ -239,13 +240,14 @@ module Valkey
       # without changing the durable browser binding or sliding its deadline.
       def reissue_reference!(reference:, purpose:, actor_type:, surface:, subject_ref: nil,
                              base_session_ref: nil, ceremony_session_ref: nil, result_generation: nil,
+                             result_digest: nil,
                              ttl: CODE_TTL, now: Time.current, allow_consumed: false)
         purpose = purpose.to_s
         raise ArgumentError, "unsupported admission purpose" unless PURPOSES.include?(purpose)
 
         validate_actor_surface!(actor_type:, surface:)
 
-        raw = SecureRandom.urlsafe_base64(CODE_BYTES, padding: false)
+        raw = SecureRandom.urlsafe_base64(CODE_BYTES)
         payload = {
           "version" => VERSION,
           "purpose" => purpose,
@@ -257,6 +259,7 @@ module Valkey
           "ceremony_session_ref" => ceremony_session_ref.to_s.presence,
           "reference" => reference.to_s,
           "result_generation" => result_generation,
+          "result_digest" => result_digest,
           "issued_at" => now.iso8601,
           "expires_at" => (now + ttl).iso8601,
         }.compact
@@ -289,6 +292,7 @@ module Valkey
       # transport after the normal 60-second pointer/tombstone lifetime.
       def restore_reference!(reference:, purpose:, actor_type:, surface:, subject_ref: nil,
                              base_session_ref: nil, ceremony_session_ref: nil, result_generation: nil,
+                             result_digest: nil,
                              raw_code:, ttl: CODE_TTL, now: Time.current)
         purpose = purpose.to_s
         raise ArgumentError, "unsupported admission purpose" unless PURPOSES.include?(purpose)
@@ -307,6 +311,7 @@ module Valkey
           "ceremony_session_ref" => ceremony_session_ref.to_s.presence,
           "reference" => reference.to_s,
           "result_generation" => result_generation,
+          "result_digest" => result_digest,
           "issued_at" => now.iso8601,
           "expires_at" => (now + ttl).iso8601,
         }.compact
@@ -489,7 +494,7 @@ module Valkey
             raise ArgumentError, "unsupported admission binding field: #{key}"
           end
 
-          normalized[key] = value.to_s
+          normalized[key] = (key == "result_generation") ? Integer(value) : value.to_s
         end
       end
     end

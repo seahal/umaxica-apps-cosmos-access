@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> pending: verified App result at session limit
+    pending --> resolved: explicit selection and code issuance commit
+    pending --> cancelled: user cancels
+    pending --> cancelled: verified replacement cancels old authorization
+    pending --> expired: deadline passed when another sign-in arrives
+    resolved --> [*]
+    cancelled --> [*]
+    expired --> [*]

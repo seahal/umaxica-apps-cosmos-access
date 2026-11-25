@@ -55,7 +55,7 @@ class BaseAdmissionBrowserBindingTest < ActionDispatch::IntegrationTest
 
     private
 
-    def current_session_token = nil
+    def current_session = nil
   end
 
   test "a new admission rotates its marker and a restart requires the existing marker" do

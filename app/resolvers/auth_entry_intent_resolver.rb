@@ -5,6 +5,17 @@
 class AuthEntryIntentResolver < ApplicationService
   public
 
+  class << self
+    public
+
+    def allows?(binding, target:, registration_sign_in_ref: nil)
+      intent = call(prompt: binding.authorization_transaction.oidc_prompt, entry_intent: binding.entry_intent)
+      return true if intent == target
+
+      target == "sign_in" && registration_sign_in_ref.present? && registration_sign_in_ref == binding.entry_ref
+    end
+  end
+
   def initialize(prompt:, entry_intent:)
     super()
     @prompt = prompt

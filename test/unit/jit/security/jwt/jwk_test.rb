@@ -22,6 +22,25 @@ module Jit
           assert_empty JitSecurityJwtJwk::PRIVATE_FIELDS & @public_jwk.keys
         end
 
+        test "exports and normalizes RSA public JWKs with RS256 when requested" do
+          jwk = JitSecurityJwtJwk.export_public(@key, kid: "rs256-kid", algorithm: "RS256")
+
+          assert_equal "RS256", jwk.fetch("alg")
+          assert_equal jwk, JitSecurityJwtJwk.normalize_public(jwk, algorithm: "RS256")
+        end
+
+        test "keeps generic public JWK normalization PS256-only" do
+          rs256_jwk = JitSecurityJwtJwk.export_public(@key, kid: "rs256-kid", algorithm: "RS256")
+
+          assert_raises(JitSecurityJwtJwk::Error) { JitSecurityJwtJwk.normalize_public(rs256_jwk) }
+        end
+
+        test "rejects algorithms outside the explicit OP signing set" do
+          assert_raises(JitSecurityJwtJwk::Error) do
+            JitSecurityJwtJwk.export_public(@key, kid: "unsupported-kid", algorithm: "PS384")
+          end
+        end
+
         test "normalizes valid public jwk" do
           normalized = JitSecurityJwtJwk.normalize_public(@public_jwk.merge(extra: "ignored"))
 
@@ -43,7 +62,7 @@ module Jit
               JitSecurityJwtJwk.normalize_public(@public_jwk.merge("alg" => "HS256"))
             end
 
-          assert_match(/alg must be PS256/, error.message)
+          assert_match(/unsupported public JWK algorithm/, error.message)
         end
 
         test "rejects incomplete public jwk" do
@@ -59,11 +78,19 @@ module Jit
           assert_kind_of OpenSSL::PKey::RSA, JitSecurityJwtJwk.import_public_key(@public_jwk)
         end
 
-        test "rejects RSA JWKs labelled with non-PS256 algorithms" do
-          %w(RS256 PS384 HS256).each do |algorithm|
+        test "rejects RSA JWKs labelled with unsupported algorithms" do
+          %w(RS256 RS384 HS256).each do |algorithm|
             assert_raises(JitSecurityJwtJwk::Error, algorithm) do
               JitSecurityJwtJwk.normalize_public(@public_jwk.merge("alg" => algorithm))
             end
+          end
+        end
+
+        test "requires an explicitly requested JWK algorithm to match its alg" do
+          rs256_jwk = JitSecurityJwtJwk.export_public(@key, kid: "rs256-kid", algorithm: "RS256")
+
+          assert_raises(JitSecurityJwtJwk::Error) do
+            JitSecurityJwtJwk.validate_public!(rs256_jwk, algorithm: "PS256")
           end
         end
 

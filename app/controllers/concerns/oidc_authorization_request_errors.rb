@@ -31,14 +31,27 @@ module OidcAuthorizationRequestErrors
     redirect_to_same_origin_or_jump_url(url)
   end
 
-  def redirect_login_required!
-    url = OidcAuthorizeCoordinator.error_redirect_url(
-      redirect_uri: authorize_params[:redirect_uri].to_s,
-      resource_type: authorization_resource_type,
-      error: "login_required",
-      state: authorize_params[:state],
-    )
-    redirect_to_same_origin_or_jump_url(url)
+  # Only called after validating the client and its exact redirect URI for this realm.
+  def redirect_unsupported_response_type!
+    mode = authorize_params[:response_mode]
+    mode ||= (authorize_params[:response_type] == "code") ? "query" : "fragment"
+    return render_unsupported_response_type! unless %w(query fragment).include?(mode)
+
+    target = URI.parse(authorize_params.fetch(:redirect_uri))
+    values = { error: "unsupported_response_type", iss: OidcIssuer.for_resource_type(authorization_resource_type) }
+    values[:state] = authorize_params[:state] if authorize_params.key?(:state)
+    encoded = URI.encode_www_form(values)
+    if mode == "query"
+      target.query = [target.query, encoded].compact.join("&")
+    else
+      target.fragment = encoded
+    end
+
+    redirect_to(target.to_s, status: :found, allow_other_host: true)
+  end
+
+  def render_unsupported_response_type!
+    render plain: "unsupported_response_type", status: :bad_request
   end
 
   def render_unsupported_prompt!(error)

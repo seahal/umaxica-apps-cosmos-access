@@ -57,4 +57,3 @@ export const test = base.extend({
     expect(violations, "Browser must render without JavaScript, HTTP or egress errors").toEqual([]);
   },
 });
-export { expect } from "playwright/test";

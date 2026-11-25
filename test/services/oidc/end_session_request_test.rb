@@ -14,7 +14,7 @@ class OidcEndSessionRequestTest < ActiveSupport::TestCase
 
   setup do
     @client = OidcClientRegistry.find!("core-app-jp")
-    @subject = "cli_#{SecureRandom.alphanumeric(21)}"
+    @subject = PublicId.generate
     @sid = SecureRandom.uuid
     @request = Request.new(host: URI.parse("//#{OidcIssuer.host_for_resource_type("client")}").host, method: "POST")
     Actor.clear
@@ -225,6 +225,9 @@ class OidcEndSessionRequestTest < ActiveSupport::TestCase
       jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"),
       subject: @subject,
       sid: sid,
+      acr: "aal1",
+      amr: ["pwd"],
+      auth_time: issued_at,
     )
   end
 end

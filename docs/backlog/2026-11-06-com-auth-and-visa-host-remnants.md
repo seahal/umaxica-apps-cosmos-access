@@ -1,7 +1,9 @@
 # COM Auth and Visa host remnants after the `.com` authentication retirement
 
-Status: Deferred; recorded at the owner's request on 2026-11-06. No implementation change is
-authorized by this entry.
+Status: Completed 2026-11-23. The retired Auth and Visa `.com` host families, route endpoints,
+issuer namespaces, redirect allowlist entries and environment host references have been removed.
+Regression coverage verifies that their former hosts are not routed, authorized, available in the
+FQDN registry, redirectable or accepted as OIDC resource types. Other `.com` product hosts remain.
 
 ## Background
 
@@ -11,8 +13,9 @@ COM principal and OP databases, the COM RPs and the `sign_*_available_com` flags
 The `com` surface itself remains: Base, Warp, Info, Help, Docs and News still route `com` hosts, and
 those references are current, not remnants.
 
-Code and configuration still carry the COM Auth (`sign_corporate` / `auth_corporate`) and COM Visa
-(`visa_corporate`) host family. These hosts serve nothing.
+At the time of this inventory, code and configuration still carried the COM Auth
+(`sign_corporate` / `auth_corporate`) and COM Visa (`visa_corporate`) host families. These hosts
+served nothing and were removed on 2026-11-23.
 
 ## Remnants (static reading)
 
@@ -43,7 +46,11 @@ Code and configuration still carry the COM Auth (`sign_corporate` / `auth_corpor
    `config/initializers/webauthn.rb:7` mention `WEBAUTHN_<APP|COM|ORG>`;
    `app/values/webauthn/surface.rb` supports APP and ORG only.
 
-## Follow-up when selected
+## Follow-up recorded before implementation
+
+The items below describe the deferred decision as it stood on 2026-11-06. The host-family removal
+and boundary checks were completed on 2026-11-23. The `com` surface hosts (Base, Warp, Info, Help,
+Docs, News) remain unchanged.
 
 - Remove the CORPORATE Auth/Visa host family together with every reader in one change, and update
   the environment contract in the same change (`.env*`, `.devcontainer/`, deployed secrets, README).
@@ -55,7 +62,6 @@ Code and configuration still carry the COM Auth (`sign_corporate` / `auth_corpor
   `project/regression-guards.mdc`): add boundary tests showing that redirects, social callbacks and
   Host Authorization refuse the former COM Auth/Visa hosts while `app`/`org` hosts and the remaining
   `com` surfaces keep working.
-- Keep the `com` surface hosts (Base, Warp, Info, Help, Docs, News) unchanged.
 
 ## Basis
 

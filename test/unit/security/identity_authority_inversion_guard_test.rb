@@ -32,10 +32,10 @@ class IdentityAuthorityInversionGuardTest < ActiveSupport::TestCase
     assert_includes visa_routes, "resource :refresh, only: :create"
     assert_source_includes auth_routes,
                            'resource :registration, only: :show, path: "up", ' \
-                           'controller: "/auth/app/unavailable_ceremonies", as: :up'
+                           "controller: :ups, as: :up"
     assert_source_includes auth_routes,
                            'resource :session, only: :show, path: "in", ' \
-                           'controller: "/auth/app/unavailable_ceremonies", as: :in'
+                           "controller: :ins, as: :in"
     assert_equal 2,
                  auth_routes.scan(
                    "resource :registration, only: :create, " \

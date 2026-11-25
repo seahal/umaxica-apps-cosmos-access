@@ -43,3 +43,10 @@ This decision supersedes the permissive production behavior that accepted any Po
 and either Valkey URL scheme. A rollback that re-enables plaintext production transport is not a
 safe security rollback; an operational rollback must correct the deployment values or provide a
 reviewed certificate/provider exception instead.
+
+## Primary-only amendment (2026-11-23)
+
+Access no longer defines a separate PostgreSQL reader connection. The `NEON_REPLICA_PGSSLMODE`
+requirement above is superseded; any future Access PostgreSQL connection must use the writer
+endpoint and keep `NEON_PGSSLMODE=verify-full`. Provider-managed standby instances may remain part of
+an availability design, but Access does not route application reads to them under this decision.

@@ -7,14 +7,17 @@ require "test_helper"
 module Dpop
   class RequestVerifierTest < ActiveSupport::TestCase
     def generate_proof_jwk
-      ec = OpenSSL::PKey::EC.generate("prime256v1")
-      jwk = JWT::JWK.new(ec)
-      [ec, jwk.export]
+      rsa = self.class.instance_variable_get(:@test_rsa_key)
+      unless rsa
+        rsa = OpenSSL::PKey::RSA.generate(3072)
+        self.class.instance_variable_set(:@test_rsa_key, rsa)
+      end
+      [rsa, JWT::JWK.new(rsa.public_key).export]
     end
 
     def build_proof(private_key, jwk, method:, uri:, jti: SecureRandom.uuid)
       payload = { "htm" => method, "htu" => uri, "iat" => Time.current.to_i, "jti" => jti }
-      JWT.encode(payload, private_key, "ES256", { "typ" => "dpop+jwt", "jwk" => jwk })
+      JWT.encode(payload, private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk })
     end
 
     test "accepts standard bearer when no cnf.jkt and no proof" do

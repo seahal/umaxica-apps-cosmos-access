@@ -29,4 +29,23 @@ class AuthVisaRouteHostTest < ActionDispatch::IntegrationTest
       Rails.application.routes.recognize_path("https://retired.example.test/health", method: :get)
     end
   end
+
+  test "retired Auth and Visa .com hosts cannot reach their former endpoints" do
+    {
+      "auth.umaxica.com" => "/.well-known/jwks.json",
+      "visa.umaxica.com" => "/.well-known/openid-configuration",
+    }.each do |host, path|
+      assert_raises(ActionController::RoutingError, host) do
+        Rails.application.routes.recognize_path("https://#{host}#{path}", method: :get)
+      end
+    end
+  end
+
+  test "development and production Host Authorization config has no retired Auth or Visa hosts" do
+    ["development", "production"].each do |environment|
+      source = Rails.root.join("config/environments/#{environment}.rb").read
+
+      assert_no_match(/(?:auth|visa)\.umaxica\.com|PUBLIC_(?:AUTH|VISA)_COM|(?:AUTH|VISA)_COM/, source, environment)
+    end
+  end
 end

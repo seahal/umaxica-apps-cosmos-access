@@ -2,6 +2,8 @@
 
 ## Status
 
+The owner approved the 2026-11-18 Base FAPI amendment below.
+
 **Accepted (2026-10-24); amended by owner (2026-11-14).** This record extends the flow selection in
 [OIDC Authorization Request Profile](oidc-authorization-request-profile.md), without superseding its
 redirect, error, or registration contracts. The 2026-11-14 amendment authorizes a single first-party
@@ -195,3 +197,30 @@ testing, and operational burden. External RP admission alone does not reopen thi
 - [RFC 7636 — Proof Key for Code Exchange](https://www.rfc-editor.org/rfc/rfc7636): §§4.2–4.6.
 - [RFC 9700 — OAuth 2.0 Security Best Current Practice](https://www.rfc-editor.org/rfc/rfc9700):
   §§2.1.1–2.1.2.
+
+## Accepted amendment (2026-11-18)
+
+This amendment governs the Base FAPI scope described below.
+
+Remove the Base front-channel id_token exception introduced on November 14. The target profile for
+Base is authenticated PAR, response_type=code, PKCE S256, private_key_jwt and DPoP. Browser
+authorization requires one `client_id` and one `request_uri`. It also accepts one copy each of
+`response_type`, `scope`, and `redirect_uri` when they match the pushed request. Redirect URI
+and response type match exactly. Scope matches as an unordered set of nonempty, unique,
+space-separated tokens. Visa uses only the pushed values and refuses other query parameters.
+Visa returns code/state/iss or error/state/iss
+to the registered redirect URI. Base obtains the ID token by authenticated code exchange and
+validates it before committing its local session. Advertise only supported response types.
+
+## Owner decision (2026-11-18): mandatory FAPI rollout
+
+The owner requires FAPI first for Base App and then for every other first-party Visa RP registration
+across App and Org. Inventory the full registry, including Core, Palm, Edit and Warp. Enable only
+migrated registrations. Each must enforce authenticated PAR, code + PKCE S256, private_key_jwt, DPoP
+and issuer validation through every entry point. Delete superseded Visa/RP login handlers,
+front-channel ID-token issuance and callback branches, legacy registration options and compatibility
+switches during implementation. Remove fixtures and tests that require successful legacy login. Keep
+rejection coverage at the supported endpoint. Shared helpers used by the FAPI path remain in scope
+for reuse. An unmigrated RP stays disabled until its browser journey and applicable conformance
+checks pass. Record results per registration. Base passing proves only the first milestone;
+completion requires every target registration to pass or be retired.

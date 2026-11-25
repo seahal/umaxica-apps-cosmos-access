@@ -5,7 +5,7 @@ require "base64"
 
 module Webauthn
   # Normalizes WebAuthn creation/request options for JSON delivery to the
-  # browser. src/controllers/webauthn_utils.js expects every binary field
+  # browser. app/javascript/controllers/webauthn_utils.js expects every binary field
   # (challenge, user.id, credential ids) as unpadded Base64URL.
   module OptionsSerializer
     module_function

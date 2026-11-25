@@ -4,9 +4,11 @@
 # Host sets mirror the Auth/Visa route boundaries; public metadata is outside these path sets.
 class AccessPersonalResponseCacheControl
   SETTINGS_PATH = %r{\A/settings(?:/|\.|\z)}
-  APP_SOCIAL_CALLBACK_PATH = %r{\A/social/(?:google|apple)/callback(?:\.[^/]+)?/?\z}
-  ORG_SOCIAL_CALLBACK_PATH = %r{\A/social/entra/callback(?:\.[^/]+)?/?\z}
-  AUTHORIZATION_PATH = %r{\A/oauth/authorize(?:\.[^/]+)?/?\z}
+  AUTH_CEREMONY_PATH = %r{\A/(?:sign|ceremony_bindings)(?:/|\.|\z)}
+  APP_SOCIAL_PATH = %r{\A/social/(?:google|apple)(?:/(?:session|registration|callback))?(?:\.[^/]+)?/?\z}
+  ORG_SOCIAL_PATH = %r{\A/social/entra(?:/(?:session(?:/new)?|callback|failure))?(?:\.[^/]+)?/?\z}
+  VISA_OAUTH_PATH = %r{\A/oauth/(?:authorize|par|token)(?:/|\.|\z)}
+  VISA_CEREMONY_PATH = %r{\A/(?:oidc/(?:result|cancellation|toggle)|sign/in|ceremony_bindings)(?:/|\.|\z)}
 
   public
 
@@ -43,8 +45,13 @@ class AccessPersonalResponseCacheControl
   end
 
   def personal_path?(host, path)
-    (@auth_app_hosts.include?(host) && (SETTINGS_PATH.match?(path) || APP_SOCIAL_CALLBACK_PATH.match?(path))) ||
-      (@auth_org_hosts.include?(host) && ORG_SOCIAL_CALLBACK_PATH.match?(path)) ||
-      ((@visa_app_hosts.include?(host) || @visa_org_hosts.include?(host)) && AUTHORIZATION_PATH.match?(path))
+    if @auth_app_hosts.include?(host)
+      SETTINGS_PATH.match?(path) || AUTH_CEREMONY_PATH.match?(path) || APP_SOCIAL_PATH.match?(path)
+    elsif @auth_org_hosts.include?(host)
+      AUTH_CEREMONY_PATH.match?(path) || ORG_SOCIAL_PATH.match?(path)
+    else
+      (@visa_app_hosts.include?(host) || @visa_org_hosts.include?(host)) &&
+        (VISA_OAUTH_PATH.match?(path) || VISA_CEREMONY_PATH.match?(path))
+    end
   end
 end

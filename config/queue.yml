@@ -15,17 +15,17 @@ development:
       processes:
         <%= Integer(ENV.fetch("JOB_CONCURRENCY", "1"), 10).tap { |value| raise ArgumentError,
         "JOB_CONCURRENCY must be between 1 and 8" unless value.between?(1, 8) } %>
-      polling_interval: 0.1
+      polling_interval: 1
     - queues:
         - retention
       threads: 1
       processes: 1
-      polling_interval: 0.1
+      polling_interval: 1
     - queues:
         - solid_queue_recurring
       threads: 1
       processes: 1
-      polling_interval: 0.1
+      polling_interval: 1
 
 test:
   dispatchers:

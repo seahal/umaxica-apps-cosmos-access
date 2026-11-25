@@ -18,6 +18,59 @@ class AuthCeremonySessionTest < ActiveSupport::TestCase
     assert_not delivered
   end
 
+  test "Base App passkey evidence carries the Governance subject without granting session authority" do
+    session, = ClientAuthCeremonySession.issue!
+    session.admit!(admission_purpose: "authentication_handoff", authorization_transaction_ref: "base-fapi-test")
+
+    session.record_authentication_evidence!(
+      method: "passkey", subject_ref: "a" * 21, authentication_epoch: 0,
+    )
+
+    assert_equal "passkey", session.reload.authentication_method
+    assert_equal "a" * 21, session.authentication_subject_ref
+    assert_predicate session, :authentication_evidence_recorded?
+    assert session.asserts_no_authority_api!
+    assert_raises(AuthCeremonySession::InvalidTransition) do
+      session.record_authentication_evidence!(method: "passkey", subject_ref: "b" * 21)
+    end
+    assert_equal "a" * 21, session.reload.authentication_subject_ref
+  end
+
+  test "Base App passkey evidence rejects malformed or non-passkey subjects" do
+    session, = ClientAuthCeremonySession.issue!
+    session.admit!(admission_purpose: "authentication_handoff", authorization_transaction_ref: "invalid-subject")
+
+    assert_raises(AuthCeremonySession::InvalidTransition) do
+      session.record_authentication_evidence!(method: "passkey", subject_ref: "short")
+    end
+    assert_raises(AuthCeremonySession::InvalidTransition) do
+      session.record_authentication_evidence!(method: "secret", subject_ref: "a" * 21)
+    end
+    assert_equal AuthCeremonySession::STATUS_ADMITTED, session.reload.status_id
+    assert_nil session.authentication_subject_ref
+  end
+
+  test "Org passkey evidence and session status commit together and cannot be overwritten" do
+    session, = OperatorAuthCeremonySession.issue!
+    session.admit!(admission_purpose: "authentication_handoff", authorization_transaction_ref: SecureRandom.uuid)
+
+    OperatorAuthCeremonyPasskeyEvidence.stub(:create!, ->(**) { raise ActiveRecord::RecordNotSaved }) do
+      assert_raises(ActiveRecord::RecordNotSaved) do
+        session.record_passkey_evidence!(subject_ref: "2" * 16, authentication_epoch: 0)
+      end
+    end
+    assert_equal AuthCeremonySession::STATUS_ADMITTED, session.reload.status_id
+
+    evidence = session.record_passkey_evidence!(subject_ref: "2" * 16, authentication_epoch: 3)
+
+    assert_predicate session.reload, :authentication_evidence_recorded?
+    assert_equal "2" * 16, evidence.subject_ref
+    assert_equal 3, evidence.authentication_epoch
+    assert_raises(AuthCeremonySession::InvalidTransition) do
+      session.record_passkey_evidence!(subject_ref: "3" * 16, authentication_epoch: 4)
+    end
+  end
+
   CASES = [
     ClientAuthCeremonySession,
     OperatorAuthCeremonySession,

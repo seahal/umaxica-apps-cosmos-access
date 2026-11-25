@@ -6,6 +6,10 @@ Accepted (owner, 2026-11-14). Naming only; behaviour, security order and stored 
 change. Implementation is in the backlog:
 `plans/backlog/2026-11-14-sign-flow-terminology-rename-work-order.md`.
 
+The Access resolver, state value, and enforcement use Availability. This rename keeps existing
+Flipper keys and routes. The later owner requirement to preserve pre-split URLs takes precedence
+over the proposed ingress and requirements paths for Base App.
+
 ## Context
 
 The sign-in and sign-up flows used metaphors that read unnaturally to English speakers and do not
@@ -52,3 +56,23 @@ Rules:
 - Every work order written from now on uses the new terms.
 - `ingress` is also used in `lib/runtime_role_route_guard.rb` in its general sense (requests
   entering the application); that use is unrelated and stays.
+
+## Amendment (2026-11-20): Toggle and Avatar Selection replace "switch"
+
+Owner decision (2026-11-20). "Switch" named two unrelated mechanisms and was confused in discussion,
+so neither uses the word any more.
+
+- **Toggle**: before sign-in, moving between Sign In and Sign Up on the first screen (the
+  user-initiated change of entry intent, D06, which goes through Base for a fresh admission). A
+  toggle flips between exactly two states. Code and concept names use `toggle`, for example
+  `Auth::App::Sign::TogglesController` and the screen partial `_sign_toggle.html.erb` (today
+  `app/views/auth/app/sign/_mode_switch.html.erb`). Stored `entry_intent` values (`sign_in`,
+  `sign_up`) do not change.
+- **Avatar Selection**: after sign-in, choosing which avatar (organisation or persona) of an
+  Identity to act as. It can have more than two choices, so it is a selection, matching OpenID
+  Connect `prompt=select_account` and `account_selection_required`. Design is pending in
+  `docs/backlog/2026-11-20-avatar-selection-and-subject.md`.
+- Routes (owner, 2026-11-20, an explicit exception to the rule that pre-split URLs are preserved):
+  `/sign/switch` becomes `/sign/toggle` (Auth) and `/oidc/switch` becomes `/oidc/toggle` (Visa).
+  Avatar selection will use `/oidc/avatar/selection`. No alias remains for the old switch paths.
+- Restored code uses the new names directly, as for the 2026-11-14 terms. No aliases.

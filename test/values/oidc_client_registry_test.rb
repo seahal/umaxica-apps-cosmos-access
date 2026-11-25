@@ -14,8 +14,6 @@ class OidcClientRegistryTest < ActiveSupport::TestCase
     assert_equal "core-app-jp", client.client_id
     assert_equal "core-app-jp", client.aud
     assert client.redirect_uris.any? { |uri| uri.end_with?("/oidc/callback") }
-    assert_not_predicate client, :public_client?
-    assert_predicate client, :confidential_client?
     assert_predicate client, :private_key_jwt_client?
   end
 

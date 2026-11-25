@@ -18,13 +18,7 @@ class ComposeHostPortExposureTest < Minitest::Test
   # on a fresh clone.
   COMPOSE_FILES = %w(
     compose.yaml
-    .devcontainer/compose.yaml
   ).freeze
-
-  # Services that must never be reachable from the host, at any bind address. Each is consumed
-  # only over a Compose network, by service name. Tempo, Prometheus and Loki are backends of the
-  # Alloy gateway: Grafana queries them over `observability`, and nothing on the host dials them.
-  CONTAINER_ONLY_SERVICES = %w(tempo prometheus loki).freeze
 
   # An IPv4 or IPv6 loopback host address is the only accepted publication target.
   LOOPBACK_HOST_ADDRESSES = ["127.0.0.1", "::1"].freeze
@@ -38,25 +32,17 @@ class ComposeHostPortExposureTest < Minitest::Test
                  "service to the LAN."
   end
 
-  def test_backend_observability_services_have_no_host_publication
-    offenders =
-      each_published_port.select { |entry| CONTAINER_ONLY_SERVICES.include?(entry.fetch(:service)) }
+  def test_only_host_infrastructure_is_published
+    expected = {
+      "fakecloud" => "4566",
+      "primary" => "5432",
+      "valkey" => "6379",
+      "valkey-cache" => "6379",
+      "valkey-kvs" => "6379",
+    }
+    actual = each_published_port.map { |entry| [entry.fetch(:service), container_port(entry)] }
 
-    assert_empty offenders.map { |entry| describe(entry) },
-                 "Tempo, Prometheus and Loki are reached only by Alloy and Grafana over the " \
-                 "`observability` network. Publishing one to the host adds an ingestion path " \
-                 "that bypasses the single Alloy gateway."
-  end
-
-  # Each Cosmos repository publishes only its Dev Container Rails, on its own host port, so the four
-  # Dev Containers can run side by side. Datastores, Vite, noVNC, fakecloud, Grafana and Alloy are
-  # reached over Compose networks only.
-  def test_only_dev_container_rails_is_published
-    entries = each_published_port.to_a
-
-    assert_equal [["core", "3000"]], entries.map { |entry| [entry.fetch(:service), container_port(entry)] },
-                 "Only `core` publishes, and only Rails (container port 3000); found " \
-                 "#{entries.map { |entry| describe(entry) }.inspect}"
+    assert_equal expected.to_a.sort, actual.sort
   end
 
   def test_no_service_uses_host_networking

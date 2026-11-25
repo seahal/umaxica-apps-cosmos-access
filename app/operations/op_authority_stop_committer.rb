@@ -72,11 +72,12 @@ class OpAuthorityStopCommitter
   class << self
     public
 
-    # A single root and every grant under its Device Session (`root` scope).
-    def stop_root(root:, cause:, principal_public_id:, authority_evidence_ref:)
+    # A single root. RP-initiated logout stops only its grants.
+    def stop_root(root:, cause:, principal_public_id:, authority_evidence_ref:, require_current: false)
+      idempotency_namespace = require_current ? "resolution-root" : "root"
       new(
         realm: realm_for_root(root), cause:, scope: "root", principal_public_id:, authority_evidence_ref:,
-        roots: [root], idempotency_key: "root:#{root.public_id}",
+        roots: [root], idempotency_key: "#{idempotency_namespace}:#{root.public_id}", require_current:,
       ).call
     end
 
@@ -111,7 +112,7 @@ class OpAuthorityStopCommitter
   end
 
   def initialize(realm:, cause:, scope:, principal_public_id:, authority_evidence_ref:, idempotency_key:,
-                 roots: [], grant: nil, cutoff_epoch: nil)
+                 roots: [], grant: nil, cutoff_epoch: nil, require_current: false)
     @realm = realm.to_s
     @config = REALMS.fetch(@realm)
     @cause = cause.to_s
@@ -122,6 +123,7 @@ class OpAuthorityStopCommitter
     @roots = Array(roots)
     @grant = grant
     @cutoff_epoch = cutoff_epoch
+    @require_current = require_current
     validate!
   end
 
@@ -239,7 +241,7 @@ class OpAuthorityStopCommitter
     revoked_roots = []
     revoked_grants = []
     roots.sort_by(&:id).each do |root|
-      locked_root, grants = lock_root_chain(root)
+      locked_root, grants = lock_root_chain(root, now)
       next unless locked_root
 
       grants.each { |live| live.revoke_under_stop_lock!(status: grant_status, now:) }
@@ -296,14 +298,19 @@ class OpAuthorityStopCommitter
   end
 
   # Device Session -> root -> grants (id order); the order of RpSession#with_parent_and_self_lock.
-  def lock_root_chain(root)
-    config.fetch(:device).lock.find(root.device_session_id)
+  def lock_root_chain(root, now)
+    device = config.fetch(:device).lock.find(root.device_session_id)
     locked_root = config.fetch(:root).lock.find(root.id)
+    if @require_current && !(device.usable? && device.current_refresh_token_id == locked_root.id &&
+          device.subject_public_id == principal_public_id && locked_root.subject_public_id == principal_public_id &&
+          locked_root.active_status?(now) && locked_root.rotated_at.nil?)
+      return [nil, []]
+    end
 
     live = config.fetch(:grant).where(revoked_at: nil)
     scope_rows = live.where(config.fetch(:root_key) => locked_root.id)
     scope_rows = scope_rows.or(live.where(device_session_id: locked_root.device_session_id)) if
-      locked_root.device_session_id
+      locked_root.device_session_id && cause != "rp_initiated_logout"
     grants = scope_rows.order(:id).lock.to_a
     ActiveRecord::Associations::Preloader.new(
       records: grants,
@@ -326,13 +333,15 @@ class OpAuthorityStopCommitter
   end
 
   def record_participant!(stop, live, now)
+    endpoint_identity = OidcClientStoresStaticClientStore.backchannel_logout_uri_if_registered(live.oidc_client_id)
+    return unless endpoint_identity
+
     deadline = [live.refresh_token_expires_at, now].compact.max + DELIVERY_GRACE
     model(:Participant).create!(
       stop:, grant: live, status_id: OpAuthorityStopReference.participant_status_id("pending"),
       issuer: OidcIssuer.for_resource_type(config.fetch(:resource_type)), client_id: live.oidc_client_id,
-      sid: live.public_id,
-      endpoint_identity: OidcClientStoresStaticClientStore.backchannel_logout_uri(live.oidc_client_id),
-      next_attempt_at: now, deadline_at: deadline, lease_expires_at: now, last_outcome: "none",
+      sid: live.public_id, endpoint_identity:, next_attempt_at: now, deadline_at: deadline,
+      lease_expires_at: now, last_outcome: "none",
     )
   end
 

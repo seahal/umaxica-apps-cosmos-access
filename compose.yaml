@@ -31,18 +31,7 @@
 # `docker compose`, not to the editor. Everything in it is profile-gated, so a
 # bare `docker compose up` still starts only the infrastructure services.
 #
-# The `dc` suffix is historical and is kept deliberately: the project name is the
-# prefix of every named volume, so changing it would orphan the development
-# PostgreSQL, Valkey, bundle, and node_modules volumes.
-#
-# The name is written WITHOUT separators on purpose. The Dev Containers CLI does
-# not read this key: it derives its own project name from `devcontainer.json`'s
-# `name` by removing every non-alphanumeric character, and passes the result as
-# an explicit `--project-name`. A bare `podman compose` uses this key verbatim.
-# Any separator here therefore splits the repository into two Compose projects
-# that fight over the hardcoded `cosmos-access-devcontainer-*` container names and the
-# same host ports, so whichever entry point starts second fails.
-name: umaxicaappscosmosaccessdc
+name: cosmos-access
 
 # Shared Valkey process settings. Not a service; referenced by valkey-cache,
 # valkey-kvs, and the compatibility `valkey` instance below.
@@ -68,6 +57,8 @@ x-valkey-common: &valkey-common
 
 services:
   fakecloud:
+    ports:
+      - "127.0.0.1:${FAKECLOUD_HOST_PORT:-4566}:4566"
     # Pinned by digest, not by version: the upstream registry publishes only
     # `latest`, `main`, and `sha-<commit>` tags, so there is no semver tag to
     # track. Dependabot's docker ecosystem updates the digest on this form.
@@ -116,15 +107,16 @@ services:
       retries: 20
       start_period: 5s
   primary:
+    ports:
+      - "127.0.0.1:${POSTGRESQL_PRIMARY_HOST_PORT:-5432}:5432"
+    init: true
     container_name: cosmos-access-devcontainer-primary
     build:
       context: ./podman/psql-pub
       dockerfile: Containerfile
-    # Wraps the stock postgres entrypoint so the replication role, the
-    # replication slot, and pg_cron are (re)asserted on every start. They were
-    # previously created from /docker-entrypoint-initdb.d, which runs only when
-    # PGDATA is initialised, so `primary-data` volumes older than any of those
-    # additions never received them.
+    # Wraps the stock postgres entrypoint so pg_cron is (re)asserted on every
+    # start. Its extension creation used to run only when PGDATA was initialised,
+    # so existing primary-data volumes may not yet have it.
     entrypoint: "/entrypoint.sh"
     command:
       - "-c"
@@ -135,17 +127,15 @@ services:
       POSTGRES_USER: root
       POSTGRES_PASSWORD: development
       POSTGRES_DB: db
-      POSTGRES_REPLICATION_USER: replicator
-      POSTGRES_REPLICATION_PASSWORD: replication
       TZ: UTC
-      POSTGRES_INITDB_WAL_LEVEL: replica
-      POSTGRES_INITDB_MAX_WAL_SENDERS: 10
-      POSTGRES_INITDB_MAX_REPLICATION_SLOTS: 10
       # postgres 18+ images default PGDATA to /var/lib/postgresql/18/docker and refuse a mount at
       # the old path unless PGDATA names it; /var/lib/postgresql itself must stay off the volume.
       PGDATA: /var/lib/postgresql/data
     volumes:
       - primary-data:/var/lib/postgresql/data
+      # Unix socket for the test suite (config/database.yml test_default). Create the directory with
+      # mode 0777 before `up` (README); the socket path must stay under 107 bytes.
+      - "./tmp/sock/pg:/var/run/postgresql:z"
       # `:z` adds an SELinux shared label so Fedora/RHEL hosts permit container
       # reads. Harmless on non-SELinux hosts (Arch, Ubuntu).
       - "./podman/psql-pub/entrypoint.sh:/entrypoint.sh:ro,z"
@@ -168,80 +158,16 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      # Also asserts the objects /entrypoint.sh provisions. `replica` gates its
-      # pg_basebackup on this healthcheck, so without those two conditions it
-      # can race ahead of provisioning, fail to authenticate, and burn its five
-      # basebackup attempts before the role exists.
+      # Assert that PostgreSQL is ready and remains a writable primary.
       test:
         - CMD-SHELL
         - export PGPASSWORD="$${POSTGRES_PASSWORD}" && pg_isready -U "$${POSTGRES_USER}" -d
           "$${POSTGRES_DB}" -h 127.0.0.1 && test "$$(psql -U "$${POSTGRES_USER}" -d
-          "$${POSTGRES_DB}" -h 127.0.0.1 -Atqc 'SELECT pg_is_in_recovery()')" = f && test "$$(psql
-          -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -h 127.0.0.1 -Atqc "SELECT count(*) FROM
-          pg_roles WHERE rolname = '$${POSTGRES_REPLICATION_USER}' AND rolreplication")" = 1 && test
-          "$$(psql -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -h 127.0.0.1 -Atqc "SELECT count(*)
-          FROM pg_replication_slots WHERE slot_name = 'replication_slot_slave1'")" = 1
+          "$${POSTGRES_DB}" -h 127.0.0.1 -Atqc 'SELECT pg_is_in_recovery()')" = f
       interval: 3s
       timeout: 3s
       retries: 40
       start_period: 5s
-  replica:
-    container_name: cosmos-access-devcontainer-replica
-    build:
-      context: ./podman/psql-sub
-      dockerfile: Containerfile
-    entrypoint: "/entrypoint.sh"
-    environment:
-      POSTGRES_USER: root
-      POSTGRES_PASSWORD: development
-      POSTGRES_DB: db
-      POSTGRES_REPLICATION_USER: replicator
-      POSTGRES_REPLICATION_PASSWORD: replication
-      TZ: UTC
-      # postgres 18+ images default PGDATA to /var/lib/postgresql/18/docker and refuse a mount at
-      # the old path unless PGDATA names it; /var/lib/postgresql itself must stay off the volume.
-      PGDATA: /var/lib/postgresql/data
-    volumes:
-      - replica-data:/var/lib/postgresql/data
-      - "./podman/psql-sub/entrypoint.sh:/entrypoint.sh:ro,z"
-      - "./podman/psql-sub/postgresql.conf:/etc/postgresql/postgresql.conf:ro,z"
-      - "./podman/psql-sub/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro,z"
-    depends_on:
-      primary:
-        condition: service_healthy
-    networks:
-      - backend
-    # Bounded on purpose. Podman applies no backoff to a restart policy, so a service that
-    # exits immediately on a bad configuration is recreated several times a second until
-    # the netns, veth, conmon, and journald churn saturates a CPU. Five attempts ride out
-    # a transient failure and leave a real misconfiguration stopped and visible.
-    restart: on-failure:5
-    # journald enforces no per-container size cap, and a restart loop writes the same
-    # startup failure thousands of times, so a capped json-file driver is what actually
-    # bounds the disk cost of a bad configuration. Container output no longer reaches
-    # `journalctl`; read it with `podman logs`, which serves either driver.
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    healthcheck:
-      # No backslash-escaped quotes: CMD-SHELL runs this under `sh -c`, where
-      # `\"` is a literal quote rather than a nesting escape, and the whole
-      # probe dies with `Syntax error: "(" unexpected` before it ever reaches
-      # psql -- a check that can only fail, never pass. Plain double quotes
-      # nest correctly inside "$(...)".
-      test:
-        - CMD-SHELL
-        - export PGPASSWORD="$${POSTGRES_PASSWORD}" && pg_isready -U "$${POSTGRES_USER}" -d
-          "$${POSTGRES_DB}" -h 127.0.0.1 && test "$$(psql -U "$${POSTGRES_USER}" -d
-          "$${POSTGRES_DB}" -h 127.0.0.1 -Atqc 'SELECT pg_is_in_recovery()')" = t && test "$$(psql
-          -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -h 127.0.0.1 -Atqc "SELECT count(*) > 0 FROM
-          pg_stat_wal_receiver WHERE status = 'streaming'")" = t
-      interval: 3s
-      timeout: 3s
-      retries: 30
-      start_period: 10s
   # Nonprod Valkey topology (physical isolation of cache vs KVS).
   #
   # Compose owns *endpoints* (service names, loopback publications). It does
@@ -262,6 +188,8 @@ services:
   # Persistence is the image default (RDB snapshots under /data), unchanged
   # from the previous single-service volume.
   valkey-cache:
+    ports:
+      - "127.0.0.1:${VALKEY_CACHE_HOST_PORT:-6380}:6379"
     <<: *valkey-common
     container_name: cosmos-access-devcontainer-valkey-cache
     command:
@@ -273,6 +201,8 @@ services:
     volumes:
       - valkey-cache-volume:/data
   valkey-kvs:
+    ports:
+      - "127.0.0.1:${VALKEY_KVS_HOST_PORT:-6381}:6379"
     <<: *valkey-common
     container_name: cosmos-access-devcontainer-valkey-kvs
     command:
@@ -284,266 +214,52 @@ services:
     volumes:
       - valkey-kvs-volume:/data
   valkey:
+    ports:
+      - "127.0.0.1:${VALKEY_HOST_PORT:-6379}:6379"
     <<: *valkey-common
     container_name: cosmos-access-devcontainer-valkey
     volumes:
       - valkey-volume:/data
-  loki:
-    container_name: cosmos-access-devcontainer-loki
-    image: docker.io/grafana/loki:3.7.7
-    # Rootless podman creates named volumes as the host user. Running these
-    # opt-in observability services as container root keeps their data
-    # directories writable without changing host ownership.
-    user: root
-    # The image default (`local-config.yaml`) keeps every chunk forever, which
-    # adr/traces-and-metrics-routing-via-alloy.md treats as a misconfiguration
-    # for a development volume. The repository config carries a bounded 14-day
-    # retention (Tempo and Prometheus stay at 24h), so it replaces the packaged one.
-    command: "-config.file=/etc/loki/loki.yaml"
-    volumes:
-      - "./podman/loki/loki.yaml:/etc/loki/loki.yaml:ro,z"
-      - loki-volume:/loki
-    networks:
-      - observability
-    # Runs every session now that the observability group is no longer
-    # profile-gated, so it recovers like the other always-on services. Bounded
-    # because Podman applies no backoff; see compose_restart_policy_test.rb.
-    restart: on-failure:5
-    # journald enforces no per-container size cap, and a restart loop writes the
-    # same startup failure thousands of times, so a capped json-file driver is
-    # what bounds the disk cost of a bad configuration. Read it with
-    # `podman logs`.
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-  tempo:
-    container_name: cosmos-access-devcontainer-tempo
-    image: docker.io/grafana/tempo:2.10.5
-    # See loki: rootless podman named-volume ownership needs the container
-    # writer to map back to the host user.
-    user: root
-    command:
-      - "-config.file=/etc/tempo.yaml"
-    # No host port publication. Tempo's 3200/4317/4318/9411 are consumed only
-    # on the `observability` network -- Grafana queries `tempo:3200` and the
-    # collector exports to `tempo:4317` -- and Grafana itself publishes no host
-    # port either, so nothing on the host ever dialed these.
-    volumes:
-      - "./podman/tempo/tempo.yaml:/etc/tempo.yaml:ro,z"
-      - tempo-volume:/var/tempo
-    networks:
-      - observability
-    # Runs every session now that the observability group is no longer
-    # profile-gated, so it recovers like the other always-on services. Bounded
-    # because Podman applies no backoff; see compose_restart_policy_test.rb.
-    restart: on-failure:5
-    # journald enforces no per-container size cap, and a restart loop writes the
-    # same startup failure thousands of times, so a capped json-file driver is
-    # what bounds the disk cost of a bad configuration. Read it with
-    # `podman logs`.
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-  grafana:
-    container_name: cosmos-access-devcontainer-grafana
-    image: docker.io/grafana/grafana:13.2.0
-    # Grafana writes SQLite migrations under /var/lib/grafana; with rootless
-    # podman the named volume can otherwise appear read-only to Grafana's UID.
-    user: root
-    environment:
-      # Development-only, and read from the environment rather than committed as
-      # a literal, per adr/traces-and-metrics-routing-via-alloy.md. Since the
-      # loopback publication below, this guards a UI reachable from the
-      # developer's own browser rather than a container-only one; set
-      # GRAFANA_ADMIN_PASSWORD in the gitignored `.env` on any machine where the
-      # default is not wanted.
-      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-pass}"
-      GF_PATHS_PROVISIONING: "/etc/grafana/provisioning"
-    volumes:
-      - grafana-volume:/var/lib/grafana
-      - "./podman/grafana/provisioning:/etc/grafana/provisioning:z"
-    networks:
-      - observability
-    depends_on:
-      - loki
-      - tempo
-      - prometheus
-    # Runs every session now that the observability group is no longer
-    # profile-gated, so it recovers like the other always-on services. Bounded
-    # because Podman applies no backoff; see compose_restart_policy_test.rb.
-    restart: on-failure:5
-    # journald enforces no per-container size cap, and a restart loop writes the
-    # same startup failure thousands of times, so a capped json-file driver is
-    # what bounds the disk cost of a bad configuration. Read it with
-    # `podman logs`.
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-  # The single observability agent (adr/traces-and-metrics-routing-via-alloy.md).
-  # Alloy is an OpenTelemetry Collector distribution with native Prometheus
-  # pipelines, so it replaces both the former `otel-collector` service and the
-  # Prometheus scrape job that pulled that collector's :8889 endpoint.
-  alloy:
-    container_name: cosmos-access-devcontainer-alloy
-    image: docker.io/grafana/alloy:v1.19.2
-    # `run` is not the image default; the entrypoint expects the subcommand and
-    # the config path. --storage.path is where Alloy keeps its WAL for
-    # prometheus.remote_write; without it a restart loses buffered metrics.
-    command:
-      - run
-      - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy/data
-      - /etc/alloy/config.alloy
-    volumes:
-      - "./podman/alloy/config.alloy:/etc/alloy/config.alloy:ro,z"
-      - alloy-volume:/var/lib/alloy/data
-      # Read-only view of the repository log directory. Host-native Rails writes
-      # its files here, and the Compose network cannot read a host terminal's
-      # stdout, so tailing these files is the only transport that works for both
-      # host-native and Dev Container Rails. Read-only because Alloy has no
-      # reason to write into the workspace; its own tail positions live in
-      # alloy-volume.
-      - "./log:/var/log/umaxica:ro,z"
-    networks:
-      - observability
-    depends_on:
-      - tempo
-      - prometheus
-      - loki
-    # Runs every session now that the observability group is no longer
-    # profile-gated, so it recovers like the other always-on services. Bounded
-    # because Podman applies no backoff; see compose_restart_policy_test.rb.
-    restart: on-failure:5
-    # journald enforces no per-container size cap, and a restart loop writes the
-    # same startup failure thousands of times, so a capped json-file driver is
-    # what bounds the disk cost of a bad configuration. Read it with
-    # `podman logs`.
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-  prometheus:
-    image: docker.io/prom/prometheus:v3.14.0
-    # Prometheus writes its TSDB under /prometheus; keep rootless podman named
-    # volumes writable under rootless podman.
-    user: root
-    # Overriding `command` drops the image's default flags, so the config and
-    # TSDB paths have to be restated here.
-    #
-    # --web.enable-remote-write-receiver is required: Alloy pushes over
-    # remote_write instead of being scraped, and Prometheus rejects those
-    # requests without it.
-    #
-    # Retention is explicit because adr/traces-and-metrics-routing-via-alloy.md
-    # treats an unbounded local volume as a misconfiguration. 24h matches the
-    # Tempo block_retention in podman/tempo/tempo.yaml.
-    command:
-      - "--config.file=/etc/prometheus/prometheus.yml"
-      - "--storage.tsdb.path=/prometheus"
-      - "--storage.tsdb.retention.time=24h"
-      - "--web.enable-remote-write-receiver"
-    volumes:
-      - "./podman/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z"
-      - prometheus-volume:/prometheus
-    networks:
-      - observability
-    # Runs every session now that the observability group is no longer
-    # profile-gated, so it recovers like the other always-on services. Bounded
-    # because Podman applies no backoff; see compose_restart_policy_test.rb.
-    restart: on-failure:5
-    # journald enforces no per-container size cap, and a restart loop writes the
-    # same startup failure thousands of times, so a capped json-file driver is
-    # what bounds the disk cost of a bad configuration. Read it with
-    # `podman logs`.
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-  # The Cloudflare Tunnel connector. It lives here rather than in a local
-  # override because the connector, its pinned release and its hardening are
-  # project-wide facts; only the token is per-developer, and that arrives from
-  # the gitignored `.env`.
+
+  # Cloudflare Tunnel connector for host-native Rails. A plain `podman compose up -d` starts it
+  # with the rest of the stack, so the tunnel is back after a VM restart.
+  # TUNNEL_TOKEN identifies and authenticates the remotely managed tunnel. Put
+  # CLOUDFLARED_TOKEN in the git-ignored .envrc.credential; never commit or paste it.
   #
-  # No `profiles:` on this service. The Dev Containers CLI starts every
-  # unprofiled service in the merged Compose files, and the overlay is always
-  # merged, so a profile here is what kept the sidecar from existing at all.
-  # A missing token is not a clone-breaker: `:-` rather than `:?` so Compose
-  # still interpolates, the process exits immediately, and `restart: on-failure:3`
-  # leaves a stopped container instead of a restart storm.
+  # Rails runs on the host, not in a container. The connector keeps its own network namespace
+  # (host networking is forbidden, see test/tooling/compose_host_port_exposure_test.rb): pasta's
+  # `--map-host-loopback 169.254.1.3` makes 169.254.1.3 inside the container reach the host's 127.0.0.1,
+  # and `extra_hosts` points every Rails hostname used by the tunnel's ingress rules at it. The
+  # ingress origins stay `http://<name>.localhost:$PORT`. Add a name here when an ingress rule
+  # gains one. cloudflared's /ready and /metrics listen only inside the container.
+  #
+  # `--protocol auto` prefers QUIC (outbound UDP 7844) and falls back to HTTP/2 instead of
+  # exiting. `--no-autoupdate`: the image tag is the release we run.
+  # `on-failure:3` bounds the restart loop when the token is missing or wrong.
   cloudflare-tunnel:
-    # Cloudflare supports cloudflared releases for one year. Keep this explicit tag current.
-    image: docker.io/cloudflare/cloudflared:2026.8.2
-    # No `depends_on: core`. Podman turns a Compose dependency into a container
-    # dependency, and the Dev Containers CLI's `--remove-existing-container` then
-    # fails on a bare `podman rm -f`.
-    #
-    # Prefer QUIC while retaining the HTTP/2 fallback for transient UDP failures.
-    # Pinning `quic` disables the HTTP/2 fallback. After a sleep or UDP blip the
-    # process can drain every connection and exit 0, which `restart: on-failure`
-    # will not recreate. `auto` still prefers QUIC and falls back instead of exiting.
-    # https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/#protocol
-    #
-    # `--no-autoupdate`: this image tag is the release we run. In-process updates
-    # restart cloudflared without waiting for the replacement to connect.
-    # https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/#autoupdate-freq
-    #
-    # TUNNEL_TOKEN identifies and authenticates the remotely managed tunnel, so no tunnel
-    # name, cert.pem, credentials JSON, or browser-login helper is needed in this project.
-    #
-    # --metrics serves cloudflared's own /ready endpoint to the compose network, which is
-    # what tells a connected tunnel apart from a restarting one -- a container id alone does
-    # not. The transport probe in docs/operations/cloudflare-private-origin.md reads it, and
-    # so does incident triage (research/implementation/2026-08-23-cloudflare-tunnel-restart-storm.md).
-    # It publishes no host port.
-    command: tunnel --no-autoupdate --protocol auto --metrics 0.0.0.0:2000 run
+    image: docker.io/cloudflare/cloudflared:2026.11.0
+    command: tunnel --no-autoupdate --protocol auto --metrics 127.0.0.1:2000 run
     environment:
       TUNNEL_TOKEN: "${CLOUDFLARED_TOKEN:-}"
-    # The private `*.localhost` Rails origins live on `frontend`; without it every
-    # working ingress rule breaks.
-    networks:
-      - frontend
-    # A connector that cannot identify its tunnel exits within milliseconds. Podman applies
-    # no backoff to `unless-stopped`, so that turns into an unbounded restart storm which
-    # saturates a CPU with netns, veth, conmon, and journald churn until someone notices.
-    # Three attempts ride out a transient edge failure and keep a misconfiguration a
-    # bounded, visible incident instead.
+    network_mode: "pasta:--map-host-loopback,169.254.1.3"
+    extra_hosts:
+      - "visa.app.localhost:169.254.1.3"
+      - "visa.org.localhost:169.254.1.3"
+      - "auth.app.localhost:169.254.1.3"
+      - "auth.org.localhost:169.254.1.3"
+      - "mission.core.dev.localhost:169.254.1.3"
+      - "flipper.core.dev.localhost:169.254.1.3"
+      - "blazer.core.dev.localhost:169.254.1.3"
+      - "pghero.core.dev.localhost:169.254.1.3"
+      - "swagger.core.dev.localhost:169.254.1.3"
+      - "coverband.core.dev.localhost:169.254.1.3"
     restart: on-failure:3
-    # Caps what a crash loop can consume before a human notices it.
-    cpus: 0.5
-    mem_limit: 256m
-    pids_limit: 128
-    # journald enforces no per-container size cap, so a crash loop writing to it degrades
-    # the whole host journal. Keep connector output in a bounded ring instead.
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 
 networks:
   backend: {}
-  frontend: {}
-  observability: {}
-  # `cloudflare-tunnel` attaches to `frontend`; see the service definition.
-  # See docs/operations/cloudflare-private-origin.md.
 volumes:
   fakecloud-data: {}
   primary-data: {}
-  replica-data: {}
   valkey-volume: {}
   valkey-cache-volume: {}
   valkey-kvs-volume: {}
-  alloy-volume: {}
-  loki-volume: {}
-  tempo-volume: {}
-  grafana-volume: {}
-  prometheus-volume: {}

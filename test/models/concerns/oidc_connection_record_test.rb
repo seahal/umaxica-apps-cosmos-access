@@ -12,9 +12,9 @@ class OidcConnectionRecordTest < ActiveSupport::TestCase
   end
 
   test "status helpers classify active and revoked connections" do
-    active = ClientOidcConnection.create!(subject_public_id: @client_root.subject_public_id, client_id: "core-app-jp")
+    active = ClientOidcConnection.create!(user_id: 1001, client_id: "core-app-jp")
     revoked = ClientOidcConnection.create!(
-      subject_public_id: @client_root.subject_public_id,
+      user_id: 1001,
       client_id: "warp-app-jp",
       revoked_at: Time.current,
     )
@@ -61,9 +61,9 @@ class OidcConnectionRecordTest < ActiveSupport::TestCase
   end
 
   test "active scope excludes revoked connections" do
-    active = ClientOidcConnection.create!(subject_public_id: @client_root.subject_public_id, client_id: "core-app-jp")
+    active = ClientOidcConnection.create!(user_id: 1001, client_id: "core-app-jp")
     revoked = ClientOidcConnection.create!(
-      subject_public_id: @client_root.subject_public_id,
+      user_id: 1001,
       client_id: "warp-app-jp",
       revoked_at: Time.current,
     )
@@ -75,8 +75,8 @@ class OidcConnectionRecordTest < ActiveSupport::TestCase
   end
 
   test "active_tokens delegates to the surface token inventory" do
-    client_connection = ClientOidcConnection.create!(subject_public_id: @client_root.subject_public_id, client_id: "core-app-jp")
-    operator_connection = OperatorOidcConnection.create!(subject_public_id: @operator_root.subject_public_id, client_id: "core-org-jp")
+    client_connection = ClientOidcConnection.create!(user_id: 1001, client_id: "core-app-jp")
+    operator_connection = OperatorOidcConnection.create!(staff_id: 1002, client_id: "core-org-jp")
     @client_root.update!(oidc_connection: client_connection)
     @operator_root.update!(oidc_connection: operator_connection)
 

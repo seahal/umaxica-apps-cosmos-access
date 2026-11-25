@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.app.registration.checkpoint.show.birthdate.title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= t("sign.app.registration.checkpoint.show.birthdate.title") %></h1>
+      </header>
+      <div class="auth-app-body">
+        <%= form_with url: step_path, method: :patch, local: true, class: "auth-app-fields" do |form| %>
+          <%= form.label :birthdate, t("sign.app.registration.checkpoint.show.birthdate.label") %>
+          <%= form.date_field :birthdate, required: true, autocomplete: "bday" %>
+          <%= form.submit t("actions.continue"), class: "auth-app-primary" %>
+        <% end %>
+        <%= render "auth/app/sign/cancel", path: step_path, method: :delete %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

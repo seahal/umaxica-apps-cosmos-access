@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.app.authentication.email.new.page_title", default: "メールでログイン") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= javascript_include_tag "https://challenges.cloudflare.com/turnstile/v0/api.js",
+                             async: true, defer: true, nonce: true, extname: false %>
+  <%= auth_ceremony_history(:app, provider_script_sources: ["https://challenges.cloudflare.com"]) %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <%= render "auth/app/sign/back", path: auth_app_sign_in_path %>
+        <h1><%= t("sign.app.authentication.email.new.page_title", default: "メールでログイン") %></h1>
+      </header>
+      <div class="auth-app-body">
+        <% if @error_message %>
+          <p role="alert"><%= @error_message %></p>
+        <% end %>
+        <%= form_with url: auth_app_sign_in_email_path(AppSignInPageBindingValue.parameters(session)), method: :post, local: true, class: "auth-app-fields" do |form| %>
+          <%= form.label :email, "メールアドレス" %>
+          <%= form.email_field :email, required: true, maxlength: 254, autocomplete: "email" %>
+          <%= render "auth/app/base_app_email_registrations/turnstile", action: "signin_email_start" %>
+          <%= form.submit "確認コードを送信", class: "auth-app-primary" %>
+        <% end %>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_cancellation_path, method: :post, params: AppSignInPageBindingValue.parameters(session) %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

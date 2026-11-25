@@ -19,6 +19,7 @@ module JitSecurityJwtRegistry
   MAX_JUMP_PUBLISHED_JWKS_BYTES = 65_536
   MAX_JUMP_KID_LENGTH = 128
   ACCESS_TOKEN_SURFACE_NAMESPACES = SURFACE_NAMESPACES
+  OIDC_RS256_NAMESPACES = %w(VISA_APP VISA_ORG).freeze
   OIDC_CLIENT_NAMESPACES = %w(
     AUTH_APP AUTH_ORG
     ACME_APP ACME_ORG
@@ -28,6 +29,13 @@ module JitSecurityJwtRegistry
     WARP_APP_JP WARP_ORG_JP
     EDIT_ORG_WW
     PALM_APP_JP TECH_ORG_WW
+    OIDF_CONFORMANCE_1 OIDF_CONFORMANCE_2
+  ).freeze
+  RS256_ISSUER_RECORD_IDS = OIDC_RS256_NAMESPACES.map { |namespace| "oidc_rs256:#{namespace}" }.freeze
+  PS256_ISSUER_RECORD_IDS = (
+    ["auth"] +
+      SURFACE_NAMESPACES.map { |namespace| "surface:#{namespace}" } +
+      OIDC_CLIENT_NAMESPACES.map { |namespace| "oidc_client:#{namespace}" }
   ).freeze
   REQUIRED_OIDC_CLIENT_NAMESPACES = %w(
     BASE_RP_APP_WW BASE_RP_ORG_WW
@@ -111,6 +119,24 @@ module JitSecurityJwtRegistry
     issuer(id).jwks
   end
 
+  def supported_id_token_algorithms(resource_type)
+    namespace =
+      case resource_type.to_s
+      when "client" then "VISA_APP"
+      when "operator", "staff" then "VISA_ORG"
+      else raise ArgumentError, "unsupported OIDC resource type: #{resource_type.inspect}"
+      end
+    record = issuers.fetch("oidc_rs256:#{namespace}", nil)
+    active_key = record&.current_key
+    rs256_available = active_key &&
+      active_key.private_key.present? &&
+      active_key.state == "active" &&
+      record.revoked_kids.exclude?(record.current_kid) &&
+      active_key.public_jwk.fetch("alg") == "RS256"
+
+    rs256_available ? %w(RS256 PS256) : ["PS256"]
+  end
+
   def parse_header(token)
     _payload, header = JWT.decode(token, nil, false)
     header || {}
@@ -142,6 +168,10 @@ module JitSecurityJwtRegistry
     )
     SURFACE_NAMESPACES.each do |namespace|
       records["surface:#{namespace}"] = build_surface_issuer(namespace, source: source)
+    end
+    OIDC_RS256_NAMESPACES.each do |namespace|
+      record = build_optional_oidc_rs256_issuer(namespace, source: source)
+      records[record.id] = record if record
     end
     OIDC_CLIENT_NAMESPACES.each do |namespace|
       records["oidc_client:#{namespace}"] = build_oidc_client_issuer(namespace, source: source)
@@ -187,6 +217,39 @@ module JitSecurityJwtRegistry
     raise ConfigurationError, e.message
   end
 
+  def build_optional_oidc_rs256_issuer(namespace, source:)
+    active_kid_name = "JWT_#{namespace}_RS256_ACTIVE_KID"
+    private_key_name = "JWT_#{namespace}_RS256_PRIVATE_KEY"
+    public_keyset_name = "JWT_#{namespace}_RS256_PUBLIC_KEYSET"
+    active_kid = source.value(active_kid_name)
+    private_key = source.value(private_key_name)
+    public_keyset = source.value(public_keyset_name)
+
+    return if active_kid.blank? && private_key.blank? && public_keyset.blank?
+
+    missing = []
+    missing << active_kid_name if active_kid.blank?
+    missing << private_key_name if private_key.blank?
+    missing << public_keyset_name if public_keyset.blank?
+    raise ConfigurationError, "incomplete RS256 OP key configuration: #{missing.join(", ")}" if missing.present?
+
+    JitSecurityJwtIssuerBuilder.build_surface_issuer_record(
+      namespace: namespace,
+      id: "oidc_rs256:#{namespace}",
+      active_kid: active_kid,
+      private_key: private_key,
+      private_key_source: private_key_name,
+      public_keyset: public_keyset,
+      public_keyset_source: public_keyset_name,
+      revoked_kids: source.csv("JWT_#{namespace}_RS256_REVOKED_KIDS"),
+      issuer: surface_issuer_origin(namespace),
+      audiences: ["oidc-id-token"].freeze,
+      algorithm: "RS256",
+    )
+  rescue JitSecurityJwtIssuerBuilder::Error => e
+    raise ConfigurationError, e.message
+  end
+
   def build_oidc_client_issuer(namespace, source:)
     active_kid_name = "OIDC_CLIENT_#{namespace}_ACTIVE_KID"
     private_key_name = "OIDC_CLIENT_#{namespace}_PRIVATE_KEY"
@@ -206,7 +269,7 @@ module JitSecurityJwtRegistry
       active_kid:,
       private_key:,
       private_key_source: private_key_name,
-      public_keyset: source.fetch("OIDC_CLIENT_#{namespace}_PUBLIC_KEYSET", nil),
+      public_keyset: source.value("OIDC_CLIENT_#{namespace}_PUBLIC_KEYSET"),
       public_keyset_source: "OIDC_CLIENT_#{namespace}_PUBLIC_KEYSET",
       revoked_kids: source.csv("OIDC_CLIENT_#{namespace}_REVOKED_KIDS"),
       issuer: "oidc_client:#{namespace.downcase}",
@@ -238,6 +301,7 @@ module JitSecurityJwtRegistry
     case kind
     when "auth" then "AUTH_JWT_PRIVATE_KEYSET"
     when "surface" then "JWT_#{namespace}_PRIVATE_KEY"
+    when "oidc_rs256" then "JWT_#{namespace}_RS256_PRIVATE_KEY"
     when "oidc_client" then "OIDC_CLIENT_#{namespace}_PRIVATE_KEY"
     else raise ConfigurationError, "unknown JWT issuer record #{record_id.inspect}"
     end
@@ -258,6 +322,7 @@ module JitSecurityJwtRegistry
   def validate!(records = issuers)
     records.each_value { |record| validate_record!(record) }
     validate_global_kid_uniqueness!(records)
+    validate_global_key_algorithm_uniqueness!(records)
     validate_jump_issuer_records!(records)
     true
   end
@@ -362,15 +427,35 @@ module JitSecurityJwtRegistry
   end
 
   def validate_record_keys!(record)
+    validate_oidc_rs256_active_key!(record) if oidc_rs256_record?(record)
+
     record.keys.each_value do |key|
       if enforce_public_key_hygiene? && reserved_env_kid?(key.kid)
         raise ConfigurationError, "#{record.id}:#{key.kid} must not contain reserved environment markers"
       end
 
-      validate_public_jwk!(key.public_jwk, source: "#{record.id}:#{key.kid}")
+      validate_public_jwk!(
+        key.public_jwk,
+        source: "#{record.id}:#{key.kid}",
+        algorithm: expected_algorithm_for_record(record),
+      )
       raise ConfigurationError, "#{record.id}:#{key.kid} has invalid key state #{key.state.inspect}" unless %w(
         active grace retired revoked
       ).include?(key.state)
+    end
+  end
+
+  def validate_oidc_rs256_active_key!(record)
+    active_kids = record.keys.values.filter_map { |key| key.kid if key.state == "active" }
+    return if active_kids == [record.current_kid]
+
+    raise ConfigurationError, "#{record.id} must have exactly one active RS256 key"
+  end
+
+  def oidc_rs256_record?(record)
+    case record.id
+    when "oidc_rs256:VISA_APP", "oidc_rs256:VISA_ORG" then true
+    else false
     end
   end
 
@@ -390,10 +475,35 @@ module JitSecurityJwtRegistry
     end
   end
 
-  def validate_public_jwk!(jwk, source:)
-    JitSecurityJwtJwk.validate_public!(jwk)
+  def validate_global_key_algorithm_uniqueness!(records = issuers)
+    seen = {}
+    records.each_value do |record|
+      record.keys.each_value do |key|
+        public_key_material = key.public_key.public_to_der
+        algorithm = key.public_jwk.fetch("alg")
+        previous = seen[public_key_material]
+        if previous && previous.fetch(:algorithm) != algorithm
+          raise ConfigurationError,
+                "JWT key material reused across algorithms in #{previous.fetch(:record)} and #{record.id}"
+        end
+
+        seen[public_key_material] ||= { algorithm: algorithm, record: record.id }
+      end
+    end
+  end
+
+  def validate_public_jwk!(jwk, source:, algorithm: ALGORITHM)
+    JitSecurityJwtJwk.validate_public!(jwk, algorithm: algorithm)
   rescue JitSecurityJwtJwk::Error => e
     raise ConfigurationError, "#{source} #{e.message}"
+  end
+
+  def expected_algorithm_for_record(record)
+    case record.id
+    when *RS256_ISSUER_RECORD_IDS then "RS256"
+    when *PS256_ISSUER_RECORD_IDS then ALGORITHM
+    else raise ConfigurationError, "unsupported JWT issuer record signing algorithm: #{record.id.inspect}"
+    end
   end
 
   def export_public_jwk(key, kid:)
@@ -438,9 +548,12 @@ module JitSecurityJwtRegistry
   end
 
   private_class_method :build_issuers, :build_oidc_client_issuer, :require_oidc_client_key_material!,
+                       :build_optional_oidc_rs256_issuer,
                        :jump_gateway_audience, :validate_record_metadata!, :validate_active_key!,
                        :private_key_required?, :private_env_name_for, :required_oidc_client_namespaces,
                        :validate_record_keys!, :validate_global_kid_uniqueness!, :validate_public_jwk!,
+                       :validate_global_key_algorithm_uniqueness!,
+                       :expected_algorithm_for_record, :validate_oidc_rs256_active_key!, :oidc_rs256_record?,
                        :validate_jump_public_keyset!, :validate_jump_issuer_records!, :validate_jump_kid!,
                        :surface_issuer_origin, :normalize_oidc_client_namespace, :insecure_default_kid?,
                        :insecure_default_kid_allowed?, :reserved_env_kid?

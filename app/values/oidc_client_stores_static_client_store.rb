@@ -9,7 +9,55 @@ module OidcClientStoresStaticClientStore
 
   def clients
     first_party_browser_rp_clients
+      .merge(conformance_suite_clients)
       .freeze
+  end
+
+  # OpenID Foundation Conformance Suite clients (adr/oidc-rp-scope-umaxica-tlds-only.md, decision 6).
+  # The suite is an external RP admitted only outside production and only while the operator sets
+  # OIDC_CONFORMANCE_SUITE_ALIAS (ENV, else credentials) to the alias of the suite's test plan. FAPI 2.0 plans need two
+  # clients; each has its own key namespace and exact suite callback URIs.
+  CONFORMANCE_SUITE_ORIGIN = "https://www.certification.openid.net"
+  CONFORMANCE_SUITE_ALIAS_PATTERN = /\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z/
+  CONFORMANCE_SUITE_CLIENTS = {
+    "oidf-conformance-1" => "OIDF_CONFORMANCE_1",
+    "oidf-conformance-2" => "OIDF_CONFORMANCE_2",
+  }.freeze
+
+  def conformance_suite_alias
+    ENV["OIDC_CONFORMANCE_SUITE_ALIAS"] || Rails.app.creds.option(:OIDC_CONFORMANCE_SUITE_ALIAS)
+  end
+
+  def conformance_suite_clients
+    suite_alias = conformance_suite_alias
+    return {} if suite_alias.nil?
+
+    if Rails.env.production?
+      raise ArgumentError, "OIDC_CONFORMANCE_SUITE_ALIAS must not be set in production"
+    end
+    unless CONFORMANCE_SUITE_ALIAS_PATTERN.match?(suite_alias)
+      raise ArgumentError, "OIDC_CONFORMANCE_SUITE_ALIAS is not a valid suite alias"
+    end
+
+    base = "#{CONFORMANCE_SUITE_ORIGIN}/test/a/#{suite_alias}"
+    CONFORMANCE_SUITE_CLIENTS.to_h do |client_id, jwt_namespace|
+      [
+        client_id,
+        {
+          redirect_uris_by_realm: { "client" => [validate_registered_redirect_uri!("#{base}/callback")] },
+          post_logout_redirect_uris: [validate_registered_redirect_uri!("#{base}/post_logout_redirect")],
+          aud: client_id,
+          resource_type: "client",
+          name: "OpenID Conformance Suite #{client_id}",
+          allowed_scopes: OidcClientRegistry::DEFAULT_ALLOWED_SCOPES,
+          id_token_signed_response_alg: "PS256",
+          token_endpoint_auth_method: "private_key_jwt",
+          jwt_namespace: jwt_namespace,
+          required_operator_capability: nil,
+          authorization_response_type: "code",
+        },
+      ]
+    end
   end
 
   # First-party Browser RP clients use independent audiences, keys, callbacks, and RP sessions.
@@ -30,53 +78,62 @@ module OidcClientStoresStaticClientStore
       env_key: "PUBLIC_CORE_SERVICE_URL",
       resource_type: "client",
       name: "Core App RP",
+      id_token_signed_response_alg: "PS256",
     },
     "core-org" => {
       env_key: "PUBLIC_CORE_STAFF_URL",
       resource_type: "operator",
       name: "Core Org RP",
+      id_token_signed_response_alg: "PS256",
     },
     "warp-app" => {
       env_key: "PUBLIC_WARP_SERVICE_URL",
       resource_type: "client",
       name: "Warp App RP",
+      id_token_signed_response_alg: "PS256",
     },
     "warp-org" => {
       env_key: "PUBLIC_WARP_STAFF_URL",
       resource_type: "operator",
       name: "Warp Org RP",
+      id_token_signed_response_alg: "PS256",
     },
     "edit-org" => {
       env_key: "PUBLIC_EDIT_STAFF_URL",
       resource_type: "operator",
       name: "Edit Org RP",
+      id_token_signed_response_alg: "PS256",
     },
     "palm-app" => {
       env_key: "PUBLIC_PALM_SERVICE_URL",
       resource_type: "client",
       name: "Palm App RP",
+      id_token_signed_response_alg: "PS256",
     },
     "tech-org" => {
       env_key: "PUBLIC_TECH_STAFF_URL",
       resource_type: "operator",
       name: "Tech Org RP",
       required_operator_capability: "tech.access",
+      id_token_signed_response_alg: "PS256",
     },
     "base-app" => {
       env_key: "PUBLIC_BASE_SERVICE_URL",
       resource_type: "client",
       name: "Base App Self RP",
+      allowed_scopes: %w(openid),
       jwt_namespace: "BASE_RP_APP_WW",
       step_up_callback_path: AuthBoundaryAuthorityMap.step_up_callback_path_for("base-app-ww"),
-      authorization_response_type: "id_token",
+      id_token_signed_response_alg: "PS256",
     },
     "base-org" => {
       env_key: "PUBLIC_BASE_STAFF_URL",
       resource_type: "operator",
       name: "Base Org Self RP",
+      allowed_scopes: %w(openid),
       jwt_namespace: "BASE_RP_ORG_WW",
       step_up_callback_path: AuthBoundaryAuthorityMap.step_up_callback_path_for("base-org-ww"),
-      authorization_response_type: "id_token",
+      id_token_signed_response_alg: "PS256",
     },
   }.freeze
 
@@ -86,20 +143,31 @@ module OidcClientStoresStaticClientStore
   # It is derived from the same registered host as the RP callback; no logout delivery target is
   # ever taken from a grant, token or request.
   def backchannel_logout_uri(client_id)
-    family_realm, spec =
+    uri = backchannel_logout_uri_if_registered(client_id)
+    return uri if uri
+
+    raise KeyError, "no registered back-channel logout endpoint for #{client_id.inspect}"
+  end
+
+  # Back-channel logout is optional for a registered client. Authority revocation must commit
+  # even when a conformance or test client has no delivery endpoint.
+  def backchannel_logout_uri_if_registered(client_id)
+    _family_realm, spec =
       FIRST_PARTY_RP_SPECS.find { |key, _|
       RpDeploymentBindingValue.client_id(key) == client_id.to_s
     }
-    raise KeyError, "no registered back-channel logout endpoint for #{client_id.inspect}" unless family_realm
+    return unless spec
 
     build_redirect_uris(spec.fetch(:env_key), path: RP_BACKCHANNEL_LOGOUT_PATH).first
   end
 
   def face_rp_client(env_key:, resource_type:, aud:, name:, jwt_namespace:,
+                     allowed_scopes: OidcClientRegistry::DEFAULT_ALLOWED_SCOPES,
+                     id_token_signed_response_alg: "RS256",
                      callback_path: AuthBoundaryAuthorityMap::CANONICAL_RP_CALLBACK_PATH,
                      step_up_callback_path: nil,
                      sign_out_path: AuthBoundaryAuthorityMap::CANONICAL_RP_SIGN_OUT_PATH,
-                     required_operator_capability: nil, authorization_response_type: "code")
+                     required_operator_capability: nil)
     callback_paths = [callback_path, step_up_callback_path].compact
     callback_paths.uniq!
     {
@@ -114,11 +182,12 @@ module OidcClientStoresStaticClientStore
       aud: aud,
       resource_type: resource_type,
       name: name,
-      allowed_scopes: OidcClientRegistry::DEFAULT_ALLOWED_SCOPES,
+      allowed_scopes: allowed_scopes,
+      id_token_signed_response_alg: id_token_signed_response_alg,
       token_endpoint_auth_method: "private_key_jwt",
       jwt_namespace: jwt_namespace,
       required_operator_capability: required_operator_capability,
-      authorization_response_type: authorization_response_type,
+      authorization_response_type: "code",
     }
   end
 
@@ -127,7 +196,7 @@ module OidcClientStoresStaticClientStore
   def build_redirect_uris(env_key, path: "/oidc/callback")
     configured_hosts_for(env_key).map do |host|
       protocol = (Rails.env.production? || public_host?(host)) ? "https" : "http"
-      port_suffix = (Rails.env.production? || public_host?(host)) ? "" : ":3000"
+      port_suffix = (Rails.env.production? || public_host?(host)) ? "" : ":#{DevelopmentPort.value}"
       validate_registered_redirect_uri!("#{protocol}://#{host}#{port_suffix}#{path}")
     end
   end
@@ -152,7 +221,7 @@ module OidcClientStoresStaticClientStore
                                       path: AuthBoundaryAuthorityMap::CANONICAL_RP_SIGN_OUT_PATH)
     configured_hosts_for(env_key).flat_map do |host|
       protocol = (Rails.env.production? || public_host?(host)) ? "https" : "http"
-      port_suffix = (Rails.env.production? || public_host?(host)) ? "" : ":3000"
+      port_suffix = (Rails.env.production? || public_host?(host)) ? "" : ":#{DevelopmentPort.value}"
       RequestContextContract.allowed_regions.map do |region|
         "#{protocol}://#{host}#{port_suffix}#{path}?ri=#{region}"
       end
@@ -188,7 +257,8 @@ module OidcClientStoresStaticClientStore
     host.to_s
   end
 
-  private_class_method :first_party_browser_rp_clients, :face_rp_client, :build_redirect_uris,
+  private_class_method :first_party_browser_rp_clients, :conformance_suite_clients, :face_rp_client,
+                       :build_redirect_uris,
                        :build_post_logout_redirect_uris,
                        :public_host?, :configured_hosts_for,
                        :normalize_host, :validate_registered_redirect_uri!

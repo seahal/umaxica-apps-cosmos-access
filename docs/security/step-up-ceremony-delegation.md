@@ -8,6 +8,16 @@ APP and ORG own the local OpenID Provider session and protocol authority. Any Vi
 that accepts ceremony evidence must validate the bound request and current authority before
 committing its result.
 
+Base App and Base Org use the registered `/verification/oidc/callback` with the canonical
+reauthentication ACR. Visa accepts the request through PAR, binds it to the existing OP
+session and grant, and hands it to the corresponding Auth realm. Auth verifies the
+credential on its own origin. Visa rechecks the session and grant before issuing a
+single-use code and again on redemption. The step-up response carries the original
+`sid` and fresh ID Token evidence. Existing sign-in and refresh credentials are preserved.
+
+The [Base step-up specification](../../specs/base-step-up-op-support/spec.md) defines the
+accepted Security Mode policy, claims and error handling.
+
 Access has no local Base or other Browser RP surface to issue session-bound admissions, receive RP
 results, update RP session freshness, or protect RP settings mutations. External RP owners decide
 whether a step-up is required for their session and operation, and they must consume evidence

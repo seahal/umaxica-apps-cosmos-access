@@ -41,7 +41,9 @@ class NumericalityCheckConstraintContractTest < ActiveSupport::TestCase
     test "#{model.name} numericality minimums are database CHECK constraints" do
       expressions = check_expressions(model)
       columns.each do |_model, attribute, minimum|
-        bound = /(?<![\w"])"?#{Regexp.escape(attribute)}"?\s*>=\s*#{minimum}(?!\d)/
+        # PostgreSQL deparses negative integer constants as casts, such as '-1'::integer.
+        literal = /(?:#{minimum}\b|'#{minimum}'::(?:smallint|integer|bigint)\b)/
+        bound = /(?<![\w"])"?#{Regexp.escape(attribute)}"?\s*>=\s*#{literal}/
 
         assert expressions.any? { |expression| expression.match?(bound) },
                "#{model.name}##{attribute} must have CHECK (#{attribute} >= #{minimum})"

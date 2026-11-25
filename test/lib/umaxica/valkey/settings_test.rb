@@ -125,14 +125,14 @@ class UmaxicaValkeySettingsTest < ActiveSupport::TestCase
     url = Umaxica::Valkey::Settings.current.auth_state.url
     left = Umaxica::Valkey::Connection.new(
       url: url,
-      namespace: Umaxica::Valkey::Namespaces.authorization_codes(
+      namespace: Umaxica::Valkey::Namespaces.admission(
         suite_run_id: "settings-run",
         worker_id: "1",
       ),
     )
     right = Umaxica::Valkey::Connection.new(
       url: url,
-      namespace: Umaxica::Valkey::Namespaces.authorization_codes(
+      namespace: Umaxica::Valkey::Namespaces.admission(
         suite_run_id: "settings-run",
         worker_id: "2",
       ),

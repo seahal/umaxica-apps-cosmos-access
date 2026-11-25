@@ -28,8 +28,9 @@ class OpActorAuditReferenceTest < ActiveSupport::TestCase
 
   test "refresh reuse keeps both realms' historical actor references without resolving retired actors" do
     [
-      [ClientToken, ClientChronicle, ClientChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED, "Client", :user_id],
-      [OperatorToken, OperatorChronicle, OperatorChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED, "Operator", :staff_id],
+      [ClientToken, ClientChronicle, ClientChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED, "Client", :subject_public_id],
+      [OperatorToken, OperatorChronicle, OperatorChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED, "Operator",
+       :subject_public_id,],
     ].each do |token_class, audit_class, event_id, historical_type, foreign_key|
       token = token_class.find(ActiveRecord::FixtureSet.identify(:one))
       before = audit_class.where(event_id: event_id).count
@@ -39,9 +40,9 @@ class OpActorAuditReferenceTest < ActiveSupport::TestCase
       assert_equal before + 1, audit_class.where(event_id: event_id).count
       audit = audit_class.where(event_id: event_id).order(id: :desc).first!
 
-      assert_equal token[foreign_key].to_s, audit.subject_id.to_s
+      assert_equal token[foreign_key].to_s, audit.subject_public_id
       assert_equal historical_type, audit.subject_type
-      assert_equal token[foreign_key].to_s, audit.actor_id.to_s
+      assert_equal token[foreign_key].to_s, audit.actor_public_id
       assert_equal historical_type, audit.actor_type
       assert_equal "rp_session_revoked", audit.context.fetch("result")
     end
@@ -62,31 +63,46 @@ class OpActorAuditReferenceTest < ActiveSupport::TestCase
     end
   end
 
-  test "Chronicle projection failure cannot roll back the authoritative refresh reuse stop" do
-    root = ClientToken.find(ActiveRecord::FixtureSet.identify(:one))
-    grant = OpAppGrant.create!(
-      client_token_id: root.id, device_session_id: root.device_session_id,
-      authentication_epoch: root.authentication_epoch,
-      oidc_client_id: "core-app-jp", refresh_token_expires_at: 1.hour.from_now,
-    )
-    original = grant.issue_refresh_token!
+  test "Governance public IDs preserve leading zeroes and accept the two lengths at the upper boundary" do
+    ["000123", "x" * 254, "x" * 255].each do |public_id|
+      audit = AuthenticationAuditWriter.write_reference!(
+        ClientChronicle, ClientChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED,
+        subject_type: "Client", subject_public_id: public_id, actor_type: "Client", actor_public_id: public_id,
+      ).reload
 
-    rotation = OidcRefreshTokenIssuer.call(refresh_token: original, resource_type: "client")
+      assert_equal public_id, audit.subject_public_id
+      assert_equal public_id, audit.actor_public_id
+      assert_equal "governance_public_id", audit.subject_reference_kind
+      assert_equal "governance_public_id", audit.actor_reference_kind
+    end
+  end
 
-    assert_equal :rotated, rotation.success? ? :rotated : :refused
-    pending_before = ChronicleOutboxEntry.where(event: AuthenticationAuditWriter::WRITE_FAILED_EVENT).count
-    result =
-      AuthenticationAuditWriter.stub(
-        :write_reference!, ->(*, **) { raise ActiveRecord::ConnectionNotEstablished, "Chronicle unavailable" },
-      ) do
-        OidcRefreshTokenIssuer.call(refresh_token: original, resource_type: "client")
+  test "invalid external references fail before the best effort persistence path" do
+    [nil, "", " ", 123, "x" * 256].each do |invalid|
+      assert_raises(ArgumentError) do
+        AuthenticationAuditWriter.write_reference(
+          ClientChronicle, ClientChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED,
+          subject_type: "Client", subject_public_id: invalid, actor_type: "Client", actor_public_id: "actor-1",
+        )
       end
+      assert_raises(ArgumentError) do
+        AuthenticationAuditWriter.write_reference!(
+          ClientChronicle, ClientChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED,
+          subject_type: "Client", subject_public_id: "subject-1", actor_type: "Client", actor_public_id: invalid,
+        )
+      end
+    end
+  end
 
-    assert_not result.success?
-    assert_equal :refresh_token_reuse_detected, result.reason
-    assert_predicate grant.reload, :revoked?
-    assert_equal pending_before + 1,
-                 ChronicleOutboxEntry.where(event: AuthenticationAuditWriter::WRITE_FAILED_EVENT).count
+  test "a nonnumeric value cannot be cast into the historical numeric reference path" do
+    audit = OperatorChronicle.new(
+      event_id: OperatorChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED,
+      subject_type: "Operator", subject_id: "42external", actor_type: "Operator", actor_id: "42external",
+    )
+
+    assert_not audit.valid?
+    assert_includes audit.errors.attribute_names, :subject_id
+    assert_includes audit.errors.attribute_names, :actor_id
   end
 
   test "reference audit recovery keeps scalar actor identity and sanitizes its context" do
@@ -94,12 +110,12 @@ class OpActorAuditReferenceTest < ActiveSupport::TestCase
     before_count = ChronicleOutboxEntry.where(event: AuthenticationAuditWriter::WRITE_FAILED_EVENT).count
 
     result =
-      AuthenticationAuditWriter.stub(
-        :write_reference!, ->(*, **) { raise ActiveRecord::ConnectionNotEstablished, "Chronicle unavailable" },
+      ClientChronicle.stub(
+        :create!, ->(*, **) { raise ActiveRecord::ConnectionNotEstablished, "Chronicle unavailable" },
       ) do
         AuthenticationAuditWriter.write_reference(
           ClientChronicle, event_id,
-          subject_type: "Client", subject_id: "123", actor_type: "Client", actor_id: "123",
+          subject_type: "Client", subject_public_id: "000123", actor_type: "Client", actor_public_id: "000123",
           context: {
             result: "rp_session_revoked",
             access_token: "test-marker-should-not-survive",
@@ -115,9 +131,9 @@ class OpActorAuditReferenceTest < ActiveSupport::TestCase
     assert_equal "ClientChronicle", entry.payload.fetch("audit_class")
     assert_equal event_id.to_s, entry.payload.fetch("event_id")
     assert_equal "Client", entry.payload.fetch("resource_type")
-    assert_equal "123", entry.payload.fetch("resource_id")
+    assert_equal "000123", entry.payload.fetch("resource_id")
     assert_equal "Client", entry.payload.fetch("actor_type")
-    assert_equal "123", entry.payload.fetch("actor_id")
+    assert_equal "000123", entry.payload.fetch("actor_id")
     assert_equal "rp_session_revoked", entry.payload.fetch("context").fetch("result")
     assert_not_includes entry.payload.to_json, "test-marker-should-not-survive"
   end

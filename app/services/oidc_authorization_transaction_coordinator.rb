@@ -29,8 +29,8 @@ class OidcAuthorizationTransactionCoordinator < ApplicationService
           redirect_uri: params.fetch(:redirect_uri),
           response_type: params.fetch(:response_type),
           scope: params.fetch(:scope),
-          state: params.fetch(:state),
-          nonce: params.fetch(:nonce),
+          state: params.fetch(:state, "").to_s,
+          nonce: params.fetch(:nonce, "").to_s,
           pkce: pkce_for(params),
           prompt: OidcAuthorizeRequestResolver.normalize_prompt(params[:prompt]),
           max_age: OidcAuthorizeRequestResolver.normalize_max_age(params[:max_age]),
@@ -53,8 +53,10 @@ class OidcAuthorizationTransactionCoordinator < ApplicationService
         SignUpEmailPendingGuard.with_lock(
           namespace: "oidc:base_admission_initiation",
           address_digest: Digest::SHA256.hexdigest(
-            [surface, intent, params.fetch(:client_id), params.fetch(:state), base_browser_nonce,
-             base_token&.id,].to_json,
+            [
+              surface, intent, params.fetch(:client_id), params.fetch(:state, "").to_s,
+              base_browser_nonce, base_token&.id,
+            ].to_json,
           ),
           model_class: model,
         ) do
@@ -73,13 +75,11 @@ class OidcAuthorizationTransactionCoordinator < ApplicationService
 
     private
 
-    # PKCE is read only for Code; the resolver already refused it for the Base id_token profile.
+    # Every authorization transaction is Code and carries S256 PKCE.
     def pkce_for(params)
       case params.fetch(:response_type)
       when "code"
         { code_challenge: params.fetch(:code_challenge), code_challenge_method: params.fetch(:code_challenge_method) }
-      when "id_token"
-        nil
       else
         raise ArgumentError, "unsupported authorization transaction response_type"
       end
@@ -93,8 +93,8 @@ class OidcAuthorizationTransactionCoordinator < ApplicationService
         redirect_uri: params.fetch(:redirect_uri),
         response_type: params.fetch(:response_type),
         scope: params.fetch(:scope),
-        state: params.fetch(:state),
-        nonce: params.fetch(:nonce),
+        state: params.fetch(:state, "").to_s,
+        nonce: params.fetch(:nonce, "").to_s,
         oidc_prompt: OidcAuthorizeRequestResolver.normalize_prompt(params[:prompt]),
         oidc_max_age: OidcAuthorizeRequestResolver.normalize_max_age(params[:max_age]),
         status_id: OidcAuthorizationTransactionable::STATUS_PENDING,

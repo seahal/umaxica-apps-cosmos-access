@@ -3,6 +3,7 @@
 require "test_helper"
 
 class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
+  GOVERNANCE_PRINCIPAL_ID = 9_876_543
   self.fixture_table_names = %w(client_tokens client_device_sessions)
 
   setup { ClientSignInFlowState.ensure_defaults! }
@@ -10,13 +11,13 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
   test "historical receipt identifiers reject duplicates in validation and PostgreSQL" do
     now = ClientSignInFlow.database_now
     flow = ClientSignInFlow.create!(
-      principal_id: client_tokens(:one).user_id, nonce_digest: SecureRandom.hex(32),
+      principal_id: GOVERNANCE_PRINCIPAL_ID, nonce_digest: SecureRandom.hex(32),
       issued_at: now, expires_at: now + 1.minute,
     )
     attributes = {
       operation_id: SecureRandom.uuid,
       credential_ref: PublicId.generate,
-      client_ref: client_device_sessions(:one).principal_public_id,
+      client_ref: client_device_sessions(:one).subject_public_id,
       sign_in_flow_id: flow.id,
       root_token_ref: PublicId.generate,
       committed_at: now,
@@ -44,14 +45,14 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
   test "historical receipt prevents its sign-in flow from being destroyed" do
     now = ClientSignInFlow.database_now
     flow = ClientSignInFlow.create!(
-      principal_id: client_tokens(:one).user_id, nonce_digest: SecureRandom.hex(32),
+      principal_id: GOVERNANCE_PRINCIPAL_ID, nonce_digest: SecureRandom.hex(32),
       issued_at: now, expires_at: now + 1.minute,
     )
     ClientSecretSignInReceipt.insert_all!(
       [{
         operation_id: SecureRandom.uuid,
         credential_ref: PublicId.generate,
-        client_ref: client_device_sessions(:one).principal_public_id,
+        client_ref: client_device_sessions(:one).subject_public_id,
         sign_in_flow_id: flow.id,
         root_token_ref: client_tokens(:one).public_id,
         committed_at: now,
@@ -67,7 +68,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
   test "Governance-unavailable receipt creation rejects a pending flow without recording an attempt" do
     now = ClientSignInFlow.database_now
     flow = ClientSignInFlow.create!(
-      principal_id: client_tokens(:one).user_id, nonce_digest: "a" * 64,
+      principal_id: GOVERNANCE_PRINCIPAL_ID, nonce_digest: "a" * 64,
       issued_at: now, expires_at: now + 1.minute,
       state_id: ClientSignInFlowState::PRIMARY_PENDING,
     )
@@ -75,7 +76,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
     assert_raises(GovernanceLookupUnavailableError) do
       ClientSecretSignInReceipt.create!(
         operation_id: SecureRandom.uuid, credential_ref: "fixture-secret-1xxxxx",
-        client_ref: client_device_sessions(:one).principal_public_id, sign_in_flow: flow,
+        client_ref: client_device_sessions(:one).subject_public_id, sign_in_flow: flow,
         root_token_ref: client_tokens(:one).public_id, committed_at: now,
       )
     end
@@ -87,7 +88,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
     token = client_tokens(:one)
     token.update!(root_login_established_at: now)
     flow = ClientSignInFlow.create!(
-      principal_id: owner.user_id, token: token, nonce_digest: "a" * 64,
+      principal_id: GOVERNANCE_PRINCIPAL_ID, token: token, nonce_digest: "a" * 64,
       issued_at: now - 1.second, expires_at: now + 1.minute,
       state_id: ClientSignInFlowState::COMPLETED,
       completed_at: now, session_issued_at: now,
@@ -97,7 +98,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
       assert_raises(GovernanceLookupUnavailableError) do
         ClientSecretSignInReceipt.create!(
           operation_id: SecureRandom.uuid, credential_ref: "fixture-secret-1xxxxx",
-          client_ref: owner.principal_public_id, sign_in_flow: flow,
+          client_ref: owner.subject_public_id, sign_in_flow: flow,
           root_token_ref: token.public_id, committed_at: now,
         )
       end
@@ -109,7 +110,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
     token = client_tokens(:one)
     token.update!(root_login_established_at: now)
     flow = ClientSignInFlow.create!(
-      principal_id: client_tokens(:one).user_id, token: token, nonce_digest: "a" * 64,
+      principal_id: GOVERNANCE_PRINCIPAL_ID, token: token, nonce_digest: "a" * 64,
       issued_at: now - 1.second, expires_at: now + 1.minute,
       state_id: ClientSignInFlowState::COMPLETED,
       completed_at: now, session_issued_at: now,
@@ -119,7 +120,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
     assert_raises(GovernanceLookupUnavailableError) do
       ClientSecretSignInReceipt.create!(
         operation_id: SecureRandom.uuid, credential_ref: "fixture-secret-1xxxxx",
-        client_ref: client_device_sessions(:two).principal_public_id, sign_in_flow: flow,
+        client_ref: client_device_sessions(:two).subject_public_id, sign_in_flow: flow,
         root_token_ref: token.public_id, committed_at: now,
       )
     end
@@ -131,7 +132,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
     token = client_tokens(:one)
     token.update!(root_login_established_at: now)
     flow = ClientSignInFlow.create!(
-      principal_id: owner.user_id, token: token, nonce_digest: "a" * 64,
+      principal_id: GOVERNANCE_PRINCIPAL_ID, token: token, nonce_digest: "a" * 64,
       issued_at: now - 1.second, expires_at: now + 1.minute,
       state_id: ClientSignInFlowState::COMPLETED,
       completed_at: now, session_issued_at: now,
@@ -142,7 +143,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
       assert_raises(GovernanceLookupUnavailableError) do
         ClientSecretSignInReceipt.create!(
           operation_id: SecureRandom.uuid, credential_ref: "fixture-secret-1xxxxx",
-          client_ref: owner.principal_public_id, sign_in_flow: flow,
+          client_ref: owner.subject_public_id, sign_in_flow: flow,
           root_token_ref: token.public_id, committed_at: timestamp,
         )
       end
@@ -152,7 +153,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
       assert_raises(GovernanceLookupUnavailableError) do
         ClientSecretSignInReceipt.create!(
           operation_id: SecureRandom.uuid, credential_ref: "fixture-secret-1xxxxx",
-          client_ref: owner.principal_public_id, sign_in_flow: flow,
+          client_ref: owner.subject_public_id, sign_in_flow: flow,
           root_token_ref: token.public_id, committed_at: now,
         )
       end
@@ -180,7 +181,7 @@ class ClientSecretSignInReceiptTest < ActiveSupport::TestCase
     root = client_tokens(:one)
     device = client_device_sessions(:one)
     flow = ClientSignInFlow.create!(
-      principal_id: root.subject_public_id, token: root, nonce_digest: "f" * 64,
+      principal_id: GOVERNANCE_PRINCIPAL_ID, token: root, nonce_digest: "f" * 64,
       issued_at: now - 11.days, expires_at: now - 9.days,
       state_id: ClientSignInFlowState::COMPLETED, completed_at: now - 10.days, session_issued_at: now - 10.days,
       authentication_method: "secret", authentication_context: "normal",

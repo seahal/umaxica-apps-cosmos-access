@@ -18,7 +18,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
   test "Visa::App: returns unauthorized when no token record exists" do
     host! ENV.fetch("PRIVATE_VISA_SERVICE_URL")
 
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_SESSION_ID => %("fake-session-id") }
 
     assert_response :unauthorized
@@ -35,19 +35,18 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
       user_token_dbsc_status_id: ClientTokenDbscStatus::NOTHING,
       discard_at: 1.day.from_now,
       purge_eligible_at: 1.day.from_now,
-      dbsc_challenge: SecureRandom.hex(16),
-      dbsc_challenge_issued_at: Time.current,
     )
+    token.dbsc_challenges.create!(purpose: "registration", challenge: SecureRandom.hex(16), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
     proof = generate_dbsc_proof(
-      challenge: token.dbsc_challenge,
-      audience: visa_app_edge_v0_token_dbsc_url,
+      challenge: token.dbsc_challenges.find_by(purpose: "registration").challenge,
+      audience: visa_app_dbsc_session_url,
       jwk: @jwk.export,
     )
 
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: { AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof) }
 
     assert_response :created
@@ -61,7 +60,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
     assert_equal ClientTokenDbscStatus::ACTIVE, token.user_token_dbsc_status_id
     assert_equal response_body["session_identifier"], token.dbsc_session_id
     assert_predicate token.dbsc_public_key, :present?
-    assert_nil token.dbsc_challenge
+    assert_nil token.dbsc_challenges.find_by(purpose: "registration")
   end
 
   test "Visa::App: handles registration failure with invalid proof" do
@@ -75,13 +74,12 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
       user_token_dbsc_status_id: ClientTokenDbscStatus::NOTHING,
       discard_at: 1.day.from_now,
       purge_eligible_at: 1.day.from_now,
-      dbsc_challenge: SecureRandom.hex(16),
-      dbsc_challenge_issued_at: Time.current,
     )
+    token.dbsc_challenges.create!(purpose: "registration", challenge: SecureRandom.hex(16), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_RESPONSE => "invalid-proof" }
 
     assert_response :unprocessable_content
@@ -107,11 +105,11 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     proof = generate_dbsc_proof(
       challenge: "any-challenge",
-      audience: visa_app_edge_v0_token_dbsc_url,
+      audience: visa_app_dbsc_session_url,
       jwk: @jwk.export,
     )
 
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_RESPONSE => DbscHeaderSerializer.string(proof) }
 
     assert_response :unprocessable_content
@@ -135,7 +133,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: { AuthIoKeys::Headers::SECURE_DBSC_SESSION_ID => %("session-abc") }
 
     assert_response :forbidden
@@ -144,7 +142,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     token.reload
 
-    assert_predicate token.dbsc_challenge, :present?
+    assert_predicate token.dbsc_challenges.find_by(purpose: "renewal"), :present?
   end
 
   test "Visa::App: handles refresh verification failure" do
@@ -164,7 +162,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: {
            AuthIoKeys::Headers::SECURE_DBSC_SESSION_ID => %("session-abc"),
            AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => "invalid-proof",
@@ -187,23 +185,22 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
       purge_eligible_at: 1.day.from_now,
       dbsc_session_id: "session-abc",
       dbsc_public_key: @jwk.export,
-      dbsc_challenge: SecureRandom.hex(16),
-      dbsc_challenge_issued_at: Time.current,
     )
+    token.dbsc_challenges.create!(purpose: "renewal", challenge: SecureRandom.hex(16), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
     # For verification, do NOT include JWK in header (security requirement)
     proof = JWT.encode(
-      { "jti" => token.dbsc_challenge,
-        "aud" => visa_app_edge_v0_token_dbsc_url,
+      { "jti" => token.dbsc_challenges.find_by(purpose: "renewal").challenge,
+        "aud" => visa_app_dbsc_session_url,
         "iat" => Time.current.to_i, },
       @ec_key,
       "ES256",
       { "typ" => "dbsc+jwt" }, # No jwk header
     )
 
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: {
            AuthIoKeys::Headers::SECURE_DBSC_SESSION_ID => %("session-abc"),
            AuthIoKeys::Headers::SECURE_DBSC_RESPONSE => DbscHeaderSerializer.string(proof),
@@ -214,7 +211,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     token.reload
 
-    assert_nil token.dbsc_challenge
+    assert_nil token.dbsc_challenges.find_by(purpose: "renewal")
   end
 
   test "Visa::App: returns unauthorized when bound record does not exist" do
@@ -234,7 +231,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     # Execute with session ID but record not bound to DBSC (no dbsc_session_id)
     # An unregistered session is refused without issuing a challenge.
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: { AuthIoKeys::Headers::SECURE_DBSC_SESSION_ID => %("session-abc") }
 
     assert_response :forbidden
@@ -243,7 +240,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
   test "Visa::Org: returns unauthorized when no token record exists" do
     host! ENV.fetch("PRIVATE_VISA_STAFF_URL")
 
-    post visa_org_edge_v0_token_dbsc_path,
+    post visa_org_dbsc_session_path,
          headers: { AuthIoKeys::Headers::SECURE_DBSC_SESSION_ID => %("fake-session-id") }
 
     assert_response :unauthorized
@@ -260,19 +257,18 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
       staff_token_dbsc_status_id: OperatorTokenDbscStatus::NOTHING,
       discard_at: 1.day.from_now,
       purge_eligible_at: 1.day.from_now,
-      dbsc_challenge: SecureRandom.hex(16),
-      dbsc_challenge_issued_at: Time.current,
     )
+    token.dbsc_challenges.create!(purpose: "registration", challenge: SecureRandom.hex(16), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
     proof = generate_dbsc_proof(
-      challenge: token.dbsc_challenge,
-      audience: visa_org_edge_v0_token_dbsc_url,
+      challenge: token.dbsc_challenges.find_by(purpose: "registration").challenge,
+      audience: visa_org_dbsc_session_url,
       jwk: @jwk.export,
     )
 
-    post visa_org_edge_v0_token_dbsc_path,
+    post visa_org_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_RESPONSE => DbscHeaderSerializer.string(proof) }
 
     assert_response :created
@@ -286,7 +282,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
     assert_equal OperatorTokenDbscStatus::ACTIVE, token.staff_token_dbsc_status_id
     assert_equal response_body["session_identifier"], token.dbsc_session_id
     assert_predicate token.dbsc_public_key, :present?
-    assert_nil token.dbsc_challenge
+    assert_nil token.dbsc_challenges.find_by(purpose: "registration")
   end
 
   test "Visa::Org: handles registration failure with invalid proof" do
@@ -300,13 +296,12 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
       staff_token_dbsc_status_id: OperatorTokenDbscStatus::NOTHING,
       discard_at: 1.day.from_now,
       purge_eligible_at: 1.day.from_now,
-      dbsc_challenge: SecureRandom.hex(16),
-      dbsc_challenge_issued_at: Time.current,
     )
+    token.dbsc_challenges.create!(purpose: "registration", challenge: SecureRandom.hex(16), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
-    post visa_org_edge_v0_token_dbsc_path,
+    post visa_org_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_RESPONSE => "invalid-proof" }
 
     assert_response :unprocessable_content
@@ -332,11 +327,11 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     proof = generate_dbsc_proof(
       challenge: "any-challenge",
-      audience: visa_org_edge_v0_token_dbsc_url,
+      audience: visa_org_dbsc_session_url,
       jwk: @jwk.export,
     )
 
-    post visa_org_edge_v0_token_dbsc_path,
+    post visa_org_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_RESPONSE => DbscHeaderSerializer.string(proof) }
 
     assert_response :unprocessable_content
@@ -360,7 +355,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
-    post visa_org_edge_v0_token_dbsc_path,
+    post visa_org_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_SESSION_ID => %("session-abc") }
 
     assert_response :forbidden
@@ -368,7 +363,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     token.reload
 
-    assert_predicate token.dbsc_challenge, :present?
+    assert_predicate token.dbsc_challenges.find_by(purpose: "renewal"), :present?
   end
 
   test "Visa::Org: handles refresh verification failure" do
@@ -388,7 +383,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
-    post visa_org_edge_v0_token_dbsc_path,
+    post visa_org_dbsc_session_path,
          headers: {
            AuthIoKeys::Headers::DBSC_SESSION_ID => %("session-abc"),
            AuthIoKeys::Headers::DBSC_RESPONSE => "invalid-proof",
@@ -411,23 +406,22 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
       purge_eligible_at: 1.day.from_now,
       dbsc_session_id: "session-abc",
       dbsc_public_key: @jwk.export,
-      dbsc_challenge: SecureRandom.hex(16),
-      dbsc_challenge_issued_at: Time.current,
     )
+    token.dbsc_challenges.create!(purpose: "renewal", challenge: SecureRandom.hex(16), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
     # For verification, do NOT include JWK in header (security requirement)
     proof = JWT.encode(
-      { "jti" => token.dbsc_challenge,
-        "aud" => visa_org_edge_v0_token_dbsc_url,
+      { "jti" => token.dbsc_challenges.find_by(purpose: "renewal").challenge,
+        "aud" => visa_org_dbsc_session_url,
         "iat" => Time.current.to_i, },
       @ec_key,
       "ES256",
       { "typ" => "dbsc+jwt" }, # No jwk header
     )
 
-    post visa_org_edge_v0_token_dbsc_path,
+    post visa_org_dbsc_session_path,
          headers: {
            AuthIoKeys::Headers::DBSC_SESSION_ID => %("session-abc"),
            AuthIoKeys::Headers::DBSC_RESPONSE => DbscHeaderSerializer.string(proof),
@@ -438,7 +432,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     token.reload
 
-    assert_nil token.dbsc_challenge
+    assert_nil token.dbsc_challenges.find_by(purpose: "renewal")
   end
 
   test "Visa::Org: returns unauthorized when bound record does not exist" do
@@ -458,7 +452,7 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     # Execute with session ID but record not bound to DBSC (no dbsc_session_id)
     # An unregistered session is refused without issuing a challenge.
-    post visa_org_edge_v0_token_dbsc_path,
+    post visa_org_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_SESSION_ID => %("session-abc") }
 
     assert_response :forbidden
@@ -479,13 +473,175 @@ class DbscControllerTest < ActionDispatch::IntegrationTest
 
     cookies[AuthenticationCookieName.refresh] = "invalid-token-format"
 
-    post visa_app_edge_v0_token_dbsc_path,
+    post visa_app_dbsc_session_path,
          headers: { AuthIoKeys::Headers::DBSC_RESPONSE => "some-proof" }
 
     assert_response :unprocessable_content
   end
 
+  test "forgery protection defers to DBSC proof only for same-origin App and Org requests without iat" do
+    [
+      [Visa::App::Dbsc::SessionsController, :create_client_token,
+       "PRIVATE_VISA_SERVICE_URL", :visa_app_dbsc_session_path,],
+      [Visa::Org::Dbsc::SessionsController, :create_operator_token,
+       "PRIVATE_VISA_STAFF_URL", :visa_org_dbsc_session_path,],
+    ].each do |controller, create_token, host_key, route|
+      original_forgery_setting = controller.allow_forgery_protection
+      controller.allow_forgery_protection = true
+      host = ENV.fetch(host_key)
+      host!(host)
+      https!
+      token = send(create_token, authentication_epoch: 0)
+      token.update!(authentication_context: "normal") if token.is_a?(OperatorToken)
+      cookie = token.rotate_refresh_token!
+      cookies << Rack::Test::Cookie.new(
+        "#{AuthenticationCookieName.refresh}=#{Rack::Utils.escape(cookie)}", URI.parse("https://#{host}/"),
+      )
+      registration = token.dbsc_challenges.create!(
+        purpose: "registration", challenge: SecureRandom.hex(16), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+      )
+      path = public_send(route)
+      origin = "https://#{host}"
+      audience = "#{origin}#{path}"
+      proof = JWT.encode(
+        { "jti" => registration.challenge, "aud" => audience },
+        @ec_key, "ES256", { "typ" => "dbsc+jwt", "jwk" => @jwk.export },
+      )
+      headers = { "Origin" => origin, "Secure-Session-Response" => DbscHeaderSerializer.string(proof) }
+
+      [
+        headers.merge("Sec-Fetch-Site" => "cross-site"),
+        headers.merge("Sec-Fetch-Site" => "same-site"),
+        headers.merge("Sec-Fetch-Site" => "same-origin", "Origin" => "https://other.example"),
+        headers.merge("Sec-Fetch-Site" => nil),
+      ].each do |refused_headers|
+        post(path, headers: refused_headers)
+
+        assert_response :unprocessable_content
+        assert_not token.reload.binding_method_dbsc?
+        assert_not token.dbsc_credential
+        assert token.dbsc_challenges.exists?(purpose: "registration")
+      end
+
+      same_origin = { "Origin" => origin, "Sec-Fetch-Site" => "same-origin" }
+      post(path, headers: same_origin.merge("Secure-Session-Response" => DbscHeaderSerializer.string("invalid")))
+
+      assert_response :unprocessable_content
+      assert_not token.reload.binding_method_dbsc?
+      assert_not token.dbsc_credential
+      assert token.dbsc_challenges.exists?(purpose: "registration")
+
+      post(path, headers: headers.merge(same_origin))
+
+      assert_response :created
+      assert_predicate token.reload, :binding_method_dbsc?
+      original_digest = token.dbsc_credential.secret_digest
+      renewal_headers = same_origin.merge("Sec-Secure-Session-Id" => DbscHeaderSerializer.string(token.dbsc_session_id))
+
+      post(path, headers: renewal_headers.merge("Sec-Fetch-Site" => "cross-site"))
+
+      assert_response :unprocessable_content
+      assert_not token.dbsc_challenges.exists?(purpose: "renewal")
+      assert_equal original_digest, token.reload.dbsc_credential.secret_digest
+
+      post(path, headers: renewal_headers)
+
+      assert_response :forbidden
+      assert_predicate response.headers["Secure-Session-Challenge"], :present?
+      assert_not response.cookies.key?(AuthenticationCookieName.dbsc)
+      assert_equal original_digest, token.reload.dbsc_credential.secret_digest
+      renewal = token.dbsc_challenges.find_by!(purpose: "renewal")
+      renewal_proof = JWT.encode(
+        { "jti" => renewal.challenge, "aud" => audience },
+        @ec_key, "ES256", { "typ" => "dbsc+jwt" },
+      )
+      post(
+        path,
+        headers: renewal_headers.merge("Secure-Session-Response" => DbscHeaderSerializer.string(renewal_proof)),
+      )
+
+      assert_response :no_content
+      assert_not_equal original_digest, token.reload.dbsc_credential.secret_digest
+      assert_not token.dbsc_challenges.exists?(purpose: "renewal")
+    ensure
+      controller.allow_forgery_protection = original_forgery_setting
+    end
+  end
+
+  test "Visa App and Org retire the old endpoint and enforce the canonical audience" do
+    [
+      [:create_client_token, "PRIVATE_VISA_SERVICE_URL", "PRIVATE_VISA_STAFF_URL"],
+      [:create_operator_token, "PRIVATE_VISA_STAFF_URL", "PRIVATE_VISA_SERVICE_URL"],
+    ].each do |create_token, host_key, other_host_key|
+      host = ENV.fetch(host_key)
+      host!(host)
+      https!
+      token = send(create_token, authentication_epoch: 0)
+      token.update!(authentication_context: "normal") if token.is_a?(OperatorToken)
+      refresh = token.rotate_refresh_token!
+      cookies << Rack::Test::Cookie.new(
+        "#{AuthenticationCookieName.refresh}=#{Rack::Utils.escape(refresh)}", URI.parse("https://#{host}/"),
+      )
+      old_path = "/edge/v0/token/dbsc"
+      new_path = "/dbsc/session"
+      nonce = token.dbsc_challenges.create!(
+        purpose: "registration", challenge: SecureRandom.hex(16), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+      )
+      origin = "https://#{host}"
+      headers = { "Origin" => origin, "Sec-Fetch-Site" => "same-origin" }
+      old_proof = generate_dbsc_proof(challenge: nonce.challenge, audience: origin + old_path, jwk: @jwk.export)
+      old_headers = headers.merge("Secure-Session-Response" => DbscHeaderSerializer.string(old_proof))
+
+      post(old_path, headers: old_headers, as: :json)
+
+      assert_response :not_found
+      assert_not token.reload.binding_method_dbsc?
+      assert_nil token.dbsc_credential
+      assert token.dbsc_challenges.exists?(purpose: "registration")
+
+      post(new_path, headers: old_headers, as: :json)
+
+      assert_response :unprocessable_content
+      assert_equal "audience_mismatch", response.parsed_body.fetch("error_code")
+      assert_not token.reload.binding_method_dbsc?
+
+      proof = generate_dbsc_proof(challenge: nonce.challenge, audience: origin + new_path, jwk: @jwk.export)
+      post(new_path, headers: headers.merge("Secure-Session-Response" => DbscHeaderSerializer.string(proof)), as: :json)
+
+      assert_response :created
+      assert_equal origin + new_path, response.parsed_body.fetch("refresh_url")
+      session_id = token.reload.dbsc_session_id
+      headers["Sec-Secure-Session-Id"] = DbscHeaderSerializer.string(session_id)
+      credential_digest = token.reload.dbsc_credential.secret_digest
+      post(new_path, headers: headers, as: :json)
+
+      assert_response :forbidden
+      assert_predicate response.headers["Secure-Session-Challenge"], :present?
+      renewal = token.dbsc_challenges.find_by!(purpose: "renewal")
+      wrong_audiences = [origin + old_path, "https://#{ENV.fetch(other_host_key)}#{new_path}"]
+      wrong_audiences.each do |audience|
+        post(new_path, headers: renewal_headers(headers, renewal.challenge, audience), as: :json)
+
+        assert_response :unprocessable_content
+        assert_equal "audience_mismatch", response.parsed_body.fetch("error_code")
+        assert_equal credential_digest, token.reload.dbsc_credential.secret_digest
+        assert token.dbsc_challenges.exists?(purpose: "renewal")
+      end
+
+      post(new_path, headers: renewal_headers(headers, renewal.challenge, origin + new_path), as: :json)
+
+      assert_response :no_content
+      assert_not_equal credential_digest, token.reload.dbsc_credential.secret_digest
+      assert_not token.dbsc_challenges.exists?(purpose: "renewal")
+    end
+  end
+
   private
+
+  def renewal_headers(headers, challenge, audience)
+    proof = JWT.encode({ "jti" => challenge, "aud" => audience }, @ec_key, "ES256", { "typ" => "dbsc+jwt" })
+    headers.merge("Secure-Session-Response" => DbscHeaderSerializer.string(proof))
+  end
 
   def create_client_token(**attributes)
     device_session = client_device_sessions(:one)

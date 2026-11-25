@@ -3,6 +3,8 @@
 
 require "active_support/core_ext/integer/time"
 
+require_relative "../../lib/development_port"
+
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
 
@@ -145,9 +147,8 @@ Rails.application.configure do
 
   # Use Solid Queue in Development.
   config.active_job.queue_adapter = :solid_queue
-  # `reading` is mapped to the same `queue` database, not a replica: the queue database has no
-  # replica entry in config/database.yml, and Mission Control Jobs reads the queue through the
-  # reading role, which raises ConnectionNotDefined when only `writing` is declared.
+  # Mission Control Jobs reads the queue through the `reading` role, so map both Rails roles to
+  # the queue primary. Declaring both roles avoids ConnectionNotDefined.
   config.solid_queue.connects_to = { database: { writing: :queue, reading: :queue } }
 
   # Enable Gzip compression
@@ -197,9 +198,11 @@ Rails.application.configure do
       [origin.host, ("#{origin.host}:#{origin.port}" if origin.port != default_port)]
     end
 
+  localhost_tunnel_hosts += localhost_tunnel_hosts.map { |host| host.sub(/:\d+\z/, ":#{DevelopmentPort.value}") }
   config.hosts.concat(
     (localhost_tunnel_hosts + env_hosts).compact_blank.uniq,
   )
+  config.hosts << "flipper-access.umaxica.dev"
 
   # Local development container entry points, including the published host port 3001.
   config.hosts.concat(%w(visa.app.localhost visa.org.localhost))
@@ -208,15 +211,24 @@ Rails.application.configure do
   config.file_watcher = ActiveSupport::FileUpdateChecker
 
   ## Email Settings
-  config.action_mailer.delivery_method = :smtp
+  if ENV["ACCESS_DEVELOPMENT_EMAIL_FILE_DELIVERY"] == "1"
+    mail_directory = Rails.root.join("tmp/development-mail")
+    FileUtils.mkdir_p(mail_directory, mode: 0o700)
+    File.chmod(0o700, mail_directory)
+    config.action_mailer.delivery_method = :file
+    config.action_mailer.file_settings = { location: mail_directory.to_s }
+    config.action_mailer.logger = nil
+  else
+    config.action_mailer.delivery_method = :smtp
+  end
   config.action_mailer.show_previews = false
   # Match the dev Auth surface private origin. `sign.app.localhost` predates the Sign ->
   # Auth surface rename and resolves nowhere: compose.yaml publishes no `sign.*` alias and
   # config.hosts has no such entry, so mail links built here were unreachable. Production
   # uses the configured Auth app host. Puma serves on 3000.
-  config.action_mailer.default_url_options = { host: "auth.app.localhost", port: 3000 }
+  config.action_mailer.default_url_options = { host: "auth.app.localhost", port: DevelopmentPort.value }
   config.action_mailer.smtp_settings = {
-    address: "email-smtp.#{ENV.fetch("AWS_SES_REGION", "ap-northeast-1")}.amazonaws.com",
+    address: "email-smtp.#{ENV.fetch("AWS_SES_REGION")}.amazonaws.com",
     user_name: Rails.app.creds.option(:AWS_SES_SMTP_USERNAME),
     password: Rails.app.creds.option(:AWS_SES_SMTP_PASSWORD),
     port: 465,
@@ -227,8 +239,6 @@ Rails.application.configure do
     read_timeout: 10,
   }
 
-  # Serve Vite's auto-built files from public/vite-dev when the Vite dev server
-  # is not the active asset host for a request.
   config.public_file_server.enabled = true
 
   # SMS Provider Configuration - Use test provider in development

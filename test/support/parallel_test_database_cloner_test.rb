@@ -10,13 +10,13 @@ class ParallelTestDatabaseClonerTest < ActiveSupport::TestCase
     task = ParallelTestDatabaseCloner.clone_task(
       stamped,
       source: "test_com_principal_db",
-      clone: "test_com_principal_replica_db",
+      clone: "test_op_base_app_db_0",
       sha: "schema-sha",
     )
 
     assert_equal(
       { source: "test_com_principal_db",
-        clone: "test_com_principal_replica_db",
+        clone: "test_op_base_app_db_0",
         sha: "schema-sha",
         clone_exists: false, },
       task,
@@ -26,13 +26,13 @@ class ParallelTestDatabaseClonerTest < ActiveSupport::TestCase
   test "clone_task rebuilds an existing clone whose stamped sha differs" do
     stamped = {
       "test_com_principal_db" => nil,
-      "test_com_principal_replica_db" => "old-sha",
+      "test_op_base_app_db_0" => "old-sha",
     }
 
     task = ParallelTestDatabaseCloner.clone_task(
       stamped,
       source: "test_com_principal_db",
-      clone: "test_com_principal_replica_db",
+      clone: "test_op_base_app_db_0",
       sha: "schema-sha",
     )
 
@@ -43,13 +43,13 @@ class ParallelTestDatabaseClonerTest < ActiveSupport::TestCase
   test "clone_task skips a clone whose stamped sha matches" do
     stamped = {
       "test_com_principal_db" => nil,
-      "test_com_principal_replica_db" => "schema-sha",
+      "test_op_base_app_db_0" => "schema-sha",
     }
 
     assert_nil ParallelTestDatabaseCloner.clone_task(
       stamped,
       source: "test_com_principal_db",
-      clone: "test_com_principal_replica_db",
+      clone: "test_op_base_app_db_0",
       sha: "schema-sha",
     )
   end
@@ -57,13 +57,13 @@ class ParallelTestDatabaseClonerTest < ActiveSupport::TestCase
   test "clone_task rebuilds every run when the schema dump sha is unavailable" do
     stamped = {
       "test_com_principal_db" => nil,
-      "test_com_principal_replica_db" => "anything",
+      "test_op_base_app_db_0" => "anything",
     }
 
     task = ParallelTestDatabaseCloner.clone_task(
       stamped,
       source: "test_com_principal_db",
-      clone: "test_com_principal_replica_db",
+      clone: "test_op_base_app_db_0",
       sha: nil,
     )
 

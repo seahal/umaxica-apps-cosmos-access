@@ -27,6 +27,18 @@ module Jit
           assert_equal @public_jwk, parsed.fetch("kid-1")
         end
 
+        test "accepts RS256 only when a Visa OP key collection requests that algorithm" do
+          rs256_jwk = JitSecurityJwtJwk.export_public(@key, kid: "visa-rs256-kid", algorithm: "RS256")
+
+          assert_raises(JitSecurityJwtJwks::Error) do
+            JitSecurityJwtJwks.parse_public_collection(JSON.generate(keys: [rs256_jwk]))
+          end
+          assert_equal rs256_jwk,
+                       JitSecurityJwtJwks.parse_public_collection(
+                         JSON.generate(keys: [rs256_jwk]), algorithm: "RS256",
+                       ).fetch("visa-rs256-kid")
+        end
+
         test "rejects ES384 EC keys for client assertions" do
           ec_key = OpenSSL::PKey::EC.generate("secp384r1")
           external_jwk = JWT::JWK.new(ec_key, kid: "governance-es384").export.stringify_keys

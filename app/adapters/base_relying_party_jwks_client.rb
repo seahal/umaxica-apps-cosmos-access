@@ -19,14 +19,18 @@ class BaseRelyingPartyJwksClient
   KID_PATTERN = /\A[\x21-\x7E]{1,#{MAX_KID_LENGTH}}\z/o
 
   class JwksUnavailable < StandardError; end
+
   class UnknownKid < StandardError; end
+
   class InvalidKeySet < StandardError; end
+
   class JwksBodyTooLarge < StandardError; end
 
   def initialize(surface:, cache: Rails.cache, fetcher: nil)
-    @jwks_uri = JWKS_URI_BY_SURFACE.fetch(surface.to_s) do
-      raise ArgumentError, "unsupported Base RP JWKS surface"
-    end
+    @jwks_uri =
+      JWKS_URI_BY_SURFACE.fetch(surface.to_s) do
+        raise ArgumentError, "unsupported Base RP JWKS surface"
+      end
     @cache = cache
     @fetcher = fetcher || method(:fetch_jwks)
   end
@@ -85,39 +89,40 @@ class BaseRelyingPartyJwksClient
 
     entries = document.stringify_keys["keys"]
     unless entries.is_a?(Array) && entries.any? && entries.size <= MAX_JWKS_KEYS
-      raise InvalidKeySet, "Base RP JWKS key count is outside 1..#{MAX_JWKS_KEYS}"
+      raise InvalidKeySet, "invalid_jwks_key_count: expected 1..#{MAX_JWKS_KEYS}"
     end
 
     seen_kids = Set.new
-    keys = entries.filter_map do |entry|
-      raise InvalidKeySet, "Base RP JWKS entry must be an object" unless entry.is_a?(Hash)
+    keys =
+      entries.filter_map do |entry|
+        raise InvalidKeySet, "Base RP JWKS entry must be an object" unless entry.is_a?(Hash)
 
-      source = entry.stringify_keys
-      kid = source["kid"]
-      unless valid_kid?(kid) && seen_kids.add?(kid)
-        raise InvalidKeySet, "Base RP JWKS key id is invalid or duplicated"
-      end
-      if JitSecurityJwtJwk::PRIVATE_FIELDS.any? { |field| source.key?(field) }
-        raise InvalidKeySet, "Base RP JWKS must not publish private key material"
-      end
+        source = entry.stringify_keys
+        kid = source["kid"]
+        unless valid_kid?(kid) && seen_kids.add?(kid)
+          raise InvalidKeySet, "Base RP JWKS key id is invalid or duplicated"
+        end
+        if JitSecurityJwtJwk::PRIVATE_FIELDS.any? { |field| source.key?(field) }
+          raise InvalidKeySet, "Base RP JWKS must not publish private key material"
+        end
 
-      case source["use"]
-      when "enc"
-        next
-      when "sig"
-        # This client verifies signed responses. Encryption keys have a separate consumer.
-      else
-        raise InvalidKeySet, "Base RP JWKS key use is unsupported"
-      end
+        case source["use"]
+        when "enc"
+          next
+        when "sig"
+          # This client verifies signed responses. Encryption keys have a separate consumer.
+        else
+          raise InvalidKeySet, "Base RP JWKS key use is unsupported"
+        end
 
-      if source.key?("key_ops") && source["key_ops"] != ["verify"]
-        raise InvalidKeySet, "Base RP JWKS key operations must be verification-only"
-      end
+        if source.key?("key_ops") && source["key_ops"] != ["verify"]
+          raise InvalidKeySet, "Base RP JWKS key operations must be verification-only"
+        end
 
-      JitSecurityJwtJwk.normalize_public(source)
-    rescue JitSecurityJwtJwk::Error => e
-      raise InvalidKeySet, "Base RP JWKS public signing key is invalid: #{e.class.name}"
-    end
+        JitSecurityJwtJwk.normalize_public(source)
+      rescue JitSecurityJwtJwk::Error => e
+        raise InvalidKeySet, "Base RP JWKS public signing key is invalid: #{e.class.name}"
+      end
 
     raise InvalidKeySet, "Base RP JWKS does not contain a signing key" if keys.empty?
 
@@ -135,13 +140,15 @@ class BaseRelyingPartyJwksClient
       require_https: true,
     )
     body = +""
-    response = connection.get(uri) do |request|
-      request.options.on_data = lambda do |chunk, received_bytes, _environment|
-        raise JwksBodyTooLarge if received_bytes > MAX_JWKS_BYTES
+    response =
+      connection.get(uri) do |request|
+        request.options.on_data =
+          lambda do |chunk, received_bytes, _environment|
+            raise JwksBodyTooLarge if received_bytes > MAX_JWKS_BYTES
 
-        body << chunk
+            body << chunk
+          end
       end
-    end
     raise JwksUnavailable, "Base RP JWKS endpoint returned an unsuccessful response" unless response.success?
 
     if body.empty?

@@ -41,10 +41,21 @@ counts as a UMAXICA surface versus an external RP.
    direct protocol redirects, not through Jump or Away. Away remains a separately designed gateway
    for user-initiated external navigation.
 
+6. **Amendment (2026-11-25): the OpenID Foundation Conformance Suite is admitted as an external
+   RP outside production only.** Owner decision in conversation on 2026-11-25. The suite
+   (`https://www.certification.openid.net`) acts as the RP in OIDC and FAPI 2.0 conformance plans,
+   so those plans cannot run without a registered client. The registration is limited to two
+   clients (`oidf-conformance-1`, `oidf-conformance-2`), Visa App realm, `private_key_jwt`, PAR and
+   DPoP as for every client, with exact redirect and post-logout URIs under the configured suite
+   alias. It exists only while `OIDC_CONFORMANCE_SUITE_ALIAS` is set, and setting it in production
+   stops the boot. This does not admit any other external RP and does not change decisions 1-5 for
+   production.
+
 ## Consequences
 
 - Client registration stays limited to first-party clients on the three TLDs; registering an
-  external client is out of contract until a later ADR.
+  external client is out of contract until a later ADR. The one exception is the non-production
+  conformance registration in decision 6.
 - Requirements written for external RPs (direct redirects, public-network Back-Channel Logout
   delivery, library compatibility) remain design constraints for extensibility, not commitments to
   operate an external RP.

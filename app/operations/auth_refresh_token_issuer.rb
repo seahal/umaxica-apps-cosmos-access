@@ -71,6 +71,14 @@ class AuthRefreshTokenIssuer
 
         return failure(:inactive_token, token: token) unless device.usable?
 
+        # The digest has been authenticated and the device -> token lock order is held. A rotated
+        # root is replay evidence independent of its former DBSC, legacy, unbound, or DPoP binding;
+        # only a current root proceeds to binding and idle preconditions.
+        if token.rotated_at.present?
+          stop_replayed_device!(device, token)
+          return failure(:refresh_token_reuse_detected, token: token)
+        end
+
         @precondition&.call(token)
         rotation = @token_class.rotate_refresh!(presented_refresh_digest: @token_class.digest_refresh_token(verifier))
         case rotation.fetch(:status)

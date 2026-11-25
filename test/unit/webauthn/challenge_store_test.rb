@@ -17,24 +17,21 @@ module Webauthn
       @store = Webauthn::ChallengeStore.new(@session)
     end
 
-    test "issue and consume round-trips the challenge with full binding" do
+    test "issue and consume round-trips the challenge with full binding and removes empty container" do
       id = @store.issue!(challenge: "raw-challenge", purpose: :authentication, **APP_BINDING)
 
       assert_equal "raw-challenge", @store.consume!(id, purpose: :authentication, **APP_BINDING)
+      assert_not @session.key?(Webauthn::ChallengeStore::SESSION_KEY)
     end
 
-    test "discard removes a challenge idempotently without changing another challenge" do
+    test "discard removes the active challenge idempotently and removes empty container" do
       discarded = @store.issue!(challenge: "discarded", purpose: :authentication, **APP_BINDING)
-      retained = @store.issue!(challenge: "retained", purpose: :authentication, **APP_BINDING)
 
       @store.discard(discarded)
       @store.discard(discarded)
       @store.discard("")
 
-      entries = @session.fetch(Webauthn::ChallengeStore::SESSION_KEY)
-
-      assert_not entries.key?(discarded)
-      assert_equal "retained", entries.fetch(retained).fetch("challenge")
+      assert_not @session.key?(Webauthn::ChallengeStore::SESSION_KEY)
     end
 
     test "a challenge is one-time use" do
@@ -43,6 +40,76 @@ module Webauthn
 
       assert_raises(Webauthn::ChallengeStore::ChallengeNotFoundError) do
         @store.consume!(id, purpose: :authentication, **APP_BINDING)
+      end
+    end
+
+    test "the App FAPI ledger refuses a replay from a second copy of the browser session" do
+      id = @store.issue!(challenge: "raw-challenge", purpose: :authentication, durable: true, **APP_BINDING)
+      copied_session = @session.deep_dup
+      other_store = Webauthn::ChallengeStore.new(copied_session)
+
+      assert_raises(Webauthn::ChallengeStore::ChallengeBindingMismatchError) do
+        other_store.consume_app_fapi!(id, purpose: :authentication, **APP_BINDING.merge(actor_global_key: "client:2"))
+      end
+      assert_equal "raw-challenge", @store.consume_app_fapi!(id, purpose: :authentication, **APP_BINDING)
+      assert_raises(Webauthn::ChallengeStore::ChallengeNotFoundError) do
+        other_store.consume_app_fapi!(id, purpose: :authentication, **APP_BINDING)
+      end
+    end
+
+    test "App sign-in consumes the selected identity fixed at issuance" do
+      id = @store.issue!(
+        challenge: "raw-challenge", purpose: :authentication, durable: true,
+        selected_identity_key: "app:subject-a", **APP_BINDING,
+      )
+
+      consumed = @store.consume_fapi!(
+        id, purpose: :authentication, require_selected_identity: true, **APP_BINDING,
+      )
+
+      assert_equal "raw-challenge", consumed.challenge
+      assert_equal "app:subject-a", consumed.selected_identity_key
+    end
+
+    test "a replacement App challenge does not retarget the previous challenge" do
+      first = @store.issue!(
+        challenge: "first", purpose: :authentication, durable: true,
+        selected_identity_key: "app:subject-a", **APP_BINDING,
+      )
+      second = @store.issue!(
+        challenge: "second", purpose: :authentication, durable: true,
+        selected_identity_key: "app:subject-b", **APP_BINDING,
+      )
+
+      assert_raises(Webauthn::ChallengeStore::ChallengeNotFoundError) do
+        @store.consume_fapi!(first, purpose: :authentication, require_selected_identity: true, **APP_BINDING)
+      end
+      consumed = @store.consume_fapi!(
+        second, purpose: :authentication, require_selected_identity: true, **APP_BINDING,
+      )
+
+      assert_equal "second", consumed.challenge
+      assert_equal "app:subject-b", consumed.selected_identity_key
+    end
+
+    test "Org rejects a copied-cookie replay without writing an App receipt" do
+      binding = APP_BINDING.merge(surface: :org, actor_global_key: "org:1")
+      id = @store.issue!(challenge: "raw-challenge", purpose: :authentication, durable: true, **binding)
+      copy = Webauthn::ChallengeStore.new(@session.deep_dup)
+
+      assert_no_difference("SecurityConsumedJti.count") do
+        assert_equal "raw-challenge", @store.consume_fapi!(id, purpose: :authentication, **binding)
+        assert_raises(Webauthn::ChallengeStore::ChallengeNotFoundError) do
+          copy.consume_fapi!(id, purpose: :authentication, **binding)
+        end
+      end
+    end
+
+    test "pre-cutover browser challenges cannot be claimed by the App FAPI path" do
+      id = @store.issue!(challenge: "raw-challenge", purpose: :authentication, **APP_BINDING)
+
+      assert_raises(Webauthn::ChallengeStore::ChallengeNotFoundError) do
+        @store.consume_app_fapi!(id, purpose: :authentication, **APP_BINDING)
       end
     end
 
@@ -189,16 +256,16 @@ module Webauthn
       end
     end
 
-    test "session keeps at most the challenge limit and evicts the oldest" do
+    test "issuing a new challenge replaces the previous challenge instead of stacking" do
       first = @store.issue!(challenge: "c0", purpose: :authentication, **APP_BINDING)
-      (Webauthn::ChallengeStore::MAX_CHALLENGES_PER_SESSION - 1).times do |i|
-        @store.issue!(challenge: "c#{i + 1}", purpose: :authentication, **APP_BINDING)
-      end
-      @store.issue!(challenge: "overflow", purpose: :authentication, **APP_BINDING)
+      second = @store.issue!(challenge: "c1", purpose: :authentication, **APP_BINDING)
 
+      assert_equal 1, @session.fetch(Webauthn::ChallengeStore::SESSION_KEY).size
       assert_raises(Webauthn::ChallengeStore::ChallengeNotFoundError) do
         @store.consume!(first, purpose: :authentication, **APP_BINDING)
       end
+      assert_equal "c1", @store.consume!(second, purpose: :authentication, **APP_BINDING)
+      assert_not @session.key?(Webauthn::ChallengeStore::SESSION_KEY)
     end
   end
 end

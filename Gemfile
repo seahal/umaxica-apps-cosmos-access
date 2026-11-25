@@ -2,7 +2,7 @@
 
 source "https://rubygems.org", cooldown: 3
 
-ruby "4.0.9"
+ruby "4.0.10"
 
 # Type signatures for Ruby libraries.
 gem "rbs", "~> 4.0", require: false
@@ -18,27 +18,15 @@ gem "rake"
 gem "rack"
 # Rack request timeout protection.
 gem "rack-timeout", group: %i(development production)
-# Rack CORS middleware.
-gem "rack-cors"
 # Puma application server.
 gem "puma"
 # PostgreSQL database adapter.
 gem "pg"
 # gem "activerecord-tenant-level-security"
-# Counter cache maintenance helpers.
-gem "counter_culture"
 # SQL query annotations for request tracing.
 gem "marginalia"
-# Model translation support.
-gem "mobility"
-# Money and currency handling for Rails models.
-gem "money-rails"
 # Safe migration guardrails.
 gem "strong_migrations"
-# PostgreSQL full-text search helpers.
-gem "pg_search"
-# PostgreSQL database inspection helpers.
-gem "rails-pg-extras", require: false
 # Redis client.
 gem "hiredis-client"
 gem "redis"
@@ -47,9 +35,7 @@ gem "redis"
 # depends on it directly via OutboundHttp::Connection.
 gem "faraday"
 # JSON response builder.
-gem "jbuilder"
-# OpenStruct standard library dependency.
-gem "ostruct"
+gem "jbuilder", require: false
 # Windows and JRuby time zone data.
 gem "tzinfo-data", platforms: %i(windows jruby)
 # Bootsnap boot cache.
@@ -83,7 +69,7 @@ gem "action_policy"
 # WebAuthn FIDO2 authentication.
 gem "webauthn"
 # TOTP generation and verification.
-gem "rotp"
+gem "rotp", require: false
 # QR code generation.
 gem "rqrcode", require: false
 # OmniAuth core middleware.
@@ -100,42 +86,20 @@ gem "omniauth-rails_csrf_protection"
 gem "openid_connect"
 # JSON Web Token support.
 gem "jwt"
-# Web Push notification support.
-gem "web-push", require: false
 # Notification orchestration across delivery channels.
 gem "noticed", "~> 3.0"
 # Solid Queue backend.
 gem "solid_queue"
-# Turbo Rails integration.
-gem "turbo-rails"
-# Stimulus Rails integration.
-gem "stimulus-rails"
-# Rails-first surfaces use Importmap without changing the Vite Rails stack.
-gem "importmap-rails"
-# Inertia Rails adapter.
-gem "inertia_rails"
-# Vite Rails integration.
-gem "vite_rails"
 # Pagination helpers.
 gem "pagy"
 # Nanoid identifier generation.
 gem "nanoid"
 # Soft deletion support.
 gem "discard"
-# Store-backed attribute helpers.
-gem "store_attribute"
-# Store-backed model objects.
-gem "store_model"
-# Stripe API client.
-gem "stripe", require: false
 # log
 gem "lograge"
 # json
 gem "json-canonicalization"
-# ?
-gem "mcp"
-gem "rubydex", require: false
-gem "svix"
 
 # Switch
 # Sourced from git rather than the 1.4.2 release: that release calls
@@ -204,6 +168,8 @@ group :development, :test do
 end
 
 group :test do
+  # OpenStruct is used only by test helpers and fixtures.
+  gem "ostruct"
   # Mutation testing for Minitest.
   gem "mutant-minitest", require: false
   # Browser and integration testing DSL.
@@ -258,10 +224,7 @@ group :development do
   # Duplicate code detector.
   gem "flay", require: false
   # erd for rails
-  # Use the local fork until voormedia/rails-erd accepts the scoped connection fix; 2.2.0 calls
-  # the deprecated ActiveRecord::Base.connection and fails under permanent_connection_checkout.
-  # FIXME: use rubygem's code.
-  gem "rails-erd", path: "vendor/fork/rails-erd", require: false
+  gem "rails-erd", require: false
   gem "ruby-graphviz", require: false
 end
 

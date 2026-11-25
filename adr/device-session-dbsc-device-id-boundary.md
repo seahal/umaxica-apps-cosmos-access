@@ -10,6 +10,14 @@ Accepted (2026-05-20)
 > device/session listing, compromise state, and step-up freshness. `sign/id` must not issue,
 > refresh, rotate, revoke, list, or display user sessions.
 
+## Visa DBSC ownership amendment (2026-11-22)
+
+The owner approved the Visa root as the DBSC binding authority for App and Org. This amends
+the Device Session DBSC ownership and enforcement in rules 9 and 10 below for Visa. Device
+Session still owns the stable session identity and current-root pointer. Its historical DBSC
+columns remain in the database. See the
+[DBSC scope and refresh decision](dbsc-scope-authentication-refresh-tokens.md).
+
 ## Context
 
 Auth session state previously treated the surface token row (`ClientToken` / `OperatorToken` /

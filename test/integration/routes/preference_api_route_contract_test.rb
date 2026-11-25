@@ -25,12 +25,11 @@ class PreferenceApiRouteContractTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "auth email OTP entry stays routed to the unavailable ceremony boundary" do
-    recognized = Rails.application.routes.recognize_path(
-      "http://#{AUTH_HOSTS.fetch("app")}/web/v0/in/email/otp",
-      method: :post,
-    )
-
-    assert_equal "auth/app/unavailable_ceremonies", recognized[:controller]
+  test "auth no longer routes the legacy email OTP API" do
+    assert_raises(ActionController::RoutingError) do
+      Rails.application.routes.recognize_path(
+        "http://#{AUTH_HOSTS.fetch("app")}/web/v0/in/email/otp", method: :post,
+      )
+    end
   end
 end

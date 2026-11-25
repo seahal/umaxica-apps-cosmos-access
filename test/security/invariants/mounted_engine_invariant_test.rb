@@ -27,7 +27,6 @@ module Security
       FORBIDDEN_MOUNT_PATHS = %w(
         /rails/db
         /rails/performance
-        /_inertia/devtools
         /blazer
         /pghero
       ).freeze
@@ -46,11 +45,9 @@ module Security
 
       test "no unauthenticated admin engine path can be recognized outside development" do
         FORBIDDEN_MOUNT_PATHS.each do |forbidden_path|
-          probe_path = (forbidden_path == "/_inertia/devtools") ? "#{forbidden_path}/entries" : forbidden_path
-
           assert_raises(ActionController::RoutingError, forbidden_path) do
             Rails.application.routes.recognize_path(
-              "https://#{ENV.fetch("PUBLIC_AUTH_SERVICE_URL")}#{probe_path}", method: :get,
+              "https://#{ENV.fetch("PUBLIC_AUTH_SERVICE_URL")}#{forbidden_path}", method: :get,
             )
           end
         end

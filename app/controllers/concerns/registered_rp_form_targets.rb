@@ -29,6 +29,18 @@ module RegisteredRpFormTargets
     request.content_security_policy = policy
   end
 
+  def allow_base_step_up_form_targets!(realm:, via_visa: false)
+    origins =
+      AuthBoundaryAuthorityMap::BASE_STEP_UP_CALLBACK_PATHS.flat_map do |client_id, path|
+        registered = OidcClientRegistry.find!(client_id).redirect_uris_by_realm.fetch(realm, [])
+        registered.filter_map { |uri| registered_rp_origin(uri) if URI.parse(uri).path == path }
+      end
+    origins << OidcIssuer.for_resource_type(realm) if via_visa
+    policy = request.content_security_policy.clone
+    policy.form_action(:self, *origins.uniq)
+    request.content_security_policy = policy
+  end
+
   def registered_rp_origins(realm:, uri_kind:)
     origins =
       OidcClientRegistry.client_ids.flat_map do |client_id|

@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> Pending: verified Auth result at capacity
+    Pending --> Resolved: browser POST and available capacity or selected stops
+    Pending --> Cancelled: browser cancels before issuance
+    Pending --> Expired: deadline elapses and next admission retires the lease
+    Resolved --> [*]
+    Cancelled --> [*]
+    Expired --> [*]

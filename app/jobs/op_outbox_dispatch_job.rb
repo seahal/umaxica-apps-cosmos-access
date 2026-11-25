@@ -20,6 +20,8 @@ class OpOutboxDispatchJob < ApplicationJob
   BATCH_SIZE = 50
   LEASE = 30.seconds
   MAX_BACKOFF = 1.hour
+  ABANDONED_DELIVERY = "delivery_unknown"
+  SINGLE_ATTEMPT_CLIENTS = %w(base-app-ww base-org-ww).freeze
   # BX-4: a 413 and a redirect are stable endpoint misconfigurations for this fixed-size request.
   # Every other failure is retried until the participant deadline. Alert outcomes are logged at error.
   PERMANENT = %w(http_400 http_404 http_405 http_410 http_413 invalid_endpoint).freeze
@@ -27,17 +29,23 @@ class OpOutboxDispatchJob < ApplicationJob
 
   public
 
-  def perform
-    REALMS.each { |configuration| dispatch(configuration) }
+  def perform(realm: nil, stop_id: nil)
+    REALMS.each do |configuration|
+      next if realm && configuration.fetch(:realm) != realm
+
+      dispatch(configuration, stop_id:)
+    end
   end
 
   private
 
-  def dispatch(configuration)
+  def dispatch(configuration, stop_id:)
     realm = configuration.fetch(:realm)
     participant_class = configuration.fetch(:participant_class)
-    expire_overdue(participant_class)
-    lease(participant_class).each do |participant|
+    scope = stop_id ? participant_class.where(stop_id:) : participant_class.all
+    expire_overdue(participant_class, scope)
+    finalize_abandoned_attempts(participant_class, scope)
+    lease(participant_class, scope).each do |participant|
       next unless renew_lease(participant_class, participant)
 
       outcome = OidcBackchannelLogoutClient.call(
@@ -50,10 +58,13 @@ class OpOutboxDispatchJob < ApplicationJob
 
   def pending_id = OpAuthorityStopReference.participant_status_id("pending")
 
-  def lease(participant_class)
+  def lease(participant_class, scope)
     participant_class.transaction do
       now = participant_class.database_now
-      rows = participant_class.lock("FOR UPDATE SKIP LOCKED")
+      # The claim increments delivery_attempts before HTTP. A crashed Base attempt cannot be reclaimed.
+      unattempted_or_retryable = scope.where.not(client_id: SINGLE_ATTEMPT_CLIENTS)
+        .or(scope.where(delivery_attempts: 0))
+      rows = unattempted_or_retryable.lock("FOR UPDATE SKIP LOCKED")
         .where(status_id: pending_id).where(next_attempt_at: ..now).where(lease_expires_at: ..now)
         .where("deadline_at > ?", now)
         .order(:next_attempt_at).limit(BATCH_SIZE).to_a
@@ -62,12 +73,24 @@ class OpOutboxDispatchJob < ApplicationJob
   end
 
   # BX-10: past its deadline a pending participant is expired, not retried forever.
-  def expire_overdue(participant_class)
+  def expire_overdue(participant_class, scope)
     participant_class.transaction do
       now = participant_class.database_now
-      participant_class.lock("FOR UPDATE SKIP LOCKED").where(status_id: pending_id)
+      scope.lock("FOR UPDATE SKIP LOCKED").where(status_id: pending_id)
         .where(deadline_at: ..now).order(:deadline_at, :id).limit(BATCH_SIZE).each do |row|
         log_outcome(row, "expired", level: :warn) if row.expire_delivery_if_due!
+      end
+    end
+  end
+
+  def finalize_abandoned_attempts(participant_class, scope)
+    participant_class.transaction do
+      now = participant_class.database_now
+      scope.lock("FOR UPDATE SKIP LOCKED").where(status_id: pending_id, client_id: SINGLE_ATTEMPT_CLIENTS)
+        .where("delivery_attempts > 0").where(lease_expires_at: ..now)
+        .order(:lease_expires_at, :id).limit(BATCH_SIZE).each do |row|
+        row.record_delivery_result!(outcome: ABANDONED_DELIVERY)
+        log_outcome(row, ABANDONED_DELIVERY, level: :warn)
       end
     end
   end
@@ -92,11 +115,17 @@ class OpOutboxDispatchJob < ApplicationJob
       current = participant_class.lock.find(participant.id)
       next false unless current.status_id == pending_id && current.delivery_attempts == participant.delivery_attempts
 
+      if SINGLE_ATTEMPT_CLIENTS.include?(current.client_id) &&
+          current.lease_expires_at <= participant_class.database_now
+        next false
+      end
+
       current.renew_delivery_lease!(lease_seconds: LEASE.to_i)
     end
   end
 
   def retry_delay_seconds_for(participant, outcome)
+    return nil if SINGLE_ATTEMPT_CLIENTS.include?(participant.client_id)
     return nil if outcome == :acknowledged || permanent_outcome?(outcome)
 
     exponent = [participant.delivery_attempts, MAX_BACKOFF.to_i.bit_length].min

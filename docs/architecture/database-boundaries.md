@@ -33,8 +33,11 @@ Surface-owned database connections use `surface_role` names.
 | `com`   | `com_principal` | `op_base_com` | `com_zenith` | `com_signal` | `com_setting` |
 
 The OP authentication stores use the `op_base_*` names defined by `one.md` section 5.2. This is the
-current exception to the generic `surface_role` ticket vocabulary; the corresponding replica keys
-are `op_base_app_replica`, `op_base_org_replica`, and `op_base_com_replica`.
+current exception to the generic `surface_role` ticket vocabulary.
+
+Each configured Access database has one primary connection. Abstract models map both Rails roles to
+that connection, so explicit `role: :reading` calls remain on the primary. Access defines no
+separate read-replica connection keys.
 
 Role meanings:
 

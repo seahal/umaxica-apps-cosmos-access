@@ -14,9 +14,8 @@ class DbscVerificationServiceTest < ActiveSupport::TestCase
       user_token_dbsc_status_id: ClientTokenDbscStatus::ACTIVE,
       dbsc_session_id: "session-1",
       dbsc_public_key: { "kty" => "EC" },
-      dbsc_challenge: "challenge-1",
-      dbsc_challenge_issued_at: Time.current,
     )
+    token.dbsc_challenges.create!(purpose: "renewal", challenge: "challenge-1", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     proof = JWT.encode(
       { "jti" => "challenge-1", "aud" => "https://test.host/verification", "iat" => Time.current.to_i },
@@ -45,9 +44,8 @@ class DbscVerificationServiceTest < ActiveSupport::TestCase
       user_token_dbsc_status_id: ClientTokenDbscStatus::ACTIVE,
       dbsc_session_id: "session-jwk",
       dbsc_public_key: JWT::JWK.new(private_key).export,
-      dbsc_challenge: "challenge-jwk",
-      dbsc_challenge_issued_at: Time.current,
     )
+    token.dbsc_challenges.create!(purpose: "renewal", challenge: "challenge-jwk", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     proof = JWT.encode(
       { "jti" => "challenge-jwk", "aud" => "https://test.host/verification", "iat" => Time.current.to_i },
@@ -83,7 +81,7 @@ class DbscVerificationServiceTest < ActiveSupport::TestCase
       result = DbscVerificationService.call(
         record: token,
         session_id: token.dbsc_session_id,
-        proof: dbsc_verification_proof(challenge: token.dbsc_challenge),
+        proof: dbsc_verification_proof(challenge: token.dbsc_challenges.find_by(purpose: "renewal").challenge),
       )
 
       assert_not result[:ok], "#{label}: must not verify"
@@ -114,8 +112,9 @@ class DbscVerificationServiceTest < ActiveSupport::TestCase
       user_token_dbsc_status_id: ClientTokenDbscStatus::ACTIVE,
       dbsc_session_id: "session-#{SecureRandom.hex(4)}",
       dbsc_public_key: stored_key,
-      dbsc_challenge: challenge,
-      dbsc_challenge_issued_at: Time.current,
+    )
+    token.dbsc_challenges.find_or_initialize_by(purpose: "renewal").update!(
+      challenge: challenge, expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
     )
     token
   end

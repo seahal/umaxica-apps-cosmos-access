@@ -146,7 +146,7 @@ class AuthenticationCurrentResourceResolverCoverageTest < ActiveSupport::TestCas
         def updated_columns
           @updated_columns
         end
-      end.new("sess-1", nil, 10.minutes.ago, 10.minutes.ago, 123, nil)
+      end.new("sess-1", nil, 10.minutes.ago, 10.minutes.ago, "123", nil)
 
     FakeTokenClass.token = token
 
@@ -176,7 +176,7 @@ class AuthenticationCurrentResourceResolverCoverageTest < ActiveSupport::TestCas
         def has_attribute?(name)
           %i(public_id oidc_jti last_used_at created_at subject_public_id device_session_id).include?(name.to_sym)
         end
-      end.new("sess-1", nil, 10.minutes.ago, 10.minutes.ago, 123, nil)
+      end.new("sess-1", nil, 10.minutes.ago, 10.minutes.ago, "123", nil)
 
     FakeTokenClass.token = token
 

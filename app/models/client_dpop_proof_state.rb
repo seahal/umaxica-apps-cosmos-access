@@ -30,6 +30,6 @@ class ClientDpopProofState < OpBaseAppRecord
   scope :active_at, ->(time) { where(arel_table[:expires_at].gt(time)) }
   validates :expires_at, presence: true
   validates :seen_at, presence: true
-  validates :jti, uniqueness: true, allow_nil: true
+  validates :jti, uniqueness: { scope: :jkt }, allow_nil: true
   validates :nonce, uniqueness: true, allow_nil: true
 end

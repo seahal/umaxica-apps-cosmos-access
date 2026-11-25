@@ -23,10 +23,10 @@ class StepUpAuditOutboxWriter
   private
 
   attr_reader :source_key, :event_type, :realm, :client_id, :subject_ref, :context_ref, :reason_code, :payload,
-              :occurred_at
+              :occurred_at, :session_id_digest
 
   def initialize(source_key:, event_type:, realm:, client_id:, subject_ref:, context_ref:, reason_code:, payload:,
-                 occurred_at: nil)
+                 occurred_at: nil, session_id_digest: nil)
     @source_key = source_key
     @event_type = event_type
     @realm = realm
@@ -36,6 +36,7 @@ class StepUpAuditOutboxWriter
     @reason_code = reason_code
     @payload = payload
     @occurred_at = occurred_at
+    @session_id_digest = session_id_digest
   end
 
   def nonempty_bounded_string?(value, maximum:)
@@ -77,7 +78,7 @@ class StepUpAuditOutboxWriter
   end
 
   def create_outbox!(model, pending_id)
-    model.create!(
+    attributes = {
       event_uuid: SecureRandom.uuid,
       event_type:,
       realm:,
@@ -88,7 +89,9 @@ class StepUpAuditOutboxWriter
       payload: payload.deep_stringify_keys,
       occurred_at: occurred_at || model.database_now,
       delivery_state_id: pending_id,
-    )
+    }
+    attributes[:session_id_digest] = session_id_digest unless session_id_digest.nil?
+    model.create!(attributes)
   end
 
   def enqueue_after_commit

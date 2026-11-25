@@ -1,0 +1,33 @@
+<%# Google and Apple buttons; rules and artwork: docs/reference/third-party-sign-in-button-requirements.md. %>
+<% flags = ExternalAuthentication::FlipperProviderAvailabilityAdapter::PROVIDER_FEATURE_NAMES %>
+<% google_available = FeatureFlags.enabled?(flags.fetch("google")) %>
+<% apple_available = FeatureFlags.enabled?(flags.fetch("apple")) %>
+<% if google_available || apple_available %>
+  <p class="auth-app-or"><%= t("sign.app.common.or") %></p>
+  <ul class="auth-app-social">
+    <% if google_available %>
+      <li>
+        <%= button_to google_path, method: :post, class: "social-google" do %>
+          <span class="social-google-g">
+            <picture>
+              <source srcset="/images/social/google_g_dark.svg" media="(prefers-color-scheme: dark)">
+              <img src="/images/social/google_g_light.svg" alt="" width="40" height="40">
+            </picture>
+          </span>
+          <span><%= google_label %></span>
+        <% end %>
+      </li>
+    <% end %>
+    <% if apple_available %>
+      <li>
+        <%= button_to apple_path, method: :post, class: "social-apple" do %>
+          <picture>
+            <source srcset="/images/social/apple_logo_black.svg" media="(prefers-color-scheme: dark)">
+            <img src="/images/social/apple_logo_white.svg" alt="" width="31" height="44">
+          </picture>
+          <span><%= apple_label %></span>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+<% end %>

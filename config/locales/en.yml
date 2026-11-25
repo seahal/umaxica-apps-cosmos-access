@@ -7,6 +7,7 @@ en:
     cancel: Cancel
     cancel_and_start: Cancel and start new verification
     connect: Connect
+    confirm: Confirm
     continue: Continue
     delete: Delete
     destroy: Delete
@@ -302,6 +303,7 @@ en:
     operator: Operator
     operator_token: Issuing operator root session
     option: Option
+    original_location: Original redirect URL
     org_enforcement_case_id: ORG enforcement case ID
     organization: Organization
     organization_id: Organization
@@ -457,10 +459,38 @@ en:
     app:
       sign:
         in:
+          resolution:
+            choose_sessions: Choose %{count} sessions to end so you can sign in on this device.
+            end_sessions_and_continue: End selected sessions and sign in
+            last_used: Last used %{time}.
+            cancel_description: Your other sessions will stay signed in.
+            capacity_available: You can continue signing in without ending any sessions.
+            continue: Continue sign-in
+            invalid: This sign-in has ended. Return to the service and sign in again.
+            selection_unavailable:
+              That session could not be ended. Review the available options and try again.
+            session_label: Session to end
+            session_option: Session %{number}, signed in %{created_at}
+            superseded: A newer sign-in replaced this one. Return to the service and sign in again.
+            title: Session limit reached
+            unavailable: Sessions are unavailable right now. Try again shortly.
           limitations:
             capacity_still_full: Session capacity is still full. Revoke another session to continue.
             invalid_or_expired: This sign-in limitation link is invalid or expired.
             revoke_failed: The session could not be revoked.
+    session_resolution:
+      cancel_description: Your other sessions will stay signed in.
+      capacity_available: You can continue signing in without ending any sessions.
+      choose_session: Choose one session to end so you can sign in on this device.
+      continue: Continue sign-in
+      end_and_continue: End session and sign in
+      invalid: This sign-in attempt is no longer available. Start again.
+      select_prompt: Select a session
+      selection_unavailable: That session could not be ended. Review the available options and try again.
+      session_label: Session to end
+      session_option: Session %{number}, signed in %{created_at}
+      title: Session limit reached
+      unavailable: Sessions are unavailable right now. Try again shortly.
   common:
     ok: OK
   controllers:
@@ -592,6 +622,7 @@ en:
     app:
     org:
   errors:
+    application_error: This request could not be completed.
     forbidden: "Access is forbidden."
     format: "%{attribute} %{message}"
     fqdn_availability:
@@ -950,8 +981,40 @@ en:
     turnstile_failed: Verification failed. Please try again.
     user_not_found: User not found. Please log in again.
   sign:
+    step_up:
+      choose_method: Choose a verification method
+      description: For your security, verify your identity before continuing with the action you requested.
+      title: Verify your identity
+    step_up_email:
+      title: "Use an email code"
+      contact: "Email address"
+      send_code: "Send code"
+    step_up_totp:
+      title: "Use an authenticator code"
+      authenticator: "Authenticator"
+      code: "Code"
+      verify: "Verify"
+    step_up_passkey:
+      already_registered: "This passkey is already registered on this device."
+      cancelled: "The passkey request was cancelled or timed out. You can try again."
+      checking: "Checking your passkey"
+      failed: "Could not verify your passkey. Try again."
+      input_error: "The passkey request could not be processed. Refresh and try again."
+      submit: "Submit verification"
+      title: "Verify with a passkey"
+      unsupported: "This browser does not support passkeys."
+      verified: "Passkey checked. Press the submit button."
+    step_up_completion:
+      title: "Reauthentication complete"
+      continue: "Continue"
     app:
       authentication:
+        identifier_fields:
+          email: Email address
+          telephone: Telephone number
+        operation_unavailable: This action is not available
+        sign_in_expired: Your sign-in session has expired. Return to the service you were using and start signing in again.
+        social_link_continue: Continue linking a sign-in account
         email:
           create:
             cooldown: Please wait and try again.
@@ -998,19 +1061,46 @@ en:
           page_title: Choose how to sign in
         passkey:
           new:
+            already_registered: "This passkey is already registered on this device."
+            cancelled: "The passkey request was cancelled or timed out. You can try again."
+            checking: "Checking your passkey"
             description: Use your device's security features for a faster and safer login.
+            failed: "Could not verify your passkey. Try again."
+            identifier_required: Enter your email address or telephone number to continue.
+            input_error: "The passkey request could not be processed. Refresh and try again."
             page_title: Sign in with a passkey
             pii_label: Email or telephone
             pii_placeholder: user@example.com or +81 90 1234 5678
             submit: Sign in using passkey
+            submit_assertion: Continue
+            unsupported: "This browser does not support passkeys."
+            verified: "Passkey checked. Press the submit button."
+          registration:
+            already_registered: "This passkey is already registered on this device."
+            begin: Create a passkey
+            checking: "Waiting for your authenticator"
+            cancelled: "The passkey request was cancelled or timed out. You can try again."
+            description: Create a passkey to add to your account.
+            failed: "Could not create a passkey. Try again."
+            input_error: "The passkey request could not be processed. Refresh and try again."
+            submit: Submit registration
+            telephone_description: Create a passkey to finish registering with your telephone number.
+            title: Register a passkey
+            unavailable: Passkey registration is unavailable. Start again from the beginning.
+            unsupported: "This browser does not support passkeys."
+            verified: "Passkey created. Press the submit button."
         recovery:
           new:
             description: Enter one of your saved recovery codes to regain access to your account.
             page_title: Use a recovery code
         secret:
+          create:
+            invalid: Please check your input and try again.
           identifier_label: Email address or phone number
           invalid: Unable to sign in.
           label: Secret
+          new:
+            page_title: Sign in with a secret
           submit: Sign in
           title: Secret Sign in
         secret_credential:
@@ -1030,6 +1120,18 @@ en:
             you_have_already_logged_in: You are already signed in.
       common:
         cancel: "Cancel"
+        cancel_confirmation:
+          confirm: Leave
+          description: Nothing you entered is saved, and you return to the service you came from.
+          keep: Stay
+          title: Leave this step?
+        footer:
+          copyright: "© %{year} %{brand}"
+        or: or
+        switch:
+          label: Sign up or sign in
+          sign_in: Sign in
+          sign_up: Sign up
       in:
         bulletins:
           forbidden: You are not authorized to access this page.
@@ -1123,6 +1225,9 @@ en:
             turnstile_validation_failed: Security verification failed. Please try again.
             verification_code_sent: Verification code has been sent to your email address.
           edit:
+            code_instructions:
+              Enter the code from your email. If it does not arrive, wait a moment and request
+              another code.
             return_page: Back
             session_expired: Your session has expired. Please start over.
           flow:
@@ -1557,6 +1662,7 @@ en:
     default_user_name: User
     org:
       authentication:
+        operation_unavailable: This action is not available.
         email:
           create:
             email_not_found: We couldn't find an account matching that email address.
@@ -1647,12 +1753,20 @@ en:
           page_title: Choose how to sign in
         passkey:
           new:
-            description: Use the staff ID and your passkey to sign in securely.
+            already_registered: "This passkey is already registered on this device."
+            cancelled: "The passkey request was cancelled or timed out. You can try again."
+            checking: "Checking your passkey"
+            description: Use your passkey to sign in securely.
+            failed: "Could not verify your passkey. Try again."
             identifier_label: ID
             identifier_placeholder: Enter the staff ID
+            input_error: "The passkey request could not be processed. Refresh and try again."
             page_title: Sign in with passkey
             secret_credential: Lost your passkey? Use your secret instead
             submit: Sign in with passkey
+            submit_assertion: Continue
+            unsupported: "This browser does not support passkeys."
+            verified: "Passkey checked. Press the submit button."
         recovery:
           new:
             description: Enter one of your saved recovery codes to regain access to your account.

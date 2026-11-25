@@ -34,6 +34,26 @@ class OidcIssuerTest < ActiveSupport::TestCase
     assert_equal "surface:VISA_ORG", OidcIssuer.jwt_issuer_id_for_resource_type("operator")
   end
 
+  test "ID Token issuer ids select the explicit signing algorithm within each Visa realm" do
+    assert_equal "surface:VISA_APP",
+                 OidcIssuer.jwt_issuer_id_for_id_token(resource_type: "client", algorithm: "PS256")
+    assert_equal "oidc_rs256:VISA_APP",
+                 OidcIssuer.jwt_issuer_id_for_id_token(resource_type: "client", algorithm: "RS256")
+    assert_equal "surface:VISA_ORG",
+                 OidcIssuer.jwt_issuer_id_for_id_token(resource_type: "operator", algorithm: "PS256")
+    assert_equal "oidc_rs256:VISA_ORG",
+                 OidcIssuer.jwt_issuer_id_for_id_token(resource_type: "operator", algorithm: "RS256")
+  end
+
+  test "ID Token issuer ids reject algorithms outside the explicit two-algorithm set" do
+    assert_raises(ArgumentError) do
+      OidcIssuer.jwt_issuer_id_for_id_token(resource_type: "client", algorithm: "ES256")
+    end
+    assert_raises(ArgumentError) do
+      OidcIssuer.jwt_issuer_id_for_id_token(resource_type: "visitor", algorithm: "RS256")
+    end
+  end
+
   test "resource type aliases use their canonical issuer hosts and namespaces" do
     hosts = HostSet.new("app.example", "org.example")
 
@@ -70,12 +90,12 @@ class OidcIssuerTest < ActiveSupport::TestCase
   end
 
   test "resource type values outside the app and org contract are refused" do
-    [nil, "", "unknown", "visitor", "customer"].each do |resource_type|
+    [nil, "", "unknown", "visitor", "customer", "corporate", "com"].each do |resource_type|
       assert_raises(ArgumentError) { OidcIssuer.host_for_resource_type(resource_type) }
       assert_raises(ArgumentError) { OidcIssuer.jwt_issuer_id_for_resource_type(resource_type) }
     end
 
-    [nil, "", "unknown", "visitor", "customer"].each do |resource_type|
+    [nil, "", "unknown", "visitor", "customer", "corporate", "com"].each do |resource_type|
       assert_raises(ArgumentError) do
         OidcIssuer.resource_type_for_client(Struct.new(:resource_type).new(resource_type))
       end

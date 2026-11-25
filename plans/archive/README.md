@@ -26,3 +26,4 @@ implementation took its shape.
 | 0001       | [OP/RP separation](0001-op-rp-separation/README.md) |
 | 0002       | [Authentication cycle 2026-10](0002-authentication-cycle-2026-10/README.md) |
 | 0003       | [Authentication handoff work logs](0003-authentication-handoff-work-logs/README.md) |
+| 0004       | [Closed backlog entries 2026-11](0004-closed-backlog-2026-11/README.md) |

@@ -37,9 +37,10 @@ class OpBrowserSessionResolver
       SecurityJwtAuthAccessTokenCodec.resource_type_scope_matches?(payload, resource_type)
     return failure(:invalid_dpop) unless dpop_valid?(payload)
 
-    root, device = resolve_session(payload)
-    return failure(:inactive_session) unless root&.active_status? && device&.usable?
-    return failure(:stale_root) unless device.current_refresh_token_id == root.id
+    root, device, stale_authentication_epoch = resolve_session(payload)
+    failure_reason = session_failure_reason(root, device, stale_authentication_epoch)
+    return failure(failure_reason) if failure_reason
+
     return failure(:subject_mismatch) unless owner_matches?(root, device, payload)
     return failure(:binding_mismatch) unless binding_matches?(root, device, payload)
     return failure(:jti_mismatch) unless jti_matches?(root, payload)
@@ -86,9 +87,36 @@ class OpBrowserSessionResolver
           root = root_for_protocol_identifier(sid)
           device = device_class.find_by(id: root.device_session_id) if root
         end
-        [root, device]
+        [root, device, root && below_authority_stop_cutoff?(root)]
       end
     end
+  end
+
+  def below_authority_stop_cutoff?(root)
+    cutoff_epoch = authority_stop_epoch_cutoff_model.joins(:stop).where(
+      authority_stop_model.table_name => {
+        principal_public_id: root.subject_public_id,
+        scope_id: OpAuthorityStopReference.scope_id("all_roots_of_principal"),
+      },
+    ).maximum(:cutoff_epoch)
+
+    cutoff_epoch && root.authentication_epoch < cutoff_epoch
+  end
+
+  def session_failure_reason(root, device, stale_authentication_epoch)
+    return :inactive_session unless root&.active_status? && device&.usable?
+    return :stale_root unless device.current_refresh_token_id == root.id
+    return :stale_authentication_epoch if stale_authentication_epoch
+
+    nil
+  end
+
+  def authority_stop_model
+    (resource_type == "client") ? OpAppAuthorityStop : OpOrgAuthorityStop
+  end
+
+  def authority_stop_epoch_cutoff_model
+    (resource_type == "client") ? OpAppAuthorityStopEpochCutoff : OpOrgAuthorityStopEpochCutoff
   end
 
   def root_for_protocol_identifier(sid)

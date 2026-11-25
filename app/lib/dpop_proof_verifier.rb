@@ -4,8 +4,18 @@
 require "jwt"
 
 class DpopProofVerifier
-  SUPPORTED_ALGORITHMS = %w(ES256 ES384).freeze
-  IAT_LEEWAY_SECONDS = 60
+  SUPPORTED_ALGORITHMS = %w(PS256).freeze
+  MAX_PAST_IAT_SECONDS = 60
+  MAX_FUTURE_IAT_SECONDS = 30
+  MAX_JTI_BYTES = 256
+  MIN_JTI_BYTES = 16
+  MAX_PROOF_BYTES = 8 * 1024
+  MAX_JWK_JSON_BYTES = 8 * 1024
+  MIN_RSA_BITS = 2048
+  RSA_PUBLIC_PARAMETERS = %w(e kty n).freeze
+  RSA_OPTIONAL_PUBLIC_PARAMETERS = %w(alg kid use).freeze
+  RSA_PRIVATE_PARAMETERS = %w(d p q dp dq qi oth).freeze
+  DPOP_HEADER_PARAMETERS = %w(alg jwk typ).freeze
 
   Result =
     Struct.new(:valid, :error, :jwk, :jkt, keyword_init: true) do
@@ -20,13 +30,14 @@ class DpopProofVerifier
   #           write per request would be a hot-path cost. The jti claim is still
   #           required (RFC 9449, section 4.2) but its uniqueness is not tracked.
   def initialize(proof_jwt:, request_method:, request_uri:, access_token: nil, resource_type: "client",
-                 record_jti: true)
+                 record_jti: true, require_nonce: false)
     @proof_jwt = proof_jwt.to_s
     @request_method = request_method.to_s.upcase
     @request_uri = request_uri.to_s
     @access_token = access_token
     @resource_type = resource_type
     @record_jti = record_jti
+    @require_nonce = require_nonce
   end
 
   public
@@ -52,8 +63,8 @@ class DpopProofVerifier
 
   private
 
-  def invalid(error)
-    Result.new(valid: false, error: error)
+  def invalid(error, jkt: nil, jwk: nil)
+    Result.new(valid: false, error: error, jkt: jkt, jwk: jwk)
   end
 
   # NOTE: The proof key intentionally comes from the `jwk` header (RFC 9449 proof of possession).
@@ -61,16 +72,20 @@ class DpopProofVerifier
   # never used to locate a key.
   def decode_and_authenticate_header
     return invalid("missing_proof") if @proof_jwt.blank?
+    return invalid("proof_too_large") if @proof_jwt.bytesize > MAX_PROOF_BYTES
 
     header, payload = decode_unverified
     return invalid("malformed_proof") if header.nil? || payload.nil?
     return invalid("invalid_typ") unless header["typ"] == "dpop+jwt"
     return invalid("unsupported_alg") unless SUPPORTED_ALGORITHMS.include?(header["alg"])
+    return invalid("unsupported_header_parameter") unless (header.keys - DPOP_HEADER_PARAMETERS).empty?
     return invalid("missing_jwk") if header["jwk"].blank?
+    return invalid("jwk_too_large") if JSON.generate(header["jwk"]).bytesize > MAX_JWK_JSON_BYTES
 
     jwk = header["jwk"].to_h
-    return invalid("private_key_in_jwk") if jwk["d"].present?
-    return invalid("invalid_signature") unless verify_signature(header, jwk)
+    return invalid("private_key_in_jwk") if (jwk.keys.map(&:to_s) & RSA_PRIVATE_PARAMETERS).any?
+    return invalid("invalid_jwk") unless rsa_public_jwk?(jwk)
+    return invalid("invalid_signature") unless verify_signature(jwk)
 
     [header, payload, jwk]
   end
@@ -100,13 +115,19 @@ class DpopProofVerifier
     # jti is REQUIRED on every proof, but its uniqueness is only persisted on
     # stateful paths (record_jti: true). Per-request validation stays stateless.
     return invalid("missing_jti") if payload["jti"].blank?
+    return invalid("invalid_jti") unless payload["jti"].is_a?(String) &&
+      payload["jti"].bytesize.between?(MIN_JTI_BYTES, MAX_JTI_BYTES)
 
     if @record_jti
       replay_result = record_jti(payload["jti"], jkt: jkt, payload: payload)
       return replay_result unless replay_result.valid?
     end
 
-    nonce_result = verify_nonce(payload["nonce"])
+    if @require_nonce && payload["nonce"].blank?
+      return Result.new(valid: false, error: "nonce_required", jkt: jkt)
+    end
+
+    nonce_result = verify_nonce(payload["nonce"], jkt:, payload:)
     return nonce_result unless nonce_result.valid?
 
     nil
@@ -127,11 +148,34 @@ class DpopProofVerifier
     Result.new(valid: false, error: "jti_replay")
   end
 
-  def verify_nonce(nonce)
+  def verify_nonce(nonce, jkt:, payload:)
     return Result.new(valid: true, error: nil) if nonce.blank?
-    return Result.new(valid: true, error: nil) if DpopNonceService.verify(nonce, resource_type: @resource_type)
+    return Result.new(valid: true, error: nil) if DpopNonceService.verify(
+      nonce,
+      resource_type: @resource_type,
+      jkt:,
+      htm: payload.fetch("htm").to_s.upcase,
+      htu: normalize_uri(payload.fetch("htu")),
+    )
 
-    Result.new(valid: false, error: "nonce_invalid")
+    Result.new(valid: false, error: "nonce_invalid", jkt: jkt)
+  end
+
+  def rsa_public_jwk?(jwk)
+    parameters = jwk.to_h.transform_keys(&:to_s)
+    return false unless parameters["kty"] == "RSA"
+    return false unless (parameters.keys - RSA_PUBLIC_PARAMETERS - RSA_OPTIONAL_PUBLIC_PARAMETERS).empty?
+    return false unless RSA_PUBLIC_PARAMETERS.all? { |name|
+      parameters[name].is_a?(String) && parameters[name].present?
+    }
+    return false if parameters.key?("use") && parameters["use"] != "sig"
+    return false if parameters.key?("alg") && SUPPORTED_ALGORITHMS.exclude?(parameters["alg"])
+    return false if parameters.key?("kid") && !parameters["kid"].is_a?(String)
+
+    key = JWT::JWK.import(parameters).public_key
+    key.is_a?(OpenSSL::PKey::RSA) && key.n.num_bits >= MIN_RSA_BITS && key.e == 65_537
+  rescue JWT::JWKError, OpenSSL::PKey::PKeyError, ArgumentError
+    false
   end
 
   def decode_unverified
@@ -150,12 +194,11 @@ class DpopProofVerifier
     str
   end
 
-  def verify_signature(header, jwk)
-    algorithm = header["alg"]
+  def verify_signature(jwk)
     jwk_obj = JWT::JWK.import(jwk)
     JWT.decode(
       @proof_jwt, jwk_obj.public_key, true, {
-        algorithms: [algorithm],
+        algorithms: ["PS256"],
         verify_expiration: false,
         verify_not_before: false,
       },
@@ -166,6 +209,9 @@ class DpopProofVerifier
   end
 
   def htu_matches?(htu)
+    parsed_htu = URI.parse(htu)
+    return false if parsed_htu.query.present? || parsed_htu.fragment.present? || parsed_htu.userinfo.present?
+
     normalize_uri(@request_uri) == normalize_uri(htu)
   rescue URI::Error
     false
@@ -184,6 +230,6 @@ class DpopProofVerifier
 
   def iat_within_window?(iat)
     now = Time.current.to_i
-    (iat - IAT_LEEWAY_SECONDS) <= now && now <= (iat + IAT_LEEWAY_SECONDS)
+    (now - MAX_PAST_IAT_SECONDS) <= iat && iat <= (now + MAX_FUTURE_IAT_SECONDS)
   end
 end

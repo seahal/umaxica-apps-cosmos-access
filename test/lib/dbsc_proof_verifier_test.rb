@@ -14,7 +14,7 @@ class DbscProofVerifierTest < ActiveSupport::TestCase
       key, algorithm, { typ: "dbsc+jwt", jwk: public_jwk },
     )
     DbscProofVerifier.new(
-      proof: proof, challenge: "c", challenge_issued_at: Time.current,
+      proof: proof, challenge: "c", challenge_expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
     )
   end
 
@@ -63,7 +63,7 @@ class DbscProofVerifierTest < ActiveSupport::TestCase
       { typ: "dbsc+jwt", jwk: public_jwk, alg: "eS256" },
     )
 
-    result = DbscProofVerifier.call(proof: proof, challenge: "c", challenge_issued_at: Time.current)
+    result = DbscProofVerifier.call(proof: proof, challenge: "c", challenge_expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
 
     assert_not result.ok
     assert_equal "invalid_algorithm", result.error_code

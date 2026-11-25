@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.step_up_completion.title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= t("sign.step_up_completion.title") %></h1>
+      </header>
+      <div class="auth-app-body">
+        <%= form_with url: request.path, method: :post, local: true do |form| %>
+          <%= form.hidden_field :transaction_id, value: @transaction_ref %>
+          <%= form.submit t("sign.step_up_completion.continue"), class: "auth-app-primary" %>
+        <% end %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

@@ -9,12 +9,12 @@ module JitSecurityJwtJwks
 
   Error = Class.new(StandardError)
 
-  def parse_public_collection(raw)
+  def parse_public_collection(raw, algorithm: JitSecurityJwtJwk::ALGORITHM)
     return {} if raw.blank?
 
     entries = public_entries(JSON.parse(raw))
     entries.each_with_object({}) do |entry, acc|
-      jwk = JitSecurityJwtJwk.normalize_public(entry)
+      jwk = JitSecurityJwtJwk.normalize_public(entry, algorithm: algorithm)
       acc[jwk.fetch("kid")] = jwk
     end
   rescue JSON::ParserError => e

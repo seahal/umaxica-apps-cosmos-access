@@ -1,6 +1,7 @@
 # Specs
 
-Accepted change specifications, one directory per change. Vitest tests live in `gait/`.
+Accepted change specifications, one directory per change. Rails behavior tests live in `test/`;
+browser tests live in `e2e/`.
 
 ## Proportional documents
 

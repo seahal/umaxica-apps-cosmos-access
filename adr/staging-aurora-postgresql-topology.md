@@ -8,6 +8,15 @@ withdrawn, and the production database entries that read the `NEON_*` variables 
 decided in a new record, production has no database configuration and fails at boot. References to
 Neon below are history.
 
+## Access primary-only amendment (2026-11-23)
+
+Access now uses each PostgreSQL primary for both Rails roles. This supersedes this ADR's application
+reader endpoint assumptions, the required Aurora reader count for exercising a Rails read/write
+split, and the proposed `NEON_REPLICA_*` connection values. Those statements below record the
+historical topology and are not current Access requirements. A managed standby may still be chosen
+for provider availability or failover, but Access will not route application reads to it without a
+new accepted decision.
+
 ## Context
 
 `adr/fakecloud-podman-staging-environment.md` fixes staging as a Podman-hosted FakeCloud environment

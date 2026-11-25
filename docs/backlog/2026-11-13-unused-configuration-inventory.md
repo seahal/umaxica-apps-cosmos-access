@@ -35,6 +35,17 @@ Everything under `config/` and the configuration it implies:
   keeps replica connections (Sphere decided primary-only reads).
 - `.github` is read-only inside the container; workflow changes are made from the host.
 
+## Access Flipper inventory (2026-11-20)
+
+All eight flags currently visible in the Access development Flipper UI have application readers
+and are used for their intended controls. Retain all eight in the unused-configuration inventory.
+
+| Flags | Reader |
+| --- | --- |
+| `fqdn_available_auth_service`, `fqdn_available_auth_staff`, `fqdn_available_visa_service`, `fqdn_available_visa_staff` | [FQDN availability gate](../../app/controllers/concerns/fqdn_availability_gate.rb#L76), via the [Auth and Visa host registry](../../app/values/fqdn_availability_registry.rb#L10) |
+| `sign_in_available_app`, `sign_up_available_app` | [Sign entry availability resolver](../../app/resolvers/sign_entry_availability_resolver.rb#L9) |
+| `social_ceremony_app_apple`, `social_ceremony_app_google` | [External authentication availability adapter](../../app/adapters/external_authentication/flipper_provider_availability_adapter.rb#L19) |
+
 ## First observations (Press, 2026-11-13)
 
 `config/initializers/webauthn.rb`, `shrine.rb`, `preference_reference_defaults.rb`, `cors.rb` and

@@ -13,7 +13,30 @@ module RateLimit
   # `rate_limit.action_controller` notification, which is where operators read it.
   RATE_LIMIT_PARTITION = "default"
 
+  class CounterUnavailable < StandardError; end
+
+  class RequiredCounter
+    def initialize(store)
+      @store = store
+    end
+
+    public
+
+    def increment(...)
+      count = @store.increment(...)
+      return count if count.is_a?(Integer) && count.positive?
+
+      raise CounterUnavailable, "rate-limit counter is unavailable"
+    rescue Umaxica::Valkey::Unavailable, Umaxica::Valkey::OperationError
+      raise CounterUnavailable, "rate-limit counter is unavailable", cause: nil
+    end
+  end
+
   class_methods do
+    def required_rate_limit_store
+      RequiredCounter.new(rate_limit_store)
+    end
+
     def rate_limit_store
       Rails.configuration.x.rate_limit.fetch(:store)
     end

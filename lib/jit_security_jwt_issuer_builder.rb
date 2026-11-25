@@ -33,7 +33,8 @@ module JitSecurityJwtIssuerBuilder
   end
 
   def build_surface_issuer(namespace:, active_kid:, private_key:, private_key_source:, public_keyset:,
-                           public_keyset_source:, revoked_kids:, issuer:, audiences:)
+                           public_keyset_source:, revoked_kids:, issuer:, audiences:,
+                           algorithm: JitSecurityJwtJwk::ALGORITHM)
     build_surface_issuer_record(
       namespace: namespace,
       id: "surface:#{namespace}",
@@ -45,15 +46,21 @@ module JitSecurityJwtIssuerBuilder
       revoked_kids: revoked_kids,
       issuer: issuer,
       audiences: audiences,
+      algorithm: algorithm,
     )
   end
 
   def build_surface_issuer_record(namespace:, id:, active_kid:, private_key:, private_key_source:, public_keyset:,
-                                  public_keyset_source:, revoked_kids:, issuer:, audiences:)
+                                  public_keyset_source:, revoked_kids:, issuer:, audiences:,
+                                  algorithm: JitSecurityJwtJwk::ALGORITHM)
     active_private_key = decode_private_key(private_key, source: private_key_source)
     current_public_jwk =
-      (active_kid && active_private_key) ? JitSecurityJwtJwk.export_public(active_private_key, kid: active_kid) : nil
-    public_jwks = parse_public_jwk_collection(public_keyset, source: public_keyset_source)
+      (active_kid && active_private_key) ? JitSecurityJwtJwk.export_public(
+        active_private_key, kid: active_kid, algorithm: algorithm,
+      ) : nil
+    public_jwks = parse_public_jwk_collection(
+      public_keyset, source: public_keyset_source, algorithm: algorithm,
+    )
     revoked_kids = revoked_kids.to_set
 
     if active_kid && current_public_jwk && public_jwks[active_kid] &&
@@ -71,7 +78,7 @@ module JitSecurityJwtIssuerBuilder
       acc[kid] = KeyRecord.new(
         kid: kid,
         private_key: (kid == active_kid) ? active_private_key : nil,
-        public_key: import_public_key(jwk),
+        public_key: import_public_key(jwk, algorithm: algorithm),
         public_jwk: jwk.except("state"),
         state: state,
       )
@@ -141,8 +148,8 @@ module JitSecurityJwtIssuerBuilder
     raise Error, "#{source} #{e.message}"
   end
 
-  def parse_public_jwk_collection(raw, source:)
-    JitSecurityJwtJwks.parse_public_collection(raw)
+  def parse_public_jwk_collection(raw, source:, algorithm: JitSecurityJwtJwk::ALGORITHM)
+    JitSecurityJwtJwks.parse_public_collection(raw, algorithm: algorithm)
   rescue JitSecurityJwtJwks::Error => e
     raise Error, "#{source} #{e.message}"
   end
@@ -153,8 +160,8 @@ module JitSecurityJwtIssuerBuilder
     raise Error, "#{source} #{e.message}"
   end
 
-  def import_public_key(jwk)
-    JitSecurityJwtJwk.import_public_key(jwk)
+  def import_public_key(jwk, algorithm: JitSecurityJwtJwk::ALGORITHM)
+    JitSecurityJwtJwk.import_public_key(jwk, algorithm: algorithm)
   rescue JitSecurityJwtJwk::Error => e
     raise Error, e.message
   end

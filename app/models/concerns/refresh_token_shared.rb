@@ -51,13 +51,6 @@ module RefreshTokenShared
       ActiveSupport::SecurityUtils.secure_compare(expected, actual)
     end
 
-    def digest_session_identifier(identifier)
-      return nil if identifier.blank?
-
-      # SHA3-384 produces binary output; encode to Base64 for string storage
-      Base64.strict_encode64(SHA3::Digest::SHA3_384.digest(identifier.to_s))
-    end
-
     def lock_refresh_token_record_by_digest(
       digest,
       digest_column:,

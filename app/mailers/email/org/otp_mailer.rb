@@ -4,7 +4,7 @@
 module Email::Org
   class OtpMailer < ApplicationMailer
     self.delivery_job = OtpMailDeliveryJob
-    default from: "otp@umaxica.org"
+    default from: -> { ENV.fetch("SMTP_FROM_ADDRESS_ORG_OTP") }
 
     layout "email/application"
     around_deliver :require_governance_delivery_authority!

@@ -17,20 +17,22 @@ module OidcOpEndpoint
 
   def render_oauth_userinfo(resource_type:)
     authorization = oauth_userinfo_authorization
-    return render_oauth_bearer_error(authorization.fetch(:error)) if authorization[:error]
+    return render_oauth_dpop_error(authorization.fetch(:error)) if authorization[:error]
 
     result = ::OidcAccessTokenAuthenticator.call(
       access_token: authorization.fetch(:access_token),
       resource_type: resource_type,
       host: request.host,
-      authorization_scheme: "Bearer",
+      authorization_scheme: "DPoP",
       dpop_proof: request.headers["DPoP"],
       request_method: request.request_method,
       request_uri: request.original_url,
     )
-    return render_oauth_bearer_error(result.error) unless result.success?
+    return render_oauth_dpop_error(result.error) unless result.success?
 
-    render plain: "Service unavailable", status: :service_unavailable
+    return render_oauth_dpop_error("invalid_token") unless active_userinfo_grant?(resource_type, result)
+
+    render json: { sub: result.principal_public_id }
   rescue ActiveRecord::ActiveRecordError => e
     Rails.logger.error(
       JitLogEvent.format("oidc.userinfo.dependency_unavailable", error_class: e.class.name),
@@ -38,36 +40,56 @@ module OidcOpEndpoint
     render json: { error: "temporarily_unavailable" }, status: :service_unavailable
   end
 
-  def oauth_userinfo_authorization
-    header = ::AuthAuthorizationHeader.value(request).to_s
-    if header.blank?
-      return { error: "invalid_request" } if oauth_userinfo_alternate_transport?
+  def active_userinfo_grant?(resource_type, result)
+    grant_class = { "client" => OpAppGrant, "operator" => OpOrgGrant }.fetch(resource_type)
+    writer = grant_class.connection_class_for_self
+    payload = result.payload
+    writer.connected_to(role: :writing) do
+      raise ActiveRecord::ConnectionNotEstablished unless writer.database_writer_available?
 
-      return { error: "missing_token" }
+      grant_class.uncached do
+        grant = grant_class.find_by(public_id: payload["sid"], oidc_client_id: payload["client_id"])
+        return false unless grant
+
+        grant.with_parent_and_self_lock do
+          now = grant_class.database_now
+          grant.active?(now) && payload["exp"] > now.to_i &&
+            grant.matches_access_token_claims?(payload) && grant.subject_public_id == result.principal_public_id
+        end
+      end
     end
+  rescue ActiveRecord::RecordNotFound, RpSession::IssuanceRejected
+    false
+  end
 
-    match = /\ABearer[ \t]+([^\s]+)\z/i.match(header)
-    return { error: "invalid_request" } unless match
+  def oauth_userinfo_authorization
+    return { error: "invalid_request" } if oauth_userinfo_alternate_transport?
+
+    header = ::AuthAuthorizationHeader.value(request).to_s
+    return { error: "missing_token" } if header.blank?
+
+    match = /\ADPoP[ \t]+([^\s]+)\z/i.match(header)
+    return { error: "invalid_token" } unless match
 
     { access_token: match[1] }
   end
 
-  def render_oauth_bearer_error(error)
+  def render_oauth_dpop_error(error)
     case error
     when "missing_token"
-      response.set_header("WWW-Authenticate", "Bearer")
+      response.set_header("WWW-Authenticate", "DPoP")
       render json: {}, status: :unauthorized
     when "invalid_request"
-      response.set_header("WWW-Authenticate", 'Bearer error="invalid_request"')
+      response.set_header("WWW-Authenticate", 'DPoP error="invalid_request"')
       render json: { error: error }, status: :bad_request
     when "insufficient_scope"
-      response.set_header("WWW-Authenticate", 'Bearer error="insufficient_scope", scope="openid"')
+      response.set_header("WWW-Authenticate", 'DPoP error="insufficient_scope", scope="openid"')
       render json: { error: error }, status: :forbidden
     when "invalid_token"
-      response.set_header("WWW-Authenticate", 'Bearer error="invalid_token"')
+      response.set_header("WWW-Authenticate", 'DPoP error="invalid_token"')
       render json: { error: error }, status: :unauthorized
     else
-      response.set_header("WWW-Authenticate", "Bearer")
+      response.set_header("WWW-Authenticate", "DPoP")
       render json: { error: error }, status: :unauthorized
     end
   end

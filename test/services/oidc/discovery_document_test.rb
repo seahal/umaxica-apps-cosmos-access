@@ -10,15 +10,20 @@ class OidcDiscoveryDocumentTest < ActiveSupport::TestCase
 
     assert_equal OidcIssuer.for_resource_type("client"), document.fetch(:issuer)
     assert_equal "#{document.fetch(:issuer)}/oauth/authorize", document.fetch(:authorization_endpoint)
+    assert_equal "#{document.fetch(:issuer)}/oauth/par", document.fetch(:pushed_authorization_request_endpoint)
+    assert document.fetch(:require_pushed_authorization_requests)
     assert_equal "#{document.fetch(:issuer)}/oauth/token", document.fetch(:token_endpoint)
     assert_equal "#{document.fetch(:issuer)}/oauth/userinfo", document.fetch(:userinfo_endpoint)
     assert_equal "#{document.fetch(:issuer)}/.well-known/jwks.json", document.fetch(:jwks_uri)
     assert_equal "#{document.fetch(:issuer)}/oidc/logout", document.fetch(:end_session_endpoint)
     assert_equal ["code"], document.fetch(:response_types_supported)
+    assert_equal ["query"], document.fetch(:response_modes_supported)
     assert_equal %w(authorization_code refresh_token), document.fetch(:grant_types_supported)
-    assert_equal %w(private_key_jwt client_secret_post none), document.fetch(:token_endpoint_auth_methods_supported)
+    assert_equal ["private_key_jwt"], document.fetch(:token_endpoint_auth_methods_supported)
+    assert_equal ["public"], document.fetch(:subject_types_supported)
     assert_equal ["PS256"], document.fetch(:id_token_signing_alg_values_supported)
     assert_equal ["PS256"], document.fetch(:token_endpoint_auth_signing_alg_values_supported)
+    assert_equal ["PS256"], document.fetch(:dpop_signing_alg_values_supported)
     assert_equal ["S256"], document.fetch(:code_challenge_methods_supported)
     assert document.fetch(:backchannel_logout_supported)
     assert document.fetch(:backchannel_logout_session_supported)
@@ -26,6 +31,15 @@ class OidcDiscoveryDocumentTest < ActiveSupport::TestCase
     assert_not document.key?(:frontchannel_logout_session_supported)
     assert_not document.key?(:redirect_uris_supported)
     assert_not document.key?(:loopback_redirect_uris_supported)
+  end
+
+  test "neither realm advertises profile claims that Visa does not return" do
+    %w(client operator).each do |resource_type|
+      claims = OidcDiscoveryDocument.for_resource_type(resource_type).fetch(:claims_supported)
+
+      assert_includes claims, "sub"
+      assert_empty claims & %w(name email email_verified)
+    end
   end
 
   test "each realm advertises session-aware backchannel logout" do
@@ -50,7 +64,7 @@ class OidcDiscoveryDocumentTest < ActiveSupport::TestCase
       assert_includes %w(http https), issuer.scheme
 
       endpoint_keys = %i(
-        authorization_endpoint token_endpoint userinfo_endpoint jwks_uri
+        authorization_endpoint pushed_authorization_request_endpoint token_endpoint userinfo_endpoint jwks_uri
         revocation_endpoint end_session_endpoint
       )
       endpoint_keys.each do |key|

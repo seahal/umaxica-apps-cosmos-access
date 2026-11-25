@@ -29,6 +29,23 @@ class OperatorAuthCeremonySession < OpBaseOrgRecord
 
   before_validation :normalize_blank_previous_digest
 
+  public
+
+  def record_passkey_evidence!(subject_ref:, authentication_epoch:)
+    self.class.writing_connection do
+      with_lock(requires_new: true) do
+        unless admission_purpose == "authentication_handoff"
+          raise AuthCeremonySession::InvalidTransition, "passkey evidence requires an authentication admission"
+        end
+
+        record_authentication_evidence!(method: "passkey")
+        OperatorAuthCeremonyPasskeyEvidence.create!(
+          operator_auth_ceremony_session: self, subject_ref:, authentication_epoch:,
+        )
+      end
+    end
+  end
+
   private
 
   def normalize_blank_previous_digest

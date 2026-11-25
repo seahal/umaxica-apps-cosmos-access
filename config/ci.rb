@@ -19,6 +19,7 @@ CI.run do
        "test_occurrence_db,test_queue_db " \
        "env RAILS_ENV=test bin/rails db:test:prepare"
 
+  step "Tests: JavaScript unit", "bun run test:unit"
   step "Style: JavaScript", "bun run check"
   step "Style: Ruby", "bin/rubocop"
   step "Style: Frozen string literal placement", "ruby scripts/check_frozen_string_literal_directives.rb"
@@ -85,8 +86,6 @@ CI.run do
     exit 1
   SH
 
-  step "Tests: JavaScript", "bun run test:coverage"
-
   if ENV["COVERAGE"] == "true"
     step "Tests: Rails with coverage", "env COVERAGE=true bin/rails test test/"
   else
@@ -99,6 +98,7 @@ CI.run do
       test/security/invariants/csrf_verification_strategy_invariant_test.rb \
       test/unit/security/standard_csrf_invariant_test.rb \
       test/unit/security/identity_authority_inversion_guard_test.rb \
+      test/unit/security/auth_webauthn_browser_module_invariant_test.rb \
       test/unit/security/webauthn_invariants_test.rb
   SH
 

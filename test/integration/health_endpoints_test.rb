@@ -325,7 +325,7 @@ class HealthEndpointsTest < ActionDispatch::IntegrationTest
     assert_equal "unavailable\n", response.body
 
     forbidden = %w(
-      OpBaseAppRecord op_base_app op_base_app_replica writing reading localhost
+      OpBaseAppRecord op_base_app writing reading localhost
       StandardError PG::ConnectionBad Mysql2 database failed
     )
 

@@ -29,7 +29,7 @@ module Webauthn
     end
 
     def self.verify!(credential_params:, challenge:, config:, public_key:, sign_count:, purpose:,
-                     expected_user_handle: nil)
+                     expected_user_handle: nil, backup_eligible: false)
       policy = UvPolicy.for(purpose)
       credential =
         begin
@@ -40,7 +40,10 @@ module Webauthn
       credential.verify(
         challenge,
         public_key: public_key,
-        sign_count: sign_count,
+        # A synced passkey may present a counter from a different device. Keep counter-based clone
+        # detection for non-backup-eligible credentials; Governance still owns the atomic counter
+        # transition after Access verifies the signed assertion.
+        sign_count: backup_eligible ? 0 : sign_count,
         user_verification: policy.enforce_server_side?,
       )
 
@@ -53,7 +56,7 @@ module Webauthn
       raise UserPresenceRequiredError, "assertion is not user-present" unless authenticator_data.user_present?
 
       AuthenticationContext.from_credential(credential)
-    rescue OpenSSL::PKey::PKeyError
+    rescue OpenSSL::PKey::PKeyError, COSE::MalformedKeyError
       raise VerificationError, "assertion signature verification failed"
     end
 

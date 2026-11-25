@@ -6,7 +6,8 @@ class OidcIdTokenIssuer < ApplicationService
   TOKEN_TYPE = SecurityJwtOidcIdTokenCodec::TOKEN_TYPE
 
   def initialize(resource_type:, client:, nonce:, issued_at: Time.current.utc, expires_at: nil, acr: nil, amr: nil,
-                 jwt_issuer_id: nil, issuer: nil, subject: nil, sid: nil, auth_time: nil, step_up_until: nil)
+                 jwt_issuer_id: nil, issuer: nil, subject: nil, sid: nil, auth_time: nil, step_up_until: nil,
+                 authentication_epoch: nil, step_up: false)
     super()
     @resource_type = resource_type
     @client = client
@@ -20,16 +21,21 @@ class OidcIdTokenIssuer < ApplicationService
     @subject = subject
     @sid = sid
     @auth_time = auth_time
+    @authentication_epoch = authentication_epoch
     @step_up_until = step_up_until
+    @step_up = step_up
   end
 
   public
 
   def call
-    raise ArgumentError, "nonce is required" if nonce.blank?
     raise ArgumentError, "invalid id token time ordering" if issued_at > expires_at
 
-    SecurityJwtOidcIdTokenCodec.encode(payload, issuer_id: resolved_jwt_issuer_id)
+    SecurityJwtOidcIdTokenCodec.encode(
+      payload,
+      issuer_id: resolved_jwt_issuer_id,
+      algorithm: client.id_token_signed_response_alg,
+    )
   end
 
   private
@@ -51,10 +57,21 @@ class OidcIdTokenIssuer < ApplicationService
       sid: sid,
       auth_time: auth_time,
       step_up_until: step_up_until,
-    )
+      step_up: @step_up,
+    ).tap do |claims|
+      claims["authentication_epoch"] = @authentication_epoch unless @authentication_epoch.nil?
+    end
   end
 
   def resolved_jwt_issuer_id
-    jwt_issuer_id.presence || OidcIssuer.jwt_issuer_id_for_client(client)
+    expected_issuer_id = OidcIssuer.jwt_issuer_id_for_id_token(
+      resource_type: resource_type,
+      algorithm: client.id_token_signed_response_alg,
+    )
+    if jwt_issuer_id.present? && jwt_issuer_id != expected_issuer_id
+      raise ArgumentError, "ID Token issuer key does not match the registered client algorithm"
+    end
+
+    expected_issuer_id
   end
 end

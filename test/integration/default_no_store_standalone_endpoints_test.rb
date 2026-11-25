@@ -15,7 +15,7 @@ class DefaultNoStoreStandaloneEndpointsTest < ActionDispatch::IntegrationTest
     post("/oauth/token", params: { grant_type: "unsupported" })
 
     assert_response :bad_request
-    assert_equal "no-store", response.headers.fetch("Cache-Control")
+    assert_includes response.headers.fetch("Cache-Control").split(/,\s*/), "no-store"
     assert_equal "no-cache", response.headers.fetch("Pragma")
   end
 

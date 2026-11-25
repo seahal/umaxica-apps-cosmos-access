@@ -2,7 +2,11 @@
 
 ## Status
 
-Superseded (2026-06-21). See `adr/logout-ceremony-boundary.md`.
+Superseded (2026-06-21). See `adr/logout-ceremony-boundary.md`. The reuse of a shared
+`/sign/out/edit` confirmation described below is also superseded: since 2026-11-20 Visa holds the
+only sign-out confirmation
+(`adr/first-party-sign-out-op-commit-and-backchannel-logout-for-separated-rp-stores.md`, amendment
+2026-11-20).
 
 ## Context
 
@@ -66,5 +70,5 @@ leeway.
 
 The current Browser RP flow is defined by `two.md` and `adr/logout-ceremony-boundary.md`: authority
 revocation is the irreversible first phase, then authority cleanup, origin cleanup, initiating
-RP-session revocation, and finalization occur. This paragraph **amends the historical
-interpretation only**; the ADR's superseded route contract is not restored.
+RP-session revocation, and finalization occur. This paragraph **amends the historical interpretation
+only**; the ADR's superseded route contract is not restored.

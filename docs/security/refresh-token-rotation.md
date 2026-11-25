@@ -9,16 +9,20 @@
 
 Refresh token families are Visa authority.
 
-Visa owns refresh token issuance, rotation, replay detection, family revocation, compromise state,
-DBSC/device binding interaction, explicit refresh endpoints, and audit. Auth must not issue, rotate,
-refresh, revoke, or list refresh tokens. It must not issue access tokens or downstream tokens.
+Visa owns refresh-token issuance, browser-root rotation, replay detection, family revocation,
+compromise state, DBSC/device binding interaction, explicit refresh endpoints, and audit. Standard
+OAuth refresh reissues access tokens without rotating its refresh credential. Auth must not issue,
+rotate, refresh, revoke, or list refresh tokens. It must not issue access tokens or downstream
+tokens.
 
 The OIDC token endpoint accepts both `authorization_code` and `refresh_token` grants. A refresh
 request is bound to the registered client and its RP session, validates the active parent session,
-scope, sender constraint and absolute session ceiling, and rotates the presented token on the
-writing database role. State-changing refresh-token and RP-session lifecycle decisions select one
-uncached writer-database clock value after the required row locks are held, and pass that value
-through the transition so activity, rotation, revocation, and expiry decisions do not mix clocks.
+scope, sender constraint and absolute session ceiling, and reissues tokens on the writing database
+role. Standard OAuth refresh returns the existing refresh credential unchanged; browser-root refresh
+rotation is a separate protocol. State-changing refresh-token and RP-session lifecycle decisions
+select one uncached writer-database clock value after the required row locks are held, and pass that
+value through the transition so activity, rotation, revocation, and expiry decisions do not mix
+clocks.
 The RP session stores the original `auth_time`, `acr`, `amr`, and OIDC nonce; refresh advances token
 `iat` but never substitutes the refresh or exchange time for `auth_time`. Missing
 authentication-event time fails closed. Replay and revoke outcomes remain scoped to the owning RP
@@ -46,19 +50,20 @@ Root Session first, then locks eligible child RP Sessions in ascending primary-k
 recording the revocations. This prevents a revocation that already owns a child row from waiting on
 the parent while an exchange owns the parent and waits on that child.
 
-Initial refresh issuance, refresh-token rotation, and RP-session revocation use the same
+Initial refresh issuance, OAuth refresh processing, and RP-session revocation use the same
 parent-before-child order. The refresh issuer locks the surface-local Visa Root Session before its
-RP Session and performs replay, activity, digest, and rotation checks while both locks are held. A
-refresh cannot acquire a child-only lock and pass a revoke that has already serialized on the
-parent. The RP-session model methods enforce the same boundary for direct callers; issuance after
-the RP Session or its parent is no longer active is rejected before a refresh digest is written.
+RP Session and performs activity, digest, sender-constraint, scope, and issuance checks while both
+locks are held. An OAuth refresh cannot acquire a child-only lock and pass a revoke that has already
+serialized on the parent. The RP-session model methods enforce the same boundary for direct callers;
+issuance after the RP Session or its parent is no longer active is rejected before a refresh digest
+is written.
 
-Access-token reissue has a second issuance boundary after refresh rotation: it reacquires the same
+Access-token reissue has a second issuance boundary after refresh validation: it reacquires the same
 parent-before-child lock order, rechecks that the RP Session and parent remain active, and records
 the monotonic maximum Access JWT `exp` before encoding and returning credentials. If revocation wins
-that boundary, the response is rejected and no Access JWT is returned. The already-rotated refresh
-token is not restored; the caller must use the defined new authorization path after the RP Session's
-retirement window. This prevents a revoke/refresh race from issuing credentials after PostgreSQL has
+that boundary, the response is rejected and no Access JWT is returned. The OAuth refresh credential
+is unchanged by this operation; after revocation, later refresh attempts fail while the RP Session
+remains inactive. This prevents a revoke/refresh race from issuing credentials after PostgreSQL has
 committed the revocation.
 
 RP-session-only revocation follows the same order on the writing connection: it locks the parent
@@ -93,12 +98,12 @@ During migration, code may still live in sign-named modules or use sign-side phy
 placement must be treated as compatibility implementation until the code is moved or renamed. The
 authority decision is already Visa.
 
-## Rotation Contract
+## Browser Root Refresh Rotation Contract
 
-Refresh tokens are stateful records. A successful refresh consumes the presented refresh token and
-returns a newly issued token in the same family.
+Browser-root refresh tokens are stateful records. A successful browser refresh consumes the
+presented refresh token and returns a newly issued token in the same family.
 
-Visa refresh rotation must:
+Visa browser-root refresh rotation must:
 
 - store verifiers only as digests;
 - preserve a family identifier across rotations;
@@ -139,9 +144,27 @@ or update session activity. Refresh remains available only through the existing 
 protocol endpoint, subject to its surface, client, device-binding, and session checks. Auth remains
 a credential ceremony service and does not issue or rotate Visa refresh tokens.
 
+For a current, unrotated browser root, refresh checks idle expiry and any DPoP binding before
+rotation. DBSC roots require an active binding, session identifier and matching unexpired DBSC
+cookie. Legacy roots retain the existing pending-binding grace behavior; unbound roots require the
+`nothing` binding status. DPoP-bound roots additionally require a verified proof whose thumbprint
+matches the root or device binding. These are current-root checks; they do not decide whether a
+previously rotated root was replayed.
+
 ## Replay And Compromise
 
 Reusing an already-rotated refresh token is compromise evidence.
+
+For browser-root refresh, the verifier digest is authenticated before taking the Device Session
+then root-token lock. With both locks held, a root whose `rotated_at` is present is classified as
+replay before idle, DBSC, legacy, unbound, or DPoP current-root checks run. The old root's binding
+may already have moved to its replacement, so replay classification does not depend on that
+historical binding still being present.
+
+An authenticated replay stops the device session, every root and every grant attached to that
+device. A separate device belonging to the same principal remains active. Idle-limit, binding, and
+DPoP failures on the current unrotated root continue through the normal `RefreshRefused` path and
+stop only that current root under the existing policy.
 
 When replay is detected, Visa owns the response:
 
@@ -219,8 +242,12 @@ binding mismatch, revoked-token handling, and compromise-state updates.
 Regression coverage should prove:
 
 - Auth cannot issue or rotate refresh tokens;
-- Visa rotates refresh token families atomically;
-- replay revokes or quarantines the correct family;
+- Visa rotates browser-root refresh token families atomically;
+- browser-root replay revokes or quarantines the correct family;
+- replay of a DBSC-bound browser root stops its replacement, device and grants without stopping a
+  sibling device;
+- OAuth refresh preserves its refresh credential, requires a valid DPoP proof, binds each new access
+  token to that proof key, and enforces scope;
 - device/session binding mismatch fails closed;
 - refreshed access returns to default AAL1 context;
 - downstream services reject sign-issued tokens.
@@ -235,29 +262,26 @@ renamed. They must not assert sign-side authority.
 - `docs/security/downstream-token-authority.md`
 - `docs/security/cookie-domain-scope.md`
 
-## Standard refresh (WU-10, D-25, 2026-10-25)
+## Standard OAuth refresh (D-25 revision, 2026-11-20)
 
-Refresh follows RFC 6749 section 6 and RFC 9700 section 4.14 with no grace period:
+Confidential OAuth clients authenticate with `private_key_jwt` and present a fresh DPoP proof on
+every refresh. The refresh credential remains bound to the registered client. Its value and expiry
+are unchanged by refresh. Under the 2026-11-20 owner decision and RFC 9449 §5, the presented proof
+key may differ from the grant's previous `dpop_jkt`; each new Access Token's `cnf.jkt` is bound to
+the current verified proof key. A missing or invalid proof is rejected with `invalid_dpop_proof`.
+An invalid DPoP nonce returns `use_dpop_nonce` with a fresh `DPoP-Nonce` response header.
 
-- every use rotates the grant's refresh credential (`OidcRefreshTokenIssuer`, writer role, grant row
-  lock; the token response is built inside that lock, so a failure to build it rolls the rotation
-  back);
-- presenting the consumed predecessor answers `invalid_grant` and revokes only that grant (its
-  refresh family); the OP Root Session and other grants are untouched;
-- an unknown public ID, a wrong verifier or a malformed token answers `invalid_grant` and revokes
-  nothing;
-- there is no delivery receipt, receipt query endpoint, replay of an earlier response or RP-side
-  refresh attempt record.
+When a refresh request includes `scope`, it must be non-empty, syntactically valid, a subset of the
+grant's stored scope, and retain the required `openid` scope. The resulting Access Token uses the
+requested scope. An omitted `scope` retains the grant's stored scope. Invalid or escalated requests
+return `invalid_scope`. Database and connection failures during exchange return
+`temporarily_unavailable` with HTTP 503; programming errors remain visible to application error
+handling.
 
-The RP dispatches a refresh once. Access and refresh credentials are evaluated independently;
-GET/HEAD and unsafe requests use separate refresh orchestrators, and unsafe requests complete CSRF,
-Origin and Fetch Metadata checks before refresh and mutation. A definitive refusal and an
-indeterminate commit (the OP may already have rotated, so resending would be reuse) both clear the
-RP cookies; a dependency failure keeps them and answers 503. Recovery is a new Authorization Code
-flow (D-80, D-110): on a top-level HTML navigation the RP starts one `prompt=none` authorization
-with new `state`, PKCE and nonce; `login_required` sends the browser to the interactive `GET /sign`
-entry, and the cleared credentials prevent a second silent attempt. Browserless requests (JSON,
-Inertia, non-navigation fetches) answer 401 or the ordinary entry without starting an authorization.
+Visa checks the device, root and grant on the realm writer before issuance and builds the new
+response under the same locks. An inactive root or grant, an expired refresh credential, or a wrong
+verifier yields `invalid_grant`. No response is issued from a stale writer snapshot. The separate
+Visa browser-cookie refresh continues to rotate and detect replay.
 
 In separated RP cell processes `RpRefreshCommitter` resolves the opaque local session public ID in
 the fixed cell store, refuses ended sessions, revoked bindings and disabled principals before

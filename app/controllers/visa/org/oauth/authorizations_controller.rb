@@ -9,10 +9,12 @@ module Visa
         include ::OauthAuthorizeRequestSizeLimit
         include ::OidcAuthorizationRequestErrors
         include ::OidcAuthorizationStart
-        include ::BaseAdmissionBrowserBinding
+        include ::BasePushedAuthorizationNavigation
 
         AUTHENTICATION_MODE = :open
         declare_authentication_mode! :open
+
+        rescue_from GovernanceLookupUnavailableError, with: :render_sign_in_authority_unavailable!
 
         skip_before_action :normalize_visa_browser_region!, raise: false
 
@@ -22,14 +24,36 @@ module Visa
         public
 
         def show
-          process_authorization_start!
+          return complete_pushed_authorization_bootstrap if params.key?(:ticket)
+          return start_pushed_authorization if params.key?(:request_uri)
+
+          refuse_direct_authorization!
         end
 
         def create
-          process_authorization_start!
+          refuse_direct_authorization!
         end
 
         private
+
+        def authorization_bootstrap_path(ticket:)
+          visa_org_oauth_authorization_path(ticket:)
+        end
+
+        def issue_fapi_auth_handoff(transaction, nonce)
+          if transaction.oidc_prompt == "none"
+            return ::BaseFapiSilentAuthorization.call!(transaction:, current_root: current_session)
+          end
+
+          issuance = BaseAuthAdmissionCoordinator.issue_handoff!(
+            transaction:, base_browser_nonce: nonce, base_token: current_session,
+          )
+          URI::HTTPS.build(
+            host: authorization_auth_host,
+            path: "/ceremony_bindings",
+            query: URI.encode_www_form(entry_ref: issuance.reference),
+          ).to_s
+        end
 
         def apply_default_no_store
           super
@@ -47,15 +71,6 @@ module Visa
         def authorization_resource_type = "operator"
 
         def authorization_auth_host = ENV.fetch("PUBLIC_AUTH_STAFF_URL")
-
-        def authorization_sentry_url(entry_ref:)
-          auth_org_sign_in_sentry_url(
-            entry_ref: entry_ref,
-            ri: params[:ri],
-            host: authorization_auth_host,
-            protocol: "https",
-          )
-        end
       end
     end
   end

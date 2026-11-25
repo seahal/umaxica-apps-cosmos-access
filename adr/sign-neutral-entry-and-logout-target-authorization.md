@@ -52,6 +52,17 @@ with the same `403 text/plain`, `Cache-Control: no-store` and no `Location`, so 
 (Auth and RP) answers an authenticated browser the same way. An anonymous browser, and a browser
 whose RP credential is for another surface, still receive the page.
 
+## Base FAPI ordinary start POST amendment (2026-11-18)
+
+For migrated Base App and Org only, a rate-limited, CSRF-validated ordinary POST /sign with a live
+local RP session returns a no-store 303 to that RP's fixed product landing before any new attempt or
+PAR. This amends the 403/no-Location response in decision 2 for that POST. The authenticated GET
+rule above and the callback's competing-session refusal continue to apply. A same-handle start
+conflict redirects to GET /sign with a no-store 303 and no Set-Cookie. The passive GET selects the
+current live attempt for the explicit restart form. A stale form returns to that page and cannot
+initiate a new start. See the
+[RP state decision](rp-oidc-state-and-return-target.md#base-sign-up-and-sign-in-slot).
+
 ## Consequences
 
 - Cross-RP single sign-on is given up for new logins; users authenticate at each RP's start.

@@ -3,12 +3,6 @@
 
 require "test_helper"
 
-# OidcRefreshTokenIssuer serves all three surfaces from one code path, and every
-# actor-dependent step -- the usage lookup, the risk-event actor key, and the
-# connection touch -- dispatches on the parent token class. The client surface is
-# already pinned by Security::Invariants::RefreshTokenReuseInvariantTest; these
-# tests pin the staff branch so a surface cannot silently drop out of rotation or
-# out of reuse reporting.
 class OidcRefreshTokenIssuerSurfaceTest < ActiveSupport::TestCase
   self.fixture_table_names = %w(
     client_tokens client_device_sessions client_token_kinds client_token_statuses
@@ -16,12 +10,13 @@ class OidcRefreshTokenIssuerSurfaceTest < ActiveSupport::TestCase
     operator_token_kinds operator_token_statuses operator_token_binding_methods operator_token_dbsc_statuses
   )
 
-  test "a staff refresh token rotates and touches the staff connection" do
+  test "a staff refresh preserves the credential and touches the staff connection" do
     token = OperatorToken.find(ActiveRecord::FixtureSet.identify(:one))
     token.update!(authentication_context: "normal")
     connection = OperatorOidcConnection.create!(
-      subject_public_id: token.subject_public_id, client_id: "core-org-jp", last_used_at: 3.days.ago,
+      staff_id: 1002, client_id: "core-org-jp", last_used_at: 3.days.ago,
     )
+    token.update!(oidc_connection: connection)
     usage = OpOrgGrant.create!(
       authentication_epoch: 0,
       operator_token_id: token.id, device_session_id: token.device_session_id,
@@ -33,57 +28,8 @@ class OidcRefreshTokenIssuerSurfaceTest < ActiveSupport::TestCase
 
     assert_predicate result, :success?
     assert_equal usage.id, result.token.id
+    assert_equal refresh_token, result.refresh_token
     assert_operator connection.reload.last_used_at, :>, 1.minute.ago
-  end
-
-  test "replaying a staff refresh token is reported as reuse against the staff id" do
-    token = OperatorToken.find(ActiveRecord::FixtureSet.identify(:one))
-    token.update!(authentication_context: "normal")
-    usage = OpOrgGrant.create!(
-      authentication_epoch: 0,
-      operator_token_id: token.id, device_session_id: token.device_session_id,
-      oidc_client_id: "core-org-jp", refresh_token_expires_at: 1.hour.from_now,
-    )
-    replayed = usage.issue_refresh_token!
-    sibling = OpOrgGrant.create!(
-      authentication_epoch: 0,
-      operator_token_id: token.id, device_session_id: token.device_session_id,
-      oidc_client_id: "warp-org-jp", refresh_token_expires_at: 1.hour.from_now,
-    )
-    sibling_refresh = sibling.issue_refresh_token!
-
-    assert_predicate OidcRefreshTokenIssuer.call(
-      refresh_token: replayed,
-      resource_type: "operator",
-    ), :success?
-
-    emitted = []
-    SignRiskEmitter.stub(:emit, ->(name, **attrs) { emitted << [name, attrs] }) do
-      result = OidcRefreshTokenIssuer.call(refresh_token: replayed, resource_type: "operator")
-
-      assert_not result.success?
-      assert_equal :refresh_token_reuse_detected, result.reason
-    end
-
-    assert_predicate usage.reload, :revoked?
-    assert_predicate token.reload, :active_status?
-    assert_nil sibling.reload.revoked_at
-    assert_predicate OidcRefreshTokenIssuer.call(
-      refresh_token: sibling_refresh, resource_type: "operator", client_id: "warp-org-jp",
-    ), :success?
-    assert_equal [["refresh_reuse_detected", { subject_public_id: token.subject_public_id, user_token_id: usage.public_id }]],
-                 emitted
-    audit =
-      ChronicleRecord.connected_to(role: :writing) do
-        OperatorChronicle.where(
-          event_id: OperatorChronicleEvent::REFRESH_TOKEN_REUSE_DETECTED,
-          subject_id: token.subject_public_id.to_s,
-          subject_type: "Operator",
-        ).order(occurred_at: :desc).first
-      end
-
-    assert_predicate audit, :present?
-    assert_equal "rp_session_revoked", audit.context.deep_stringify_keys.fetch("result")
   end
 
   test "unknown staff refresh credentials do not revoke either RP grant" do
@@ -149,7 +95,7 @@ class OidcRefreshTokenIssuerSurfaceTest < ActiveSupport::TestCase
     assert_equal refresh_generation, usage.refresh_generation
   end
 
-  test "refresh rotation locks the browser session before its RP session" do
+  test "refresh issuance locks the browser session before its RP session" do
     token = OperatorToken.find(ActiveRecord::FixtureSet.identify(:one))
     token.update!(authentication_context: "normal")
     usage = OpOrgGrant.create!(
@@ -180,7 +126,7 @@ class OidcRefreshTokenIssuerSurfaceTest < ActiveSupport::TestCase
     end
 
     assert_equal :parent, lock_tables.first,
-                 "refresh rotation must lock the parent before the RP Session"
+                 "refresh issuance must lock the parent before the RP Session"
     assert_includes lock_tables, :child
   end
 end

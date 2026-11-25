@@ -66,7 +66,15 @@ class OperatorChronicle < ChronicleRecord
 
   belongs_to :staff_chronicle_event, class_name: "OperatorChronicleEvent", foreign_key: :event_id,
                                      inverse_of: :staff_chronicles
+  enum :subject_reference_kind, { numeric: 0, governance_public_id: 1 }, prefix: true
+  enum :actor_reference_kind, { numeric: 0, governance_public_id: 1 }, prefix: true
+
   validates :actor_id, :actor_type, presence: true
+  validates :subject_id, numericality: { only_integer: true }, if: :subject_reference_kind_numeric?
+  validates :actor_id, numericality: { only_integer: true }, if: :actor_reference_kind_numeric?
+  validates :subject_public_id, presence: true, length: { maximum: 255 },
+                                if: :subject_reference_kind_governance_public_id?
+  validates :actor_public_id, presence: true, length: { maximum: 255 }, if: :actor_reference_kind_governance_public_id?
   belongs_to :staff_chronicle_level, class_name: "OperatorChronicleLevel", foreign_key: :level_id,
                                      inverse_of: :staff_chronicles
   # subject_id/subject_type for cross-DB compatibility (no FK)
@@ -84,7 +92,7 @@ class OperatorChronicle < ChronicleRecord
   # Validate that event_id exists in staff_chronicle_events table
   validate :event_id_must_exist
   before_validation :assign_sign_flow_halted_identity_columns
-  before_validation :default_actor_to_subject
+  before_validation :default_actor_to_subject, if: :actor_reference_kind_numeric?
   # Helper methods for compatibility with existing code
   before_create :set_timestamp
 
@@ -99,7 +107,7 @@ class OperatorChronicle < ChronicleRecord
   def event_id_must_exist
     return if event_id.blank?
 
-    # Always use writing role to check event existence (avoid read replica lag)
+    # Check event existence through the authoritative Chronicle connection before saving the reference.
     operation =
       lambda do
         ChronicleRecord.connected_to(role: :writing) do
@@ -116,7 +124,7 @@ class OperatorChronicle < ChronicleRecord
 
   def default_actor_to_subject
     return if actor_id.present? && actor_type.present?
-    return unless subject_id.present? && subject_type.present?
+    return unless subject_reference_kind_numeric? && subject_id.present? && subject_type.present?
 
     self.actor_id = subject_id
     self.actor_type = subject_type

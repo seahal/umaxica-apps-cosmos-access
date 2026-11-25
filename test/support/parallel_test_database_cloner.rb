@@ -21,7 +21,7 @@ module ParallelTestDatabaseCloner
     end
 
     ActiveSupport::Testing::Parallelization.after_fork_hook do |worker|
-      configurations = ActiveRecord::Base.configurations.configs_for(env_name: "test", include_hidden: true)
+      configurations = ActiveRecord::Base.configurations.configs_for(env_name: "test")
       configurations.each do |db_config|
         db_config._database = "#{db_config.database}_#{worker}"
       end
@@ -47,16 +47,10 @@ module ParallelTestDatabaseCloner
   # The schema stamp proves only schema freshness. Committed tests can leave rows
   # behind; a dirty ordinary test database needs an explicitly authorized reset.
   def rebuild_stale_worker_clones(workers)
-    configs = ActiveRecord::Base.configurations.configs_for(env_name: "test", include_hidden: true)
-    base_configs = configs.reject(&:replica?)
-    base_configs_by_name = base_configs.index_by(&:name)
+    configs = ActiveRecord::Base.configurations.configs_for(env_name: "test")
     databases = configs.map(&:database).uniq.sort
     first_config = configs.first.configuration_hash
-    schema_sha_by_database = base_configs.to_h { |config| [config.database, schema_sha(config)] }
-    configs.select(&:replica?).each do |replica_config|
-      base_config = base_configs_by_name.fetch(replica_config.name.delete_suffix("_replica"))
-      schema_sha_by_database[replica_config.database] = schema_sha_by_database.fetch(base_config.database)
-    end
+    schema_sha_by_database = configs.to_h { |config| [config.database, schema_sha(config)] }
 
     ActiveRecord::Base.connection_handler.clear_all_connections!
 
@@ -64,14 +58,7 @@ module ParallelTestDatabaseCloner
     admin_connection.exec("select pg_advisory_lock(hashtext('umaxica_parallel_test_database_cloner'))")
 
     stamped_sha = clone_sha_by_database(admin_connection)
-    raise_if_missing_base_databases!(base_configs, stamped_sha)
-    clone_replica_databases!(
-      configs: configs,
-      base_configs_by_name: base_configs_by_name,
-      first_config: first_config,
-      schema_sha_by_database: schema_sha_by_database,
-      stamped_sha: stamped_sha,
-    )
+    raise_if_missing_base_databases!(configs, stamped_sha)
     clone_worker_databases!(
       databases: databases,
       workers: workers,
@@ -91,21 +78,6 @@ module ParallelTestDatabaseCloner
           "Missing base test DBs: #{missing_base.join(", ")}. " \
           "Run RAILS_ENV=test bin/rails db:test:prepare." unless missing_base.empty?
     # rubocop:enable I18n/RailsI18n/DecorateString
-  end
-
-  def clone_replica_databases!(configs:, base_configs_by_name:, first_config:, schema_sha_by_database:, stamped_sha:)
-    replica_tasks =
-      configs.select(&:replica?).filter_map do |replica_config|
-        base_config = base_configs_by_name.fetch(replica_config.name.delete_suffix("_replica"))
-        clone_task(
-          stamped_sha,
-          source: base_config.database,
-          clone: replica_config.database,
-          sha: schema_sha_by_database.fetch(replica_config.database),
-        )
-      end
-    run_clone_tasks(first_config, replica_tasks)
-    replica_tasks.each { |task| stamped_sha[task.fetch(:clone)] = task.fetch(:sha) }
   end
 
   def clone_worker_databases!(databases:, workers:, first_config:, schema_sha_by_database:, stamped_sha:)

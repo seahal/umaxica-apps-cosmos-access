@@ -29,7 +29,7 @@ class Email::SurfaceMailersTest < ActionMailer::TestCase
 
     assert_equal I18n.t("mail.email.app.otp_mailer.create.subject"), mail.subject
     assert_equal ["user@example.com"], mail.to
-    assert_equal ["otp@umaxica.app"], mail.from
+    assert_equal [ENV.fetch("SMTP_FROM_ADDRESS_APP_OTP")], mail.from
     assert_match "123456", mail.html_part.body.decoded
     assert_not_includes mail.html_part.body.decoded, "verification-token"
   end
@@ -64,7 +64,7 @@ class Email::SurfaceMailersTest < ActionMailer::TestCase
 
     assert_equal I18n.t("mail.email.org.otp_mailer.create.subject"), mail.subject
     assert_equal ["operator@example.com"], mail.to
-    assert_equal ["otp@umaxica.org"], mail.from
+    assert_equal [ENV.fetch("SMTP_FROM_ADDRESS_ORG_OTP")], mail.from
     assert_match "999888", mail.text_part.body.decoded
   end
 

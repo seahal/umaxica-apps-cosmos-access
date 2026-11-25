@@ -1,6 +1,7 @@
 # Access: No Automatic Replica Reads (2026-11-11)
 
-Owner: Access. Status: decided (owner), queued.
+Owner: Access. Status: implementation complete 2026-11-23; Rails test verification blocked by an
+existing database migration conflict.
 
 ## Problem (observed 2026-11-11)
 
@@ -36,3 +37,21 @@ account-state reads; report any other reading-role use. Add a request test: afte
 revoked by a server-side write outside the browser's session, an immediate GET /oauth/authorize from
 that browser does not issue a code. Run the affected tests and bin/rubocop. No commit.
 ```
+
+## Completion (2026-11-23)
+
+Access now has no separate PostgreSQL read-replica configuration or local replication service.
+Development and test define only the 15 primary databases; all abstract records map both Rails roles
+to their primary, while signed session-reference lookups use the writing role explicitly. The
+Compose replica service, replica volume declaration, replica-only Podman configuration, replication
+role and slot provisioning, and pgAdmin replica entry were removed. Test database preparation,
+parallel cloning, schema drift checks, and safety validation now operate on primary test databases
+only.
+
+A request/integration regression test first confirms that a valid OP browser session can issue a
+code, then revokes that session directly on the server and immediately makes a second
+`GET /oauth/authorize` from the same browser. It asserts `login_required` and no new authorization
+code. The test body could not run because test database preparation encounters an existing
+`organization_invitations` table while applying `LoadInitialOrgTicketSchema` in
+`test_op_base_org_db`. No database was dropped or reset. Local container and orphan-volume cleanup
+remains an owner operation; see the task evidence record for exact names and commands.

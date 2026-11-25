@@ -16,43 +16,23 @@ Rails.application.configure do
     # redirect and the form navigation silently stalls on the submitting page.
     jump_form_hosts = [boot_config.fetch(:jump).origin.to_s]
 
-    policy.default_src(:self)
-    policy.base_uri(:self)
+    policy.default_src(:none)
+    policy.base_uri(:none)
     # connect-src is the directive that decides where injected or compromised
     # script can send data. A bare `:https` emits the `https:` scheme source,
     # which permits every HTTPS origin on the internet and removes CSP's value
     # as an exfiltration control. `ws:` additionally permitted a plaintext
     # scheme on an HTTPS-only application.
     #
-    # Every fetch in src/controllers/ targets a same-origin endpoint supplied
-    # through a data attribute; the only cross-origin XHR is Cloudflare
-    # Turnstile, which is already trusted in script-src and frame-src. The app
-    # defines no ActionCable channels and no browser WebSocket client, so no
-    # ws/wss source is needed.
+    # Auth's external browser modules target same-origin endpoints supplied through data attributes;
+    # the only cross-origin browser request is Cloudflare Turnstile, which is already trusted in
+    # script-src and frame-src. The app defines no ActionCable channels and no browser WebSocket
+    # client, so no ws/wss source is needed.
     connect_sources = [:self, "https://challenges.cloudflare.com"]
-
-    # `@vite/client` opens an HMR WebSocket to the Vite dev server, which listens on its own port of
-    # the requested host. The sources are lambdas so the host is the one the browser actually used
-    # rather than a hardcoded origin, and the port is the single dev-server port and nothing else.
-    # Development only: no other environment runs a dev server, and production keeps `connect-src`
-    # to same-origin plus Turnstile so an injected script has nowhere to send data.
-    #
-    # Rails resolves a dynamic source with `context.instance_exec`, where the context is
-    # `request.controller_instance || request` (ContentSecurityPolicy::Middleware#call). Only the
-    # controller answers `request`; when no controller handled the response -- an exception page, a
-    # middleware reply, a static file -- the context is the `ActionDispatch::Request` itself, and
-    # calling `request` there raises NameError while the header is being built.
-    if Rails.env.development?
-      vite_dev_port = ViteRuby.config.port
-      connect_sources += [
-        -> { "ws://#{respond_to?(:request) ? request.host : host}:#{vite_dev_port}" },
-        -> { "wss://#{respond_to?(:request) ? request.host : host}:#{vite_dev_port}" },
-      ]
-    end
 
     policy.connect_src(*connect_sources)
 
-    policy.font_src(:self, :https, :data)
+    policy.font_src(:self)
     policy.form_action(
       :self,
       "https://accounts.google.com",
@@ -67,33 +47,34 @@ Rails.application.configure do
       "https://login.microsoftonline.com",
       *jump_form_hosts,
     )
-    policy.frame_ancestors(:self)
+    policy.frame_ancestors(:none)
     policy.frame_src(:self, "https://challenges.cloudflare.com")
-    policy.img_src(:self, :https, :data)
-    policy.manifest_src(:self)
+    policy.img_src(:self, :data)
+    policy.manifest_src(:none)
+    policy.media_src(:none)
     policy.object_src(:none)
     policy.script_src(:self, :strict_dynamic, "https://challenges.cloudflare.com")
-    # Allow @vite/client to hot reload javascript changes in development
-    #    policy.script_src *policy.script_src, :unsafe_eval, "http://#{ ViteRuby.config.host_with_port }" if Rails.env.development?
 
     # You may need to enable this in production as well depending on your setup.
     #    policy.script_src *policy.script_src, :blob if Rails.env.test?
 
-    # Allow @vite/client to hot reload javascript changes in development
-    # policy.script_src *policy.script_src, :unsafe_eval,
-    #   "http://#{ViteRuby.config.host_with_port}" if Rails.env.development?
+    asset_origin =
+      begin
+        raw_asset_host = config.asset_host.to_s.strip
+        if raw_asset_host.present?
+          uri = URI.parse(raw_asset_host.include?("://") ? raw_asset_host : "https://#{raw_asset_host}")
+          if uri.host.present?
+            port = (uri.port && [80, 443].exclude?(uri.port)) ? ":#{uri.port}" : ""
+            "#{uri.scheme}://#{uri.host}#{port}"
+          end
+        end
+      rescue URI::InvalidURIError
+        nil
+      end
+    style_sources = [:self, *([asset_origin] if asset_origin.present?)]
 
-    # You may need to enable this in production as well depending on your setup.
-    #    policy.script_src *policy.script_src, :blob if Rails.env.test?
-
-    policy.style_src(:self, :https)
-    # Allow @vite/client to hot reload style changes in development
-    #    policy.style_src *policy.style_src, :unsafe_inline if Rails.env.development?
-
-    # Allow @vite/client to hot reload style changes in development
-    #    policy.style_src *policy.style_src, :unsafe_inline if Rails.env.development?
-
-    policy.style_src_elem(:self, :https)
+    policy.style_src(*style_sources)
+    policy.style_src_elem(*style_sources)
     policy.worker_src(:none)
 
     # Wire violation reports to the existing same-origin endpoint (one per surface).

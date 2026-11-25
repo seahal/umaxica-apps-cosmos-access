@@ -135,7 +135,7 @@ The old app `/identity/recovery-secret` reveal route is retired, including authe
 with a valid old reveal reference. It no longer consumes the old receipt or returns plaintext on
 GET. The com reveal route and its existing single-delivery contract remain separate. The replacement
 explicit POST presentation now uses a dedicated no-store document; it does not put plaintext in
-Inertia props.
+shared browser state.
 
 Signed-in app Passkey registration no longer uses the bootstrap Step-Up exemption on its
 registration, options or verification endpoints. A normal Secret-derived Client root session without

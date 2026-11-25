@@ -5,9 +5,19 @@ require "test_helper"
 class SmsGovernanceUnavailableTest < ActiveSupport::TestCase
   self.fixture_table_names = []
 
-  test "bound queued signup and registration OTPs are refused before delivery" do
+  test "queued App signup OTP is discarded when its Access ceremony is missing" do
+    payload = OutboundSensitivePayload.encrypt_sms_delivery(
+      to: "+819012345678", title: "Verification code", body: "Your verification code: 123456",
+      otp_binding: ["app", "sign_up", "flow", SecureRandom.uuid, SecureRandom.uuid], otp_code: "123456",
+    )
+
+    OutboundSms.stub(:deliver_now, ->(**) { flunk("an OTP with no ceremony must not be delivered") }) do
+      assert_not Outbound::SmsDeliveryJob.perform_now(encrypted_payload: payload)
+    end
+  end
+
+  test "bound queued credential registration OTPs require Governance before delivery" do
     bindings = [
-      ["app", "sign_up", "flow", SecureRandom.uuid, SecureRandom.uuid],
       ["app", "credential_registration", SecureRandom.uuid, "candidate", SecureRandom.uuid],
       ["org", "credential_registration", SecureRandom.uuid, "a" * 21, SecureRandom.uuid],
     ]

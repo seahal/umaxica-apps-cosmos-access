@@ -8,7 +8,9 @@ module OidcClientAssertionJwt
   TOKEN_TYPE = "oidc-client-assertion+jwt"
   # Client assertions follow the cross-repository PS256-only signing contract.
   ACCEPTED_ALGORITHMS = [JitSecurityJwtJwk::ALGORITHM].freeze
-  TTL = 5.minutes
+  TTL = 60.seconds
+  FUTURE_CLOCK_SKEW_SECONDS = 30
+  MAX_JTI_BYTES = 256
   VerificationResult =
     Data.define(:authenticated, :step_up_claims_state, :step_up_expectation) do
       def authenticated? = authenticated
@@ -45,15 +47,17 @@ module OidcClientAssertionJwt
     namespace = OidcClientRegistry.jwt_namespace_for(client_id)
     return nil if namespace.blank?
 
+    client = OidcClientRegistry.find(client_id)
+    return nil unless client
+
     issuer_id = "oidc_client:#{namespace}"
     payload = {
       "iss" => client_id.to_s,
       "sub" => client_id.to_s,
-      "aud" => token_url.to_s,
+      "aud" => OidcIssuer.for_client(client),
       "jti" => jti,
       "iat" => now.to_i,
       "exp" => (now + TTL).to_i,
-      "typ" => TOKEN_TYPE,
     }
     if step_up_expectation
       payload["step_up_grant"] = step_up_expectation.grant
@@ -66,9 +70,12 @@ module OidcClientAssertionJwt
   def verify(client_id:, assertion:, token_url:, now: Time.current)
     return rejected_verification unless assertion.is_a?(String) && assertion.present?
 
+    client = OidcClientRegistry.find(client_id)
+    return rejected_verification unless client
+
     header = JitSecurityJwtKeyring.parse_header(assertion)
     return rejected_verification unless ACCEPTED_ALGORITHMS.include?(header["alg"])
-    return rejected_verification unless header["typ"] == TOKEN_TYPE
+    return rejected_verification unless [nil, "JWT", TOKEN_TYPE].include?(header["typ"])
 
     namespace = OidcClientRegistry.jwt_namespace_for(client_id)
     return rejected_verification if namespace.blank?
@@ -81,16 +88,17 @@ module OidcClientAssertionJwt
       public_key,
       true,
       algorithms: [JitSecurityJwtRegistry::ALGORITHM],
-      required_claims: %w(iss sub aud exp iat jti typ),
-      leeway: AuthenticationJwtConfiguration.leeway_seconds,
-      verify_iat: { leeway: AuthenticationJwtConfiguration.leeway_seconds },
+      required_claims: %w(iss sub aud exp iat jti),
+      leeway: FUTURE_CLOCK_SKEW_SECONDS,
+      verify_iat: { leeway: FUTURE_CLOCK_SKEW_SECONDS },
       verify_expiration: true,
       verify_aud: true,
-      aud: token_url.to_s,
+      aud: OidcIssuer.for_client(client),
     )
 
     return rejected_verification unless payload["iss"] == client_id.to_s &&
-      payload["sub"] == client_id.to_s && payload["typ"] == TOKEN_TYPE && now.to_i < payload["exp"].to_i
+      payload["sub"] == client_id.to_s && payload["aud"] == OidcIssuer.for_client(client)
+    return rejected_verification unless valid_jti?(payload["jti"]) && valid_time_claims?(payload, now:)
     return rejected_verification unless consume_jti?(
       client_id: client_id,
       jti: payload["jti"],
@@ -170,6 +178,22 @@ module OidcClientAssertionJwt
     )
   end
 
+  def valid_jti?(jti)
+    jti.is_a?(String) && jti.bytesize.between?(1, MAX_JTI_BYTES)
+  end
+
+  def valid_time_claims?(payload, now:)
+    issued_at = payload["iat"]
+    expires_at = payload["exp"]
+    not_before = payload["nbf"]
+    return false unless issued_at.is_a?(Integer) && expires_at.is_a?(Integer)
+    return false unless expires_at > issued_at && expires_at - issued_at <= TTL.to_i
+    return false unless issued_at <= now.to_i + FUTURE_CLOCK_SKEW_SECONDS && now.to_i < expires_at
+    return true unless payload.key?("nbf")
+
+    not_before.is_a?(Integer) && not_before <= now.to_i + FUTURE_CLOCK_SKEW_SECONDS
+  end
+
   def step_up_expectation_for(payload)
     grant_present = payload.key?("step_up_grant")
     subject_present = payload.key?("step_up_sub")
@@ -188,5 +212,6 @@ module OidcClientAssertionJwt
   end
 
   private_class_method :issue_with_configured_key, :consume_jti?, :refresh_local_key_material!,
-                       :validate_step_up_expectation!, :rejected_verification, :step_up_expectation_for
+                       :validate_step_up_expectation!, :rejected_verification, :step_up_expectation_for,
+                       :valid_jti?, :valid_time_claims?
 end

@@ -64,6 +64,13 @@ The `notification` connection is split by surface instead of renamed one-to-one:
 Each target also has the matching replica connection, for example `op_base_app_replica` and
 `com_signal_replica`.
 
+## Primary-only amendment (2026-11-23)
+
+Access now defines one connection per configured PostgreSQL primary. Every abstract model maps both
+Rails roles to that same connection, and Access has no separate read-replica keys. This amendment
+supersedes the matching replica-connection requirement and examples above. The `surface_role`
+vocabulary and the database ownership mappings remain unchanged.
+
 ## Vocabulary
 
 - `principal` means the surface-owned authenticated principal and its principal-side state.

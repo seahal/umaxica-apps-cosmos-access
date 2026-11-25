@@ -65,7 +65,7 @@
 # This policy does not apply to controller families owned by the Regional plane, Core, Palm, or
 # Warp. When a policy root moves to Regional ownership, that change removes this module from the
 # root and defines the Regional cache contract at the same time. Static/fingerprinted assets served
-# by Propshaft or Vite are also outside this controller policy.
+# by Propshaft are also outside this controller policy.
 #
 # Contract with the including class: none beyond being an ActionController::Base or
 # ActionController::API controller (it calls the framework's `no_store`).

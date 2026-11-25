@@ -33,14 +33,23 @@ module JitSecurityJwtKeyring
 
   # The JOSE `typ` is always supplied by the caller; it is never derived from
   # payload claims, so no token family can type itself through its body.
-  def encode(payload, typ:, issuer_id: "auth")
+  def encode(payload, typ:, issuer_id: "auth", algorithm: ALGORITHM)
     raise ArgumentError, "JOSE typ is required" if typ.blank?
+    unless JitSecurityJwtJwk::SUPPORTED_ALGORITHMS.include?(algorithm)
+      raise ArgumentError, "unsupported JWT signing algorithm: #{algorithm.inspect}"
+    end
 
+    record = JitSecurityJwtRegistry.issuer(issuer_id)
     kid = active_kid(issuer_id)
+    key_record = record.current_key
+    unless key_record&.public_jwk&.fetch("alg", nil) == algorithm
+      raise JitSecurityJwtRegistry::ConfigurationError,
+            "#{issuer_id} active key algorithm does not match requested #{algorithm}"
+    end
     pk = private_key_for(kid, issuer_id: issuer_id)
     raise JitSecurityJwtRegistry::ConfigurationError, "Missing private key for kid: #{kid}" if pk.nil?
 
-    JWT.encode(payload, pk, ALGORITHM, { kid: kid, alg: ALGORITHM, typ: typ })
+    JWT.encode(payload, pk, algorithm, { kid: kid, alg: algorithm, typ: typ })
   end
 
   def parse_header(token)

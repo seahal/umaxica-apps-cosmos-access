@@ -178,8 +178,7 @@ class JitSecurityTurnstileVerifier
   end
 
   # `unavailable` marks a failure caused by Cloudflare being unreachable rather than by the
-  # visitor failing the challenge. Only that kind of failure is eligible for the degraded
-  # mode in TurnstileDegradation; a missing token or a missing secret never is.
+  # visitor failing the challenge. A missing token or secret is a separate refusal condition.
   def failure(message, unavailable: false)
     { "success" => false, "error" => message, "unavailable" => unavailable }
   end

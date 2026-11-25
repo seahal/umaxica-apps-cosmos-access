@@ -15,7 +15,14 @@ module JitSecurityJwtJwksService
   def jwk_set(namespace = nil)
     return JitSecurityJwtRegistry.jwks_for("auth") if namespace.blank?
 
-    JitSecurityJwtRegistry.jwks_for("surface:#{JitSecurityJwtRegistry.normalize_namespace(namespace)}")
+    normalized_namespace = JitSecurityJwtRegistry.normalize_namespace(namespace)
+    surface_keys = JitSecurityJwtRegistry.jwks_for("surface:#{normalized_namespace}").fetch(:keys)
+    return { keys: surface_keys } unless JitSecurityJwtRegistry::OIDC_RS256_NAMESPACES.include?(normalized_namespace)
+
+    rs256_issuer_id = "oidc_rs256:#{normalized_namespace}"
+    rs256_record = JitSecurityJwtRegistry.issuers.fetch(rs256_issuer_id, nil)
+    rs256_keys = rs256_record ? rs256_record.jwks.fetch(:keys) : []
+    { keys: surface_keys + rs256_keys }
   end
 
   def normalized_public_jwk(entry)

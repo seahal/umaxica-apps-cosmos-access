@@ -7,7 +7,10 @@ class SignUpPasskeyTerminationHttpTest < ActionDispatch::IntegrationTest
 
   test "passkey signup actions refuse while retaining existing OP session and proof" do
     device = ClientDeviceSession.create!(subject_public_id: "historical-subject")
-    root = ClientToken.create!(subject_public_id: device.subject_public_id, device_session: device, authentication_epoch: 0)
+    root = ClientToken.create!(
+      subject_public_id: device.subject_public_id, device_session: device,
+      authentication_epoch: 0,
+    )
     proof = ClientStepUpCeremonyTransaction.create_transaction!(
       actor_ref: device.subject_public_id, session_ref: root.public_id, purpose: "credential_registration",
       required_scope: "settings_passkey", required_aal: "none", step_up_required: false,
@@ -37,8 +40,8 @@ class SignUpPasskeyTerminationHttpTest < ActionDispatch::IntegrationTest
       when :delete then delete(path)
       end
 
-      assert_response :service_unavailable
-      assert_equal "Service unavailable", response.body
+      assert_response((verb == :delete) ? :gone : :bad_request)
+      assert_equal "この操作はできません", response.body
       assert_nil response.headers["Location"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
       assert_equal counts, [ClientToken.count, ClientDeviceSession.count, OpAppGrant.count]

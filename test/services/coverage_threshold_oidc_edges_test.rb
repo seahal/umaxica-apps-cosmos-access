@@ -24,10 +24,17 @@ class OidcTokenExchangeRetainedBoundaryTest < ActiveSupport::TestCase
   end
 
   test "refresh grant rejects missing credentials before resolving session state" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new("none", "code")
+    client = OidcClientRegistry.find!("core-app-jp")
+    assertion = OidcClientRegistry::AssertionAuthenticationResult.new(
+      authenticated: true, client: client, step_up_claims_state: :none, step_up_expectation: nil,
+    )
 
-    OidcClientRegistry.stub(:find, client) do
-      missing = service(refresh_token: nil).call
+    OidcClientRegistry.stub(:verify_client_assertion, assertion) do
+      missing = service(
+        refresh_token: nil, client_id: client.client_id,
+        client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
+        token_endpoint_uri: OidcIssuer.token_endpoint("client"),
+      ).call
 
       assert_equal "invalid_grant", missing.error
       assert_equal "refresh_token is required", missing.error_description
@@ -49,7 +56,10 @@ class OidcTokenExchangeRetainedBoundaryTest < ActiveSupport::TestCase
   end
 
   test "private-key JWT refresh authentication refuses secrets and invalid assertions" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new("private_key_jwt", "code")
+    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new(
+      "private_key_jwt",
+      "code",
+    )
     invalid_assertion = OidcClientRegistry::AssertionAuthenticationResult.new(
       authenticated: false, client: nil, step_up_claims_state: :none, step_up_expectation: nil,
     )

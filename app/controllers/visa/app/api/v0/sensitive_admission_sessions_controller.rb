@@ -57,8 +57,9 @@ module Visa
             return render(json: { error: "invalid_client" }, status: :unauthorized) unless assertion_valid
 
             auth = OidcAccessTokenAuthenticator.call(
-              access_token: request.authorization.to_s.delete_prefix("Bearer "),
-              resource_type: RESOURCE_TYPE, host: request.host, authorization_scheme: "Bearer",
+              access_token: request.authorization.to_s[/\ADPoP[ \t]+([^\s]+)\z/i, 1],
+              resource_type: RESOURCE_TYPE, host: request.host, authorization_scheme: "DPoP",
+              dpop_proof: request.headers["DPoP"], request_method: request.request_method, request_uri: url,
             )
             unless auth.success? && auth.payload["client_id"] == CLIENT_ID && auth.token.is_a?(ClientToken)
               return render(json: { error: "invalid_token" }, status: :unauthorized)

@@ -11,6 +11,8 @@ class OpenTelemetryInitializerTest < ActiveSupport::TestCase
     assert_includes source, 'c.use("OpenTelemetry::Instrumentation::Rack")'
     assert_includes source, 'c.use("OpenTelemetry::Instrumentation::ActiveRecord")'
     assert_includes source, "ObservabilitySpanScrubber"
+    assert_includes source, 'return if open_telemetry.nil? || open_telemetry == "false"'
+    assert_includes source, 'unless open_telemetry == "true"'
   end
 
   test "configures ActionMailer instrumentation with fixed pre-export allowlists" do
@@ -47,5 +49,29 @@ class OpenTelemetryInitializerTest < ActiveSupport::TestCase
     assert_equal "[FILTERED]", span.attributes["http.request.header.authorization"]
     assert_equal "[FILTERED]", span.attributes["http.response.header.set-cookie"]
     assert_equal "[FILTERED]", span.attributes["custom"][:cookie]
+  end
+
+  test "scrubs attributes and exception events before registering the OTLP exporter" do
+    source = Rails.root.join("config/initializers/opentelemetry.rb").read
+    scrubber_registration = source.index("c.add_span_processor(")
+    exporter_registration = source.index("OpenTelemetry::SDK::Trace::Export::BatchSpanProcessor.new")
+
+    assert_operator scrubber_registration, :<, exporter_registration
+    assert_includes source, "OpenTelemetry::Exporter::OTLP::Exporter.new"
+
+    event = Struct.new(:name, :attributes).new(
+      "exception",
+      { "exception.message" => "token=private-token at /callback?code=private-code" }.freeze,
+    )
+    span = Struct.new(:attributes, :events).new(
+      { "http.url" => "https://example.test/callback?state=private-state" },
+      [event],
+    )
+
+    scrubbed = ObservabilitySpanScrubber.scrub(span)
+    exported = { attributes: scrubbed.attributes, events: scrubbed.events.map(&:attributes) }
+
+    assert_equal "[FILTERED]", exported.fetch(:attributes).fetch("http.url")
+    assert_equal "[FILTERED] at /callback", exported.fetch(:events).first.fetch("exception.message")
   end
 end

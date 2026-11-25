@@ -8,8 +8,7 @@ return if Rails.env.test?
 # - `service_name` is hardcoded to the pre-split "umaxica-apps-jit" in all four Cosmos repositories,
 #   so their traces cannot be told apart; no environment, version or region resource attributes.
 # - No explicit sampler; every request is traced whenever OPEN_TELEMETRY is "true".
-# - The scrubbing processor is an anonymous class added after the SDK's default export processor;
-#   confirm it runs before export, or sensitive attributes may leave the process unscrubbed.
+# - The scrubbing processor must run before the explicitly configured OTLP batch exporter.
 # - Traces only; no metrics or logs.
 # Build a staging environment and measure there (latency, error rate, database and outbound calls)
 # before deciding the instrumentation set, sampling and exporter for production.
@@ -104,5 +103,10 @@ OpenTelemetry::SDK.configure do |c|
         OpenTelemetry::SDK::Trace::Export::SUCCESS
       end
     end.new,
+  )
+  c.add_span_processor(
+    OpenTelemetry::SDK::Trace::Export::BatchSpanProcessor.new(
+      OpenTelemetry::Exporter::OTLP::Exporter.new,
+    ),
   )
 end

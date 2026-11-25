@@ -77,12 +77,14 @@ module BaseAdmissionBrowserBinding
     deny_framing!
   end
 
-  # cancellation: the Cancel exit stays open after the curfew; it is how the attempt ends (WU-06).
-  def validate_base_result_browser_binding!(transaction, cancellation: false, source_auth_session_id: nil)
+  # A new cancellation must be committed before the authentication curfew. The validated replay
+  # of an already committed cancellation may continue after the deadline.
+  def validate_base_result_browser_binding!(transaction, cancellation: false, source_auth_session_id: nil,
+                                            allow_switched: false)
     BaseAuthAdmissionCoordinator.validate_result_browser_binding!(
       transaction:, surface: self.class.base_admission_surface_name,
-      base_browser_nonce: base_admission_browser_nonce, base_token: current_session_token,
-      cancellation:, source_auth_session_id:,
+      base_browser_nonce: base_admission_browser_nonce, base_token: current_session,
+      cancellation:, source_auth_session_id:, allow_switched:,
     )
   end
 
@@ -94,7 +96,7 @@ module BaseAdmissionBrowserBinding
     )
     BaseAuthAdmissionCoordinator.validate_registration_restart_browser!(
       binding:, surface: self.class.base_admission_surface_name,
-      base_browser_nonce: base_admission_browser_nonce, base_token: current_session_token, scope:, method:,
+      base_browser_nonce: base_admission_browser_nonce, base_token: current_session, scope:, method:,
     )
   end
 end

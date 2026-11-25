@@ -1,0 +1,16 @@
+<%# Cancel link that asks for confirmation in an HTML popover before posting (no script). A browser without popover support ignores the attribute and shows the confirmation inline, so the cancel POST stays reachable. %>
+<% path = local_assigns.fetch(:path) %>
+<% http_method = local_assigns.fetch(:method) %>
+<div class="auth-app-actions">
+  <button type="button" class="auth-app-link is-muted" popovertarget="auth-app-cancel-confirm"><%= t("actions.cancel") %></button>
+</div>
+<div id="auth-app-cancel-confirm" class="auth-app-confirm" popover role="alertdialog" aria-labelledby="auth-app-cancel-confirm-title">
+  <div class="auth-app-confirm-body">
+    <h2 id="auth-app-cancel-confirm-title"><%= t("sign.app.common.cancel_confirmation.title") %></h2>
+    <p><%= t("sign.app.common.cancel_confirmation.description") %></p>
+  </div>
+  <div class="auth-app-confirm-actions">
+    <button type="button" popovertarget="auth-app-cancel-confirm" popovertargetaction="hide"><%= t("sign.app.common.cancel_confirmation.keep") %></button>
+    <%= button_to t("sign.app.common.cancel_confirmation.confirm"), path, method: http_method, params: local_assigns.fetch(:params, {}) %>
+  </div>
+</div>

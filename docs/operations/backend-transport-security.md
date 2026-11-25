@@ -7,8 +7,7 @@ authenticated encrypted transport.
 
 | Backend | Variables | Required value |
 | --- | --- | --- |
-| PostgreSQL writer | `NEON_PGSSLMODE` | `verify-full` |
-| PostgreSQL readers | `NEON_REPLICA_PGSSLMODE` | `verify-full` |
+| PostgreSQL primary | `NEON_PGSSLMODE` | `verify-full` |
 | Valkey cache | `CACHE_REDIS_URL` | `rediss://` scheme |
 | Valkey rate limit | `RATE_LIMIT_REDIS_URL` | `rediss://` scheme |
 | Valkey auth state | `AUTH_STATE_REDIS_URL` | `rediss://` scheme |
@@ -29,7 +28,7 @@ chain. Before enabling a deployment, operators must verify without recording sec
 1. the four production PostgreSQL/Valkey configuration values have the required scheme or mode;
 2. the provider supports certificate and hostname verification;
 3. the application runtime has the provider's trusted CA material where required; and
-4. writer, reader, cache, rate-limit, and auth-state connections complete a TLS handshake.
+4. the primary, cache, rate-limit, and auth-state connections complete a TLS handshake.
 
 Record only pass/fail, environment, date, and the relevant variable name in evidence. Never record
 connection URLs containing credentials, certificates, private keys, or raw service responses.

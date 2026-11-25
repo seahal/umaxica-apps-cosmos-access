@@ -42,9 +42,13 @@ independent authority to call a common session writer is not; shared code is not
 
 ## D06 and D13 are different transitions
 
-User-initiated Sign In/Sign Up switching is allowed only on the initial selection page and must go
-through Base for a fresh Admission. It is never an Auth-to-Auth shortcut, and it is forbidden after
-the flow has progressed. A completed Sign Up's system-originated handoff into Sign In is a separate
+App Sign In/Sign Up switching is allowed only on the initial selection page. Under the
+2026-11-22 continuation amendment, Auth hands the request to Visa, which replaces the Auth
+admission under the same authorization parent without returning to Base. Switching is forbidden
+after the flow has progressed. Opening Google or Apple creates a pending provider request. Switch
+remains available until a verified callback commits authentication evidence or a registration
+candidate. The callback and Visa Switch use the same parent, binding and ceremony locks. The old
+callback cannot advance a replaced admission. A completed Sign Up's system-originated handoff into Sign In is a separate
 terminal event and is not a user switch. `prompt=create` forbids the user's switch to Sign In, but
 does not forbid the required post-registration handoff. `prompt=none` starts no interactive ceremony
 and must produce only an OIDC success or standard error response.

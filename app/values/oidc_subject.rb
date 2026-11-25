@@ -2,34 +2,24 @@
 # frozen_string_literal: true
 
 module OidcSubject
-  PREFIXES = {
-    "client" => "cli",
-    "operator" => "opr",
-  }.freeze
-
   module_function
 
   def for(resource, resource_type:)
-    normalized_type = normalize_resource_type(resource_type)
-    raw_subject =
-      if resource.respond_to?(:oidc_subject) && resource.oidc_subject.present?
-        resource.oidc_subject
-      elsif resource.respond_to?(:public_id) && resource.public_id.present?
-        resource.public_id
-      else
-        raise ArgumentError, "OIDC subject requires oidc_subject or public_id"
-      end
+    normalize_resource_type(resource_type)
+    raw_subject = resource.public_id if resource.respond_to?(:public_id)
+    raise ArgumentError, "OIDC subject requires a public_id" if raw_subject.blank?
+    raise ArgumentError, "OIDC subject must be a public identifier" if
+      public_id_from(raw_subject, resource_type:).blank?
 
-    "#{prefix_for(normalized_type)}_#{raw_subject}"
+    raw_subject.to_s
   end
 
   def public_id_from(subject, resource_type:)
-    normalized_type = normalize_resource_type(resource_type)
-    prefix = "#{prefix_for(normalized_type)}_"
+    normalize_resource_type(resource_type)
     subject = subject.to_s
-    return nil unless subject.start_with?(prefix)
+    return nil unless subject.match?(/\A[A-Za-z0-9_-]{1,255}\z/)
 
-    subject.delete_prefix(prefix).presence
+    subject
   end
 
   def normalize_resource_type(resource_type)
@@ -38,9 +28,5 @@ module OidcSubject
     when "client" then "client"
     else raise ArgumentError, "unsupported OIDC resource type"
     end
-  end
-
-  def prefix_for(resource_type)
-    PREFIXES.fetch(normalize_resource_type(resource_type))
   end
 end

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title><%= t("actions.continue") %></title>
+  </head>
+  <body>
+    <main>
+      <h1><%= t("sign.app.authentication.social_link_continue") %></h1>
+      <%= form_with url: auth_app_social_link_start_path(ri: params[:ri]), method: :post do %>
+        <%= hidden_field_tag :flow_id, flow.fetch("flow_id") %>
+        <%= hidden_field_tag :flow_version, flow.fetch("flow_version") %>
+        <%= submit_tag t("actions.continue") %>
+      <% end %>
+    </main>
+  </body>
+</html>

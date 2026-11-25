@@ -1,31 +1,30 @@
 # typed: false
 # frozen_string_literal: true
 
-# Handles only the public OIDC authorization request and its initial Auth handoff.
+# Refuses direct authorization while preserving protocol errors for trusted callback targets.
 module OidcAuthorizationStart
   extend ActiveSupport::Concern
 
-  included do
-    rescue_from GovernanceLookupUnavailableError, with: :render_sign_in_authority_unavailable!
-  end
-
   private
 
-  def process_authorization_start!
+  def refuse_direct_authorization!
     validate_authorization_start_parameters!
+    response_type = authorize_params[:response_type]
+    if response_type.present? && response_type != "code"
+      return reject_unsupported_authorization_response!
+    end
+
     validate_authorization_request!
     if @validated_authorization_request.step_up_requested
       raise OidcAuthorizeRequestResolver::UnmetAuthenticationRequirements,
             "requested authentication class is not available"
     end
-    return redirect_login_required! if @validated_authorization_request.prompt == "none"
-    return render_front_channel_issuance_unavailable! if
-      @validated_authorization_request.client.front_channel_id_token?
-
-    start_authorization_handoff!
+    render_invalid_authorization_request!("pushed authorization request is required")
   rescue OidcAuthorizeRequestResolver::UnsupportedPrompt => e
     render_unsupported_prompt!(e)
   rescue OidcAuthorizeRequestResolver::RequestError => e
+    return redirect_unsupported_response_type! if e.error == "unsupported_response_type"
+
     redirect_authorization_request_error!(e)
   rescue BaseAuthAdmissionCoordinator::Denied
     render_invalid_authorization_request!
@@ -65,38 +64,25 @@ module OidcAuthorizationStart
     )
   end
 
-  def start_authorization_handoff!
-    issuance = OidcAuthorizationTransactionCoordinator.issue_with_handoff!(
-      surface: authorization_surface,
-      intent: authorization_intent,
-      params: authorize_params,
-      base_browser_nonce: base_admission_browser_nonce_for_request!,
-      base_token: current_session,
-    )
-    redirect_to_jump_url(authorization_sentry_url(entry_ref: issuance.handoff.reference), status: :see_other)
-  end
-
-  def authorization_intent
-    client_id = authorize_params[:client_id].to_s
-    return "authentication" if AuthBoundaryAuthorityMap.first_party_rp_client_ids.include?(client_id)
-
-    "sign_in"
-  end
-
   def authorize_params
     keys = OidcAuthorizeRequestResolver::PARAMETER_NAMES
     params.slice(*keys).permit(*keys)
   end
 
-  def render_invalid_authorization_request!
-    render json: { error: "invalid_request", error_description: "invalid authorization request" }, status: :bad_request
+  def render_invalid_authorization_request!(description = "invalid authorization request")
+    render json: { error: "invalid_request", error_description: description }, status: :bad_request
   end
 
-  def render_front_channel_issuance_unavailable!
-    render json: {
-      error: "temporarily_unavailable",
-      error_description: "Base front-channel ID Token issuance is unavailable",
-    }, status: :service_unavailable
+  def reject_unsupported_authorization_response!
+    duplicates = authorization_duplicate_parameters
+    return render_unsupported_response_type! if duplicates.any?
+
+    OidcAuthorizeRequestResolver.new(
+      params: authorize_params, resource: nil, resource_type: authorization_resource_type,
+    ).validate_target!
+    redirect_unsupported_response_type!
+  rescue OidcClientRegistry::ClientNotFound, OidcClientRegistry::InvalidRedirectUri, ArgumentError
+    render_unsupported_response_type!
   end
 
   def render_sign_in_authority_unavailable!
@@ -133,10 +119,6 @@ module OidcAuthorizationStart
     raise NotImplementedError, "authorization_surface must be implemented by the Visa realm controller"
   end
 
-  def authorization_auth_host
-    raise NotImplementedError, "authorization_auth_host must be implemented by the Visa realm controller"
-  end
-
   def authorization_resource
     raise NotImplementedError, "authorization_resource must be implemented by the Visa realm controller"
   end
@@ -147,9 +129,5 @@ module OidcAuthorizationStart
 
   def authorization_resource_type
     raise NotImplementedError, "authorization_resource_type must be implemented by the Visa realm controller"
-  end
-
-  def authorization_sentry_url(entry_ref:)
-    raise NotImplementedError, "authorization_sentry_url must be implemented by the Visa realm controller"
   end
 end

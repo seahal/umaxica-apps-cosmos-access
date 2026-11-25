@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.step_up_email.title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history(:app) %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= t("sign.step_up_email.title") %></h1>
+        <p class="auth-app-description"><%= t("sign.step_up.description") %></p>
+      </header>
+      <div class="auth-app-body">
+        <% if choices %>
+          <%= form_with url: "/verification/email/delivery", method: :post, local: true do |form| %>
+            <%= form.label :contact_ref, t("sign.step_up_email.contact") %>
+            <%= form.select :contact_ref, choices.map { |ref, label| [label, ref] } %>
+            <%= form.submit t("sign.step_up_email.send_code"), class: "auth-app-primary" %>
+          <% end %>
+        <% else %>
+          <%= form_with url: "/verification/email", method: :post, local: true do |form| %>
+            <%= form.label :otp_code, t("sign.step_up_totp.code") %>
+            <%= form.text_field :otp_code, inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, required: true %>
+            <%= form.submit t("sign.step_up_totp.verify"), class: "auth-app-primary" %>
+          <% end %>
+        <% end %>
+        <%= link_to t("actions.back"), "/verification", class: "auth-app-link is-muted" %>
+        <%= render "auth/app/sign/cancel", path: "/verification/cancellation", method: :post %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

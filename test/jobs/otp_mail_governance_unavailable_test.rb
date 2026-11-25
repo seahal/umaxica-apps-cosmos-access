@@ -5,17 +5,25 @@ require "test_helper"
 class OtpMailGovernanceUnavailableTest < ActiveJob::TestCase
   self.fixture_table_names = []
 
+  test "queued App sign-in OTP mail is discarded when its Access ceremony is missing" do
+    params = {
+      purpose: "sign_in",
+      auth_ceremony_session_ref: "42",
+      auth_email_otp_generation: SecureRandom.uuid,
+      encrypted_hotp_token: OutboundSensitivePayload.encrypt_email_otp("123456"),
+      email_address: "recipient@example.test",
+      public_id: "email-public-id",
+    }
+
+    assert_no_difference -> { ActionMailer::Base.deliveries.length } do
+      OtpMailDeliveryJob.perform_now("Email::App::OtpMailer", "create", "deliver_now", params: params, args: [])
+    end
+  end
+
   test "queued OTP mail cannot deliver without Governance authority in either realm" do
     generation = SecureRandom.uuid
     transaction = SecureRandom.uuid
     cases = [
-      ["Email::App::OtpMailer", { purpose: "sign_in",
-                                  auth_ceremony_session_ref: "42",
-                                  auth_email_otp_generation: generation, },],
-      ["Email::App::OtpMailer", { purpose: "sign_up",
-                                  sign_up_flow_ref: "flow",
-                                  sign_up_email_transaction_ref: transaction,
-                                  sign_up_email_otp_generation: generation, },],
       ["Email::App::OtpMailer", { purpose: "credential_registration",
                                   contact_ceremony_transaction_ref: transaction,
                                   contact_otp_generation: generation, },],

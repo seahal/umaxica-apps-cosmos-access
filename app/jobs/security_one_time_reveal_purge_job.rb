@@ -23,8 +23,8 @@ class SecurityOneTimeRevealPurgeJob < ApplicationJob
   def perform(batch_size: 500)
     now = Time.current
 
-    # delete_all routes to the model's connection; force the writing role so the
-    # deletes never land on a read replica.
+    # delete_all routes to the model's connection; select the writing role for
+    # this maintenance operation.
     ActiveRecord::Base.connected_to(role: :writing) do
       SecurityOneTimeReveal
         .where(SecurityOneTimeReveal.arel_table[:expires_at].lt(now))

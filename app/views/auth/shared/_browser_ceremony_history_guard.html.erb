@@ -1,0 +1,6 @@
+<style nonce="<%= content_security_policy_nonce %>">main[hidden] { display: none !important; }</style>
+<%= javascript_include_tag "auth/history_guard", type: "module", host: ->(_path) { nil }, nonce: false,
+                           data: {
+                             auth_ceremony_history_guard: true,
+                             endpoint:, snapshot:, refusal:,
+                           } %>

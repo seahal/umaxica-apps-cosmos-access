@@ -28,7 +28,13 @@ class SecurityHeadersTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_nil response.headers["Content-Security-Policy-Report-Only"]
-    assert_includes response.headers["Content-Security-Policy"], "default-src 'self'"
+    assert_includes response.headers["Content-Security-Policy"], "default-src 'none'"
+    assert_includes response.headers["Content-Security-Policy"], "base-uri 'none'"
+    assert_includes response.headers["Content-Security-Policy"], "frame-ancestors 'none'"
+    assert_includes response.headers["Content-Security-Policy"], "font-src 'self'"
+    assert_includes response.headers["Content-Security-Policy"], "img-src 'self' data:"
+    assert_includes response.headers["Content-Security-Policy"], "manifest-src 'none'"
+    assert_includes response.headers["Content-Security-Policy"], "media-src 'none'"
     assert_includes response.headers["Content-Security-Policy"], "object-src 'none'"
     # Every external identity provider the browser is navigated to by a form submission has to be
     # named. login.microsoftonline.com is the org-surface Entra ceremony target: the POST to

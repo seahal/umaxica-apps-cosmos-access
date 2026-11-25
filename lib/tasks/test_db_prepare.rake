@@ -24,7 +24,6 @@ namespace :db do
 
       ActiveRecord::Tasks::DatabaseTasks.with_temporary_pool_for_each(env: "test") do |pool|
         db_config = pool.db_config
-        next if db_config.replica?
         next unless selected_databases.include?(db_config.database)
 
         # Empty databases must execute data migrations, not import dump version receipts.

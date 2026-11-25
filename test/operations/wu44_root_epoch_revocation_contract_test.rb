@@ -54,32 +54,6 @@ class Wu44RootEpochRevocationContractTest < ActiveSupport::TestCase
     assert_predicate other_device.reload, :usable?
   end
 
-  test "refresh reuse revokes only the grant and leaves other browser sessions active" do
-    principal_public_id = PublicId.generate
-    reused_grant_root, = create_app_root(principal_public_id)
-    other_root, other_device = create_app_root(principal_public_id)
-    grant = OpAppGrant.create!(
-      authentication_epoch: reused_grant_root.authentication_epoch,
-      client_token_id: reused_grant_root.id,
-      device_session_id: reused_grant_root.device_session_id,
-      oidc_client_id: "core-app-jp",
-      oidc_scope: "openid",
-      oidc_jti: SecureRandom.uuid,
-      refresh_token_expires_at: 1.hour.from_now,
-    )
-    first_refresh_token = grant.issue_refresh_token!
-
-    rotation = OidcRefreshTokenIssuer.call(refresh_token: first_refresh_token, resource_type: "client")
-    replay = OidcRefreshTokenIssuer.call(refresh_token: first_refresh_token, resource_type: "client")
-
-    assert_predicate rotation, :success?
-    assert_equal :refresh_token_reuse_detected, replay.reason
-    assert_predicate grant.reload, :revoked?
-    assert_predicate reused_grant_root.reload, :currently_usable?
-    assert_predicate other_root.reload, :currently_usable?
-    assert_predicate other_device.reload, :usable?
-  end
-
   private
 
   def create_app_root(principal_public_id)

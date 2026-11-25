@@ -38,6 +38,10 @@ class ClientAuthCeremonySession < OpBaseAppRecord
 
   private
 
+  def subject_authentication_method?(method)
+    super || (%w(google apple email secret).include?(method) && admission_purpose == "authentication_handoff")
+  end
+
   def normalize_blank_previous_digest
     self.previous_sid_digest = previous_sid_digest.presence
   end

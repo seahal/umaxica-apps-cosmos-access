@@ -6,5 +6,5 @@ class RpPalmAppRecord < ApplicationRecord
   self.abstract_class = true
   self.strict_loading_by_default = true
 
-  connects_to database: { writing: :rp_palm_app, reading: :rp_palm_app_replica }
+  connects_to database: { writing: :rp_palm_app, reading: :rp_palm_app }
 end

@@ -71,18 +71,19 @@ class SignErrorResponsesTest < ActiveSupport::TestCase
 
   test "application error responds for html, json, and any formats" do
     harness = Harness.new
-    error = FakeApplicationError.new("boom")
+    error = FakeApplicationError.new("token=private-value code=authorization-code")
 
     harness.format_kind = :html
     harness.handle_application_error(error)
 
-    assert_equal "boom", harness.flash[:alert]
+    assert_empty harness.flash
     assert_equal "/", harness.redirected
 
     harness.format_kind = :json
-    harness.handle_application_error(error)
+    I18n.with_locale(:en) { harness.handle_application_error(error) }
 
-    assert_equal({ error: "boom" }, harness.rendered[:json])
+    assert_equal({ error: I18n.t("errors.application_error", locale: :en) }, harness.rendered[:json])
+    assert_not_includes harness.rendered[:json].to_s, error.message
     assert_equal :unprocessable_content, harness.rendered[:status]
 
     harness.format_kind = :any

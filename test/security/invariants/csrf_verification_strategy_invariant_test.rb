@@ -78,6 +78,31 @@ module Security
         assert_empty missing, "Auth/Visa authority controllers must enforce Rails tokens before callbacks: #{missing}"
       end
 
+      test "only Visa DBSC create defers session token verification to device proof" do
+        # The browser cannot send a Rails form token. Rails still checks Origin and Fetch
+        # Metadata. A same-origin renewal probe can receive a 403 challenge before signing.
+        exceptions = [
+          Visa::App::Dbsc::SessionsController,
+          Visa::Org::Dbsc::SessionsController,
+        ]
+        override = :require_authenticity_token_for_unsafe_request!
+
+        actual =
+          Rails.root.glob("app/controllers/**/*.rb").filter_map do |file|
+            next unless file.read.match?(/^\s*include\s+(?:::)?SignDbscRegistrationEndpoint\s*$/)
+
+            file.relative_path_from(Rails.root).to_s
+          end
+        expected = exceptions.map { |controller| "app/controllers/#{controller.name.underscore}.rb" }
+
+        assert_equal expected.sort, actual.sort
+        exceptions.each do |controller|
+          assert_equal SignDbscRegistrationEndpoint, controller.instance_method(override).owner
+          assert controller._process_action_callbacks.any? { |callback| callback.filter == :verify_authenticity_token }
+          assert controller._process_action_callbacks.any? { |callback| callback.filter == override }
+        end
+      end
+
       private
 
       def protect_from_forgery_declarations

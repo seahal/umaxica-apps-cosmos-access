@@ -17,12 +17,14 @@ class AcceptanceWu02IssuerConsistencyTest < ActiveSupport::TestCase
       grant = grant_class.create!(
         :authentication_epoch => root.authentication_epoch, root_key => root.id, :oidc_client_id => client.client_id,
         :oidc_scope => "openid", :oidc_jti => SecureRandom.uuid, :oidc_nonce => SecureRandom.hex(16),
+        :oidc_auth_time => Time.current, :oidc_acr => "aal1", :oidc_amr => '["pwd"]',
         :refresh_token_expires_at => 1.hour.from_now,
       )
       issuer = OidcDiscoveryDocument.for_resource_type(resource_type).fetch(:issuer)
       token = OidcIdTokenIssuer.call(
         resource_type: resource_type, client: client, nonce: grant.oidc_nonce, sid: grant.public_id,
-        issuer: issuer, subject: "#{OidcSubject.prefix_for(resource_type)}_#{root.device_session.subject_public_id}",
+        issuer: issuer, subject: root.device_session.subject_public_id,
+        acr: grant.oidc_acr, amr: JSON.parse(grant.oidc_amr), auth_time: grant.oidc_auth_time,
       )
       id_claims, id_header = decode_op_id_token_for_test(token, resource_type:)
 

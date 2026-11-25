@@ -190,11 +190,9 @@ module AuthCeremonySession
     authentication_method.present? && authentication_event_at.present?
   end
 
-  def record_authentication_evidence!(method:)
+  def record_authentication_evidence!(method:, subject_ref: nil, authentication_epoch: nil)
     normalized_method = method.to_s
-    unless AUTHENTICATION_METHODS.include?(normalized_method)
-      raise InvalidTransition, "unsupported authentication method"
-    end
+    validate_authentication_evidence_arguments!(normalized_method, subject_ref, authentication_epoch)
 
     self.class.writing_connection do
       with_lock do
@@ -206,12 +204,15 @@ module AuthCeremonySession
         raise InvalidTransition, "authentication evidence is already recorded" if
           status_id == STATUS_EVIDENCE_RECORDED
 
-        update!(
+        attributes = {
           status_id: STATUS_EVIDENCE_RECORDED,
           authentication_method: normalized_method,
           authentication_event_at: decision_time,
           updated_at: decision_time,
-        )
+        }
+        attributes[:authentication_subject_ref] = subject_ref if has_attribute?(:authentication_subject_ref)
+        attributes[:authentication_epoch] = authentication_epoch if has_attribute?(:authentication_epoch)
+        update!(attributes)
       end
     end
   end
@@ -329,6 +330,25 @@ module AuthCeremonySession
   end
 
   private
+
+  def validate_authentication_evidence_arguments!(method, subject_ref, authentication_epoch)
+    raise InvalidTransition, "unsupported authentication method" unless AUTHENTICATION_METHODS.include?(method)
+    return if subject_ref.blank? && authentication_epoch.blank?
+    if subject_ref.blank?
+      raise InvalidTransition, "authentication epoch requires a subject"
+    end
+    unless subject_authentication_method?(method) && subject_ref.is_a?(String) &&
+        subject_ref.match?(/\A[A-Za-z0-9_-]{21}\z/)
+      raise InvalidTransition, "subject is not accepted for this ceremony"
+    end
+    raise InvalidTransition, "authentication subject storage is unavailable" unless has_attribute?(:authentication_subject_ref)
+    return if authentication_epoch.is_a?(Integer) && authentication_epoch >= 0 && has_attribute?(:authentication_epoch)
+
+    raise InvalidTransition, "authentication epoch storage is unavailable"
+
+  end
+
+  def subject_authentication_method?(method) = method == "passkey"
 
   def transition_to_terminal!(target_status_id, timestamp_attribute, require_admitted:)
     self.class.writing_connection do

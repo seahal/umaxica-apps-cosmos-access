@@ -13,11 +13,24 @@ module RpSession
   public
 
   def active?(now = nil)
+    active_until(now).present?
+  end
+
+  def matches_access_token_claims?(payload)
+    confirmation = payload["cnf"]
+    return false unless confirmation.nil? || confirmation.is_a?(Hash)
+
+    payload["sid"] == public_id && payload["client_id"] == oidc_client_id &&
+      payload["sub"] == subject_public_id && confirmation&.fetch("jkt", nil) == dpop_jkt.presence
+  end
+
+  def active_until(now = nil)
     now ||= self.class.database_now
-    revoked_at.blank? &&
-      SessionAbsoluteExpiryValue.finite?(refresh_token_expires_at) &&
-      root_token_active?(now) &&
-      refresh_token_expires_at > now
+    return if revoked_at.present? || !SessionAbsoluteExpiryValue.finite?(refresh_token_expires_at) ||
+      refresh_token_expires_at <= now
+
+    parent_deadline = active_parent_deadline(now)
+    [refresh_token_expires_at, parent_deadline].min if parent_deadline
   end
 
   # A revoked RP Session cannot be replaced until every Access JWT issued by it
@@ -70,29 +83,7 @@ module RpSession
   end
 
   def parent_token_active?(now = nil)
-    device_session = parent_device_session
-    return false unless device_session&.usable?
-
-    token = current_parent_token_for(device_session)
-    return false unless token
-    return false unless SessionAbsoluteExpiryValue.finite?(token.discard_at)
-    return false unless SessionAbsoluteExpiryValue.finite?(refresh_token_expires_at)
-    return false if refresh_token_expires_at > token.discard_at
-
-    decision_time = now || self.class.database_now
-    return false unless token.active_status?(decision_time)
-
-    activity_at = token.last_used_at
-    activity_at = token.created_at if activity_at.nil?
-    return false if activity_at.nil?
-
-    resource_type =
-      case token
-      when ClientToken then "client"
-      when OperatorToken then "operator"
-      else raise ArgumentError, "unsupported RP parent token"
-      end
-    activity_at >= decision_time - SecurityTokenLifetimes.idle_ttl_for(resource_type)
+    active_parent_deadline(now || self.class.database_now).present?
   end
 
   def issue_refresh_token!(expires_at: nil, now: nil)
@@ -181,6 +172,28 @@ module RpSession
 
   private
 
+  def active_parent_deadline(decision_time)
+    device_session = parent_device_session
+    return unless device_session&.usable?
+
+    token = current_parent_token_for(device_session)
+    return unless token && SessionAbsoluteExpiryValue.finite?(token.discard_at) &&
+      SessionAbsoluteExpiryValue.finite?(refresh_token_expires_at) &&
+      refresh_token_expires_at <= token.discard_at && token.active_status?(decision_time)
+
+    activity_at = token.last_used_at || token.created_at
+    return unless activity_at
+
+    resource_type =
+      case token
+      when ClientToken then "client"
+      when OperatorToken then "operator"
+      else raise ArgumentError, "unsupported RP parent token"
+      end
+    idle_deadline = activity_at + SecurityTokenLifetimes.idle_ttl_for(resource_type)
+    [idle_deadline, token.absolute_session_expiry].min if idle_deadline >= decision_time
+  end
+
   def ensure_public_id
     self.public_id ||= PublicId.generate
   end
@@ -194,10 +207,6 @@ module RpSession
 
   def encoded_refresh_token_digest(verifier)
     digest_refresh_token(verifier).unpack1("H*")
-  end
-
-  def root_token_active?(now = nil)
-    parent_token_active?(now)
   end
 
   def with_parent_and_self_lock

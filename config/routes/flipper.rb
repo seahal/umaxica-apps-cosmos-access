@@ -3,6 +3,12 @@
 
 # Flipper owns the feature-flag control surface (Flipper::UI), on its own dedicated host.
 # Public canonical host: flipper-access.umaxica.dev. Development host: flipper.core.dev.localhost.
+if Rails.env.development?
+  constraints host: "flipper-access.umaxica.dev" do
+    mount Flipper::UI.app(Flipper) => "/", as: :development_flipper
+  end
+end
+
 constraints host: [ENV["PUBLIC_FLIPPER_URL"], ENV["PRIVATE_FLIPPER_URL"],
                    "flipper.core.dev.localhost",].compact do
   # Cloudflare Access fronts this host, but the mounted Rack app must not depend on the edge

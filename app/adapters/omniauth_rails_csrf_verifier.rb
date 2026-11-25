@@ -15,6 +15,14 @@ class OmniauthRailsCsrfVerifier < OmniAuth::RailsCsrfProtection::TokenVerifier
     raise ActionController::InvalidCrossOriginRequest unless verified_request?
   end
 
+  def verify_form!(env)
+    @request = ActionDispatch::Request.new(env.dup)
+    return if verified_request? && any_authenticity_token_valid?
+
+    raise ActionController::InvalidCrossOriginRequest
+
+  end
+
   # Rails 8.2 fallback instrumentation requires this controller metadata; the gem does not supply it.
   def action_name
     "request"

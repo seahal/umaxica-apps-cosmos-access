@@ -27,12 +27,12 @@ the corporate domain is an anonymous public surface, so only APP (client) and OR
 surfaces own these families. Entry, verification and resend endpoints of a method are one route
 family, not additional families.
 
-| Surface | Purpose | Channel | Route family | Existing binding owner |
-| --- | --- | --- | --- | --- |
-| APP | Sign-Up | Email | `/sign/up/email`, `/sign/up/check/email/otp` | Client Sign-Up flow/nonce and Email ceremony transaction |
-| APP | Sign-Up | Telephone | `/sign/up/telephone`, `/sign/up/check/telephone/otp` | Client Sign-Up flow/nonce and Telephone ceremony transaction |
-| APP | Sign-In | Email | `/sign/in/email`, `/web/v0/in/email/otp` resend | Client Auth Ceremony Session and parent |
-| APP | Step-Up | Email | `/verification/emails`, member redelivery | Client Step-Up transaction/session |
+| Surface | Purpose | Channel   | Route family                                         | Existing binding owner                                       |
+| ------- | ------- | --------- | ---------------------------------------------------- | ------------------------------------------------------------ |
+| APP     | Sign-Up | Email     | `/sign/up/email`, `/sign/up/check/email/otp`         | Client Sign-Up flow/nonce and Email ceremony transaction     |
+| APP     | Sign-Up | Telephone | `/sign/up/telephone`, `/sign/up/check/telephone/otp` | Client Sign-Up flow/nonce and Telephone ceremony transaction |
+| APP     | Sign-In | Email     | `/sign/in/email`                                     | Client Auth Ceremony Session and parent                      |
+| APP     | Step-Up | Email     | `/verification/emails`, member redelivery            | Client Step-Up transaction/session                           |
 
 Telephone is Sign-Up only in this inventory. The accepted new requirement targets the two Email
 Sign-In families; it does not redesign the other families.
@@ -44,8 +44,8 @@ HttpOnly, SameSite=Lax, Path=/ cookie with no Domain attribute. Secure and the `
 conditional on `JitSessionCookieConfig.force_secure?`; this inspection does not attest deployment
 settings. [AuthCeremonySession](../../app/models/concerns/auth_ceremony_session.rb) generates 32
 random bytes, stores their SHA-256 digest, and defaults to 30-minute continuity. Active lookup
-rejects terminal or expired rows; admission, rotation, replacement, cancellation and completion
-have server-side transitions.
+rejects terminal or expired rows; admission, rotation, replacement, cancellation and completion have
+server-side transitions.
 
 [AuthCeremonyContext](../../app/controllers/concerns/auth_ceremony_context.rb) resolves the cookie
 to an active surface-local row and requires admitted continuity and an appropriate parent/intent.
@@ -58,64 +58,19 @@ Browser Session, OIDC, RP Session and token authority with Base.
 
 ### Sign-In issuance, verification and consumption
 
-The [APP](../../app/controllers/auth/app/sign/in/emails_controller.rb) controller issues and verifies
-through the admitted ceremony's
-[AuthEmailOtpChallenge](../../app/models/concerns/auth_email_otp_challenge.rb). APP stores the
-Contact ID or dummy address through
-[SignAppInEmailAuthenticationState](../../app/services/sign_app_in_email_authentication_state.rb).
-This is flow lookup state, not an independent Base credential. The loader checks that the ceremony
-challenge matches the Contact/dummy mode.
+[BaseAppEmailSignInsController](../../app/controllers/auth/app/base_app_email_sign_ins_controller.rb)
+requires an admitted App sign-in ceremony. Its ERB forms submit `POST /sign/in/email` for initial
+issuance or resend and `PATCH /sign/in/email` for verification. The controller binds its OTP
+reference to the current Auth SID and verifies Turnstile on both actions.
 
-Issuance creates a six-digit CSPRNG code and UUID generation on `email_otp_context`. The context
-includes surface, purpose, SID digest, parent kind/reference, original Contact/owner, destination
-digest and finalized binding snapshot. The
-[keyed code digest](../../app/lib/auth_email_otp_code_digest.rb) incorporates those fields and
-generation. OTP expiry is capped by the ten-minute authentication policy and both ceremony and
-parent deadlines. Dummy challenges do not deliver usable authentication evidence. Delivery carries
-ceremony reference/generation metadata; the challenge exposes a locked delivery guard that checks
-generation, binding, code and deadlines.
+[BaseAppEmailSignInOtp](../../app/operations/base_app_email_sign_in_otp.rb) checks the live Auth
+ceremony under a lock and scopes its challenge lookup to the authorization reference and SID digest.
+Resend checks the stored destination digest, the send cooldown and the effective Contact when the
+destination resolves to one. Verification checks the destination and the code, and applies the
+destination-scoped failure budget. Auth records authentication evidence and continues to the OIDC
+handoff after Governance verifies the Contact proof.
 
-Verification checks input format, current scope, cancellation, original Contact binding, parent
-state and deadlines. Parent, Auth continuity, owner and Contact locks serialize the comparison and
-`verified_at` write. A successful fresh comparison records verified evidence with a result deadline
-of at most 60 seconds, capped by parent/ceremony deadlines. Destination-scoped
-`EmailOtpVerificationFailureBudget` and Contact failed attempts are separate controls; issuance
-does not reset them. Replacement writes a new context/generation/digest, and reissue after
-verification is refused.
-
-There is a material retained-result distinction: while the retained result is live and the parent
-remains eligible, `verify_email_otp!` can return `already_verified` before comparing another
-well-formed submitted code. The
-[result type](../../app/values/auth_email_otp_verification_result.rb) labels only `verified` as
-fresh success, but both controllers accept `verified_evidence?` for continuation through
-`AuthenticationSessionCommitter`. This is observable source behavior, not proof of a second OTP
-consumption or second session issuance. Its compatibility with the newly recorded strict reuse
-contract is **TBC**.
-
-`app/controllers/concerns/common_otp.rb` is absent from the active tree, and no production
-`CommonOtp#verify_otp_code_and_consume` call was found in `app/` or `lib/`. The
-[race-condition ADR](../../adr/email-otp-race-condition-fixes.md) describes the earlier database
-row-lock protection; the
-[realm-separated identifier ADR](../../adr/realm-separated-identifiers-and-dead-history.md)
-records removal of the unused helper. Copies under `tmp/` are excluded from implementation
-evidence. Current challenge locking must be preserved rather than portraying the old protected
-path as a demonstrated vulnerability.
-
-### Resend authorization
-
-[SignInOtpResendState](../../app/services/sign_in_otp_resend_state.rb) emits a version-2 AES-GCM
-encrypted/authenticated envelope with a 30-minute TTL. Its purpose includes the server-supplied
-admitted Auth SID digest. Payload fields include email kind, target, surface, real/dummy mode and
-Contact/owner/finalized-binding snapshot. It has no explicit ceremony ID or OTP generation field.
-
-The [APP endpoint](../../app/controllers/auth/app/web/v0/in/email/otps_controller.rb) requires
-ceremony admission and passes that ceremony plus SID digest to
-[SignInOtpResender](../../app/services/sign_in_otp_resender.rb). The resender checks surface/model,
-SID agreement, encrypted purpose, Contact snapshot and current challenge, then issues through that
-ceremony. Thus current state is tied to individual ceremony continuity through its SID digest,
-not only email target and surface. Cooldown reservation uses an occurrence row lock; it does not
-replace challenge authorization. Full rotation/restart/generation and concurrent behavior remains
-unverified.
+The legacy `POST /web/v0/in/email/otp` route was retired in `c7870d121`.
 
 ### Other OTP binding models
 
@@ -135,13 +90,13 @@ all routes or extend the accepted redesign scope.
 
 ## Accepted target behavior
 
-The ADR requires originating-ceremony and corresponding browser-session continuity binding for
-APP Email Sign-In, fail-closed invalid binding, single consumption, superseded-code invalidation
-without failure-budget reset, and equally strong resend authorization. The security proof must
-connect issuance to admission, Auth row/cookie and Rails Session continuity; valid cookie presence
-alone is insufficient. Binding secrets remain outside emails, URLs, browser-readable token storage
-and logs. Auth stays ceremony-only and Base retains authority. These are accepted targets, not a
-claim of current production conformity.
+The ADR requires originating-ceremony and corresponding browser-session continuity binding for APP
+Email Sign-In, fail-closed invalid binding, single consumption, superseded-code invalidation without
+failure-budget reset, and equally strong resend authorization. The security proof must connect
+issuance to admission, Auth row/cookie and Rails Session continuity; valid cookie presence alone is
+insufficient. Binding secrets remain outside emails, URLs, browser-readable token storage and logs.
+Auth stays ceremony-only and Base retains authority. These are accepted targets, not a claim of
+current production conformity.
 
 ## Threat scenarios A and B
 
@@ -177,8 +132,8 @@ binding does not establish standards compliance.
 
 No runtime vulnerabilities or end-to-end conformity were established. In particular, Browser A/B
 refusal, concurrent verification/resend, supersession, cookie/session rotation, cancellation,
-restart, delivery confidentiality and Base handoff require future public-boundary evidence.
-The relation between Rails Session continuity and Auth SID binding, retained `already_verified`
+restart, delivery confidentiality and Base handoff require future public-boundary evidence. The
+relation between Rails Session continuity and Auth SID binding, retained `already_verified`
 continuation versus strict reuse refusal, exact persistence/keying/comparison mechanics, migration
 impact, future cycle and resolution of the Auth freeze are **TBC**. The
 [backlog scenarios](../../plans/backlog/email-sign-in-otp-ceremony-binding.md#future-acceptance-scenarios)
@@ -189,7 +144,7 @@ are future work, not executed checks.
 `git status --short`, `git diff --check`, `git diff --name-only` and the scoped documentation
 `git diff` were inspected. New untracked documents were reviewed with
 `git diff --no-index -- /dev/null <path>`; its exit status 1 indicates the expected new-file diff.
-Whitespace and local Markdown link checks passed. The three new documents and `adr/README.md`
-are within the authorized scope. Other status/diff entries were pre-existing work, preserved by
-this task. No application code, tests, configuration or migrations were changed, and nothing was
+Whitespace and local Markdown link checks passed. The three new documents and `adr/README.md` are
+within the authorized scope. Other status/diff entries were pre-existing work, preserved by this
+task. No application code, tests, configuration or migrations were changed, and nothing was
 committed or pushed. These checks establish documentation hygiene only.

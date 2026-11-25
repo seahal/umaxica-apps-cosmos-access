@@ -1,4 +1,8 @@
-/* Importmap/Propshaft presentation. The Vite implementation follows docs/design.md independently. */
+/* Shared presentation for server-rendered views. */
+@view-transition {
+  navigation: auto;
+}
+
 :root {
   color-scheme: light;
   --ui-tint: oklch(55.2% 0.016 285.938);

@@ -7,7 +7,7 @@ class OpExternalOwnerScalarTest < ActiveSupport::TestCase
 
   test "device and OIDC connection owner references reject null before and after validation bypass" do
     [[ClientDeviceSession, :subject_public_id], [OperatorDeviceSession, :subject_public_id],
-     [ClientOidcConnection, :subject_public_id], [OperatorOidcConnection, :subject_public_id],].each do |model, owner_key|
+     [ClientOidcConnection, :user_id], [OperatorOidcConnection, :staff_id],].each do |model, owner_key|
       record = model.new(owner_key => nil)
       record.valid?
 
@@ -22,7 +22,7 @@ class OpExternalOwnerScalarTest < ActiveSupport::TestCase
           raise ArgumentError, "unsupported test model"
         end
       assert_raises(ActiveRecord::NotNullViolation) do
-        model.transaction(requires_new: true) { persisted.update_columns(owner_key => nil) }
+        model.transaction(requires_new: true) { model.where(id: persisted.id).update_all(owner_key => nil) }
       end
     end
   end

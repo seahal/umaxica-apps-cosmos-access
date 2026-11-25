@@ -1,0 +1,18 @@
+<section class="ui-panel ui-panel--narrow">
+  <h1 class="ui-heading"><%= t("sign.shared.sign_out.title") %></h1>
+  <p class="ui-copy"><%= t("sign.shared.sign_out.confirm_description") %></p>
+
+  <%= form_with url: @sign_out_confirmation_form_path,
+                method: :post,
+                local: true,
+                class: "ui-actions" do |form| %>
+    <%= form.submit t("sign.shared.sign_out.button"), class: "ui-button ui-button--danger" %>
+    <% if @oidc_logout_cancel_label.present? %>
+      <%= form.button @oidc_logout_cancel_label,
+                      type: "submit",
+                      name: "decision",
+                      value: "cancel",
+                      class: "ui-button ui-button--secondary" %>
+    <% end %>
+  <% end %>
+</section>

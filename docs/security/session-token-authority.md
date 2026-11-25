@@ -20,6 +20,14 @@ Models, migrations, and database connections associated with removed RP surfaces
 separate model/database report. Persisted history does not establish that an RP route, controller,
 session writer, or token issuer remains active in Access.
 
+Principal-wide Visa authority stops record a realm-local authentication-epoch cutoff. Browser-session
+resolution reads the matching cutoff on the writer and refuses a root only when its local
+`authentication_epoch` is lower than the cutoff; equality remains eligible. APP and ORG OIDC result
+finalization also checks matching `all_sessions` Governance receipts committed at or after the
+authentication event, along with the authority-stop cutoff, before issuing a root. APP applies the
+same check before admitting a session-resolution flow. These checks govern Access's local session
+authority and do not change external ORG JWT claims.
+
 ## Step-up evidence
 
 Auth may perform an admitted credential ceremony, but successful ceremony output is evidence only.

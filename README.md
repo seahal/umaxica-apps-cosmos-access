@@ -21,6 +21,10 @@ sentry. Auth sentries and credential ceremonies remain unavailable; authorizatio
 cancellation and switching are not enabled, so this start does not authenticate a subject or issue
 an authorization code.
 
+The Governance-to-Visa server-pushed revocation receiver was removed on 2026-11-23. No browser-
+carried pull replacement is implemented yet. The APP authorization-result finalizer still reads
+retained Governance revocation receipts; the receipt tables and models remain in place.
+
 ## Stack
 
 ### Backend
@@ -31,10 +35,9 @@ an authorization code.
 
 ### Frontend
 
-- Two coexisting frontend approaches: Inertia Rails (React) and Rails' own default Vite Rails +
-  Stimulus + Turbo stack
-- Tailwind CSS via Vite, Propshaft for static assets
-- Vite and Bun for JavaScript build, linting, formatting, and tests
+- Server-rendered ERB with Rails forms
+- Propshaft for static assets and plain ES modules for browser APIs such as WebAuthn (no Hotwire)
+- Bun and Node.js for linting, formatting, type checking, OpenAPI checks, and Playwright
 
 ### Infrastructure
 
@@ -46,26 +49,18 @@ an authorization code.
 
 ## Frontend and Assets
 
-UI implementation should treat the Digital Agency of Japan Design System introduction as reading
-before inventing screen patterns. Start at
-[the introduction](https://design.digital.go.jp/dads/introduction/) and
-`docs/reference/digital-agency-design-system.md`. This application's primitives remain in
-`src/components/ui/` and `docs/design.md`.
-
-- JavaScript entrypoints are bundled through Vite Rails from `src/entrypoints`.
-- Stimulus controllers live in `src/controllers`.
-- JavaScript tests live in `gait/` and run directly with Vitest.
-- Browser CSS is one Vite stylesheet per surface under `src/styles/surfaces/`; each imports the
-  shared token and base layers (`src/styles/theme.css`, `src/styles/base.css`).
-- Static non-browser assets are served by Propshaft.
+UI implementation follows the Digital Agency of Japan Design System introduction and
+`docs/reference/digital-agency-design-system.md`, with `DESIGN.md` as the canonical specification
+for Access screens. Views are server-rendered from `app/views/`. Auth loads WebAuthn and the
+browser history guard as external ES modules through Propshaft. In production only these six Auth
+modules are served by Rails on the Auth hosts, using fingerprinted URLs.
 
 Useful commands:
 
 ```bash
-bin/dev                         # Web, Vite, and jobs
-bin/rails assets:precompile     # Production asset build
-bin/rails vite:build            # Vite frontend build
-bin/rails assets:clobber        # Remove compiled assets
+bin/dev
+bin/rails assets:precompile
+bin/rails assets:clobber
 ```
 
 ## Local Setup
@@ -73,63 +68,33 @@ bin/rails assets:clobber        # Remove compiled assets
 - Docker Compose, or rootless Podman with `podman-compose`
 - Ruby `4.0.x`
 - Bundler
-- Node.js `26.13.1` (pinned in `.node-version`; `package.json` accepts `>=26.13.1 <27`)
-- Bun `1.4.0`
+- Node.js `26.13.1` and Bun `1.4.0`, provided by the Vite+ global CLI (`vp env`) from `engines.node`
+  and `packageManager` in `package.json`
 
-### Credentials and secrets
+### Credentials and tools
 
-`config/credentials/development.key`, `config/credentials/test.key`, and the repository-root `.env`
-are not tracked in git. Obtain the two key files from the development lead; without them the
-application cannot boot and `bin/rails test` cannot run. Credentials for AWS, Cloudflare, Fastly,
-and other providers — staging, production, or an individual environment — are also requested from
-the development lead and are never committed.
-
-See `docs/operations/development-credential-provisioning.md` for the full procedure. For the
-complete portable configuration contract, see `docs/operations/global-portability.md`.
-`.env.container.devcontainer` contains the non-secret local defaults that
-`.devcontainer/compose.yaml` loads into `core`. Every process, whatever its runtime role, reads the
-Rails-standard `config/credentials/<env>.yml.enc`; there are no per-role credential bundles.
-
-### The Bun toolchain
-
-The development image provides the pinned Bun runtime declared by `package.json#packageManager`. Do
-not install a second JavaScript package manager inside the container — a second copy on `PATH` makes
-which tool ran depend on shell state.
-
-`package.json#packageManager` declares the Bun version expected by the project and CI. Keep that pin
-aligned with the Bun toolchain copied into the development and asset images. Corepack is not used,
-and no `corepack enable` step is required.
-
-A fresh clone needs no local file. Start the standard stack, install dependencies, and boot the app:
+mise installs Ruby from `.ruby-version`; Vite+ (`vp env`) installs Node.js and Bun from
+`package.json`. The tracked `.envrc` supplies local defaults. Review and authorize it in your shell.
+Provision the development and test Rails credential keys through the development lead, and put
+machine-specific environment settings in the ignored `.envrc.credential` or `.envrc.local`.
 
 ```bash
-git clone https://github.com/seahal/umaxica-apps-cosmos-access.git
-cd umaxica-apps-cosmos-access
-
-# creating a local override is NOT required
-docker compose config     # resolves as-is
-
-docker compose up
-bundle install
-bun install --frozen-lockfile
-bin/setup
+mise install
+vp env install
+direnv allow
+install -d -m 0777 tmp/sock/pg
+podman compose up -d
 ```
 
-`compose.yaml` owns shared infrastructure. Rails runs only in the Dev Container:
-`.devcontainer/compose.yaml` adds `core`, and the same three commands above are run by hand inside
-`core` — `devcontainer.json` declares no `postCreateCommand`, so creating the container neither
-fetches dependencies nor touches a database. Running Rails directly on the host is not supported.
-`compose.override.yaml` is the only other root Compose file. It is **untracked and gitignored**
-(since 2026-09-14), auto-discovered by a bare `podman compose`, and everything in it is
-profile-gated: it carries the opt-in `remote-access` Tailscale/sshd overlay of `core` and is where
-per-machine settings go. Being untracked is what keeps those settings per-machine; a fresh clone
-does not have the file, and does not need it. See the Dev Container startup documentation.
+Compose runs PostgreSQL, Valkey, and FakeCloud. Rails and Bun run on the host. Development PostgreSQL
+uses loopback port 5432 for the primary. Rails tests connect to the primary over the worktree's
+`tmp/sock/pg` socket. The Cloudflare connector uses the local token when configured.
+Stop the stack with `podman compose down -t 120` so PostgreSQL can shut down cleanly.
 
-`config/database.yml` fixes the development and test connections to the Compose services: writers
-and test databases on `primary`, development replicas on `replica`, port `5432`, user `root`,
-password `development`. These are non-secret local values and are not read from the environment. The
-production section is intentionally unconfigured. Production boot fails with an explicit
-missing-database error until an owner selects a provider.
+For new database volumes, create the development and test databases and run migrations before setup.
+Some migrations insert reference rows that the structure dumps omit. Use the migrations-only
+procedure in [the DB workflow](docs/operations/db-workflow.md). On existing initialized volumes, run
+`bin/setup --skip-server` directly.
 
 WebAuthn uses one RP ID and one exact origin per surface (`app` and `org`). Production requires them
 as environment variables; other environments read the same variables first and fall back to the
@@ -153,8 +118,7 @@ bin/dev
 `bin/dev` is the unified local entrypoint. It runs `bin/rails db:prepare` unless
 `SKIP_DB_PREPARE=1`, then starts:
 
-- `web`: Rails server on port `3000`
-- `vite`: `bin/vite dev`
+- `web`: Rails server on loopback port `3010`
 - `jobs`: `bin/jobs start`
 
 ## Development URLs
@@ -162,10 +126,8 @@ bin/dev
 Modern browsers resolve `*.localhost` to `127.0.0.1`, so extra `/etc/hosts` entries are usually not
 needed.
 
-Rails listens on port `3000` inside the Dev Container. The container publishes that service to
-`127.0.0.1:3001` on the host; PostgreSQL and Valkey are container-network services with no host
-publication. Host-native Rails is not supported. See
-`docs/operations/development-host-port-exposure.md`.
+Rails listens on the host port configured by `.envrc`. Compose publishes PostgreSQL, Valkey, and
+FakeCloud only on loopback.
 
 | Surface        | Development hostnames                                          |
 | -------------- | -------------------------------------------------------------- |
@@ -178,8 +140,8 @@ publication. Host-native Rails is not supported. See
 | Swagger        | `swagger.core.dev.localhost`, `swagger-access.umaxica.dev`     |
 | Coverband      | `coverband.core.dev.localhost`, `coverband-access.umaxica.dev` |
 
-Use port `3000` from inside the container and host port `3001` from the host. The `.umaxica.dev`
-tool aliases are development-container host aliases; live edge routing is managed separately.
+Use the Rails port from `.envrc` with the local hostnames above. Live edge routing is managed
+separately.
 
 ## Code Quality
 
@@ -265,18 +227,17 @@ COVERAGE=true bundle exec rails test test/
 Rails generates a Valkey test-run namespace when one is not supplied. Coverage reports are written
 to `coverage/`. Set `PARALLEL_WORKERS=1` for a focused run when diagnosing a failure.
 
-### JavaScript Tests
+### Rails Browser Tests
 
-Run JavaScript tests with Vitest:
+The Playwright suite drives server-rendered Rails pages in Chromium:
 
 ```bash
-bun run test
-bun run test:watch                            # Watch mode
-bun run test:coverage
+bun run test:e2e:rails
+bun run test:e2e:rails e2e/rails/auth-public.spec.ts
 ```
 
-JavaScript tests are located in `gait/` and use Vitest. Coverage reports are written under
-`coverage/vite/`.
+See [Rails browser E2E](docs/operations/rails-browser-e2e.md) for setup, scope, and artifact
+handling.
 
 ## Security and Quality Checks
 
@@ -313,15 +274,14 @@ lefthook run pre-commit
 ```
 
 The pre-commit hook formats staged files with oxfmt, autocorrects them with oxlint and RuboCop, and
-compiles every ERB template when a view changed. The pre-push hook runs `bun run ci` (JavaScript
-checks, Vitest with coverage, and the production build). Security audits and the full Rails suite
-run in CI, not in the hooks.
+compiles every ERB template when a view changed. The pre-push hook runs `bun run ci` (formatting,
+lint, type checking, dead-code, and OpenAPI checks). Security audits and the full Rails suite run in
+CI, not in the hooks.
 
 ## Troubleshooting
 
 | Problem                                  | Fix                                                                          |
 | :--------------------------------------- | :--------------------------------------------------------------------------- |
-| Tailwind changes are not reflected       | Run `bin/rails assets:clobber` and restart `bin/dev`                         |
 | Tests fail because databases are missing | Run `bin/rails db:prepare`                                                   |
 | `bin/dev` stops during boot              | Check `PUBLIC_AUTH_*_URL` and database availability                          |
 | Credentials cannot be decrypted          | Obtain the key; see `docs/operations/development-credential-provisioning.md` |
@@ -338,7 +298,7 @@ ownership, authority and lifecycle.
 - [Plans](plans/README.md): unaccepted proposals and useful planning history.
 - `evidence/`: actual observations against a stated revision, not expectations.
 - [Manuals](manuals/README.md): user guidance; presence does not mean published.
-- `test/`, `gait/`, `e2e/`: Minitest, Vitest and Playwright respectively.
+- `test/`, `e2e/`: Minitest and Playwright respectively.
 
 ## Acknowledgement
 

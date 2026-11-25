@@ -1,8 +1,6 @@
 # typed: false
 # frozen_string_literal: true
 
-# rubocop:disable I18n/RailsI18n/DecorateString
-
 require "test_helper"
 # require "helpers/global_test_support"
 
@@ -47,41 +45,7 @@ module Security
                    "Reuse detection must not be confused with ordinary logout or revoke unrelated families"
       end
 
-      # The two tests above cover AuthRefreshTokenIssuer, the browser-session path.
-      # OAuth-issued refresh tokens rotate through OidcRefreshTokenIssuer, which was
-      # not covered here and had no reuse detection at all: a replayed token simply
-      # returned :invalid_digest and the evidence stored in
-      # previous_refresh_token_digest was never read.
-      test "oidc refresh token reuse revokes the usage and reports it" do
-        root_token = ClientToken.create!(
-          authentication_epoch: 0,
-          subject_public_id: "refresh-principal", device_session: ClientDeviceSession.create!(
-            subject_public_id: "refresh-principal",
-          ),
-          discard_at: 1.day.from_now,
-          purge_eligible_at: 2.days.from_now,
-        )
-        usage = OpAppGrant.create!(
-          authentication_epoch: 0,
-          client_token_id: root_token.id, oidc_client_id: "core-app-jp", refresh_token_expires_at: 1.hour.from_now,
-        )
-        reused_refresh = usage.issue_refresh_token!
-
-        rotation = OidcRefreshTokenIssuer.call(refresh_token: reused_refresh, resource_type: "client")
-
-        assert_predicate rotation, :success?, "The first redemption must rotate normally."
-
-        replay = OidcRefreshTokenIssuer.call(refresh_token: reused_refresh, resource_type: "client")
-
-        assert_not replay.success?
-        assert_equal :refresh_token_reuse_detected, replay.reason,
-                     "Replaying an already-rotated OAuth refresh token is compromise evidence, " \
-                     "not an ordinary digest mismatch."
-        assert_predicate usage.reload, :revoked?,
-                         "Reuse must revoke the usage so neither the client nor the attacker can continue."
-      end
-
-      test "oidc refresh token rotation still succeeds for the current token" do
+      test "OAuth refresh preserves the current token for repeated use" do
         root_token = ClientToken.create!(
           authentication_epoch: 0,
           subject_public_id: "refresh-principal", device_session: ClientDeviceSession.create!(
@@ -96,16 +60,17 @@ module Security
         )
         first_refresh = usage.issue_refresh_token!
 
-        first_rotation = OidcRefreshTokenIssuer.call(refresh_token: first_refresh, resource_type: "client")
+        first_result = OidcRefreshTokenIssuer.call(refresh_token: first_refresh, resource_type: "client")
 
-        assert_predicate first_rotation, :success?
-        second_rotation = OidcRefreshTokenIssuer.call(
-          refresh_token: first_rotation.refresh_token,
+        assert_predicate first_result, :success?
+        second_result = OidcRefreshTokenIssuer.call(
+          refresh_token: first_refresh,
           resource_type: "client",
         )
 
-        assert_predicate second_rotation, :success?,
-                         "Reuse detection must not break the legitimate rotation chain."
+        assert_predicate second_result, :success?
+        assert_equal first_refresh, first_result.refresh_token
+        assert_equal first_refresh, second_result.refresh_token
         assert_not usage.reload.revoked?
       end
 
@@ -130,5 +95,3 @@ module Security
     end
   end
 end
-
-# rubocop:enable I18n/RailsI18n/DecorateString

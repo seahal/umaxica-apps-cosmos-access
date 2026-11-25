@@ -30,7 +30,9 @@ class JumpRtSurfaceIdentityTest < ActiveSupport::TestCase
     )
 
     assert_equal expected, JumpRtSurface::RETURN_ORIGIN_ENV
-    %w(BASE_APP BASE_ORG CORE_APP CORE_ORG WARP_APP WARP_ORG PALM_APP EDIT_ORG TECH_ORG).each do |namespace|
+    %w(
+      BASE_APP BASE_ORG CORE_APP CORE_ORG WARP_APP WARP_ORG PALM_APP EDIT_ORG TECH_ORG AUTH_COM VISA_COM
+    ).each do |namespace|
       assert_raises(JumpRtConfigurationError, namespace) { JumpRtSurface.normalize_issuer_namespace(namespace) }
     end
   end

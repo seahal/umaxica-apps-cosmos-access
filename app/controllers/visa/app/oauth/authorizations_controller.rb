@@ -9,27 +9,53 @@ module Visa
         include ::OauthAuthorizeRequestSizeLimit
         include ::OidcAuthorizationRequestErrors
         include ::OidcAuthorizationStart
-        include ::BaseAdmissionBrowserBinding
+        include ::BasePushedAuthorizationNavigation
 
         AUTHENTICATION_MODE = :open
         declare_authentication_mode! :open
 
+        rescue_from GovernanceLookupUnavailableError, with: :render_sign_in_authority_unavailable!
+
         skip_before_action :normalize_visa_browser_region!, raise: false
 
-        before_action :enforce_oauth_authorize_request_size!, only: %i(show create)
-        before_action :enforce_oauth_authorize_rate_limits!, only: %i(show create)
+        before_action :enforce_oauth_authorize_request_size!, only: %i(show create bootstrap)
+        before_action :enforce_oauth_authorize_rate_limits!, only: %i(show create bootstrap)
 
         public
 
         def show
-          process_authorization_start!
+          return start_pushed_authorization if params.key?(:request_uri)
+
+          refuse_direct_authorization!
         end
 
+        def bootstrap = complete_pushed_authorization_bootstrap
+
         def create
-          process_authorization_start!
+          refuse_direct_authorization!
         end
 
         private
+
+        def authorization_bootstrap_path(ticket:)
+          visa_app_oauth_authorization_bootstrap_path(ticket:)
+        end
+
+        def issue_fapi_auth_handoff(transaction, nonce, entry_intent: nil)
+          if transaction.oidc_prompt == "none"
+            return ::BaseFapiSilentAuthorization.call!(transaction:, current_root: current_session)
+          end
+
+          issuance = BaseAuthAdmissionCoordinator.issue_handoff!(
+            transaction:, base_browser_nonce: nonce, base_token: current_session, entry_intent:,
+          )
+          auth_host = Rails.configuration.x.boot_config.fetch(:hosts).auth_service.host
+          URI::HTTPS.build(
+            host: auth_host,
+            path: "/ceremony_bindings",
+            query: URI.encode_www_form(entry_ref: issuance.reference),
+          ).to_s
+        end
 
         def apply_default_no_store
           super
@@ -45,17 +71,6 @@ module Visa
         def authorization_resource_class = ClientToken
 
         def authorization_resource_type = "client"
-
-        def authorization_auth_host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
-
-        def authorization_sentry_url(entry_ref:)
-          auth_app_sign_in_sentry_url(
-            entry_ref: entry_ref,
-            ri: params[:ri],
-            host: authorization_auth_host,
-            protocol: "https",
-          )
-        end
       end
     end
   end

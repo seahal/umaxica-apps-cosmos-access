@@ -30,9 +30,7 @@ class LegacyApiNamespaceGuardTest < ActiveSupport::TestCase
   # not settle.
   LEGACY_OPERATIONS = {
     "GET /edge/v0/token/check" => :api,
-    "POST /edge/v0/token/dbsc" => :api,
     "POST /edge/v0/token/refresh" => :api,
-    "POST /web/v0/in/email/otp" => :ceremony,
   }.freeze
 
   test "the legacy API namespaces contain exactly the pinned operations" do

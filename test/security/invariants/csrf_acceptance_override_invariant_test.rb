@@ -5,7 +5,7 @@ require "test_helper"
 
 # D-80: request forgery protection is the installed Rails implementation. No class may redefine
 # what counts as a verified request or an acceptable Origin, and forgery protection is skipped only
-# by the CSP report endpoint, which browsers post without credentials or a token.
+# by the CSP report endpoint and the read-only worker retirement endpoints.
 class CsrfAcceptanceOverrideInvariantTest < ActiveSupport::TestCase
   SCANNED = %w(app lib).freeze
   ACCEPTANCE_OVERRIDE =
@@ -15,7 +15,13 @@ class CsrfAcceptanceOverrideInvariantTest < ActiveSupport::TestCase
     /skip_before_action\s+:verify_authenticity_token/,
     /protect_from_forgery\s+with:\s+:null_session/,
   )
+  RETIREMENT_CONTROLLERS = %w(
+    app/controllers/auth/app/service_worker_retirements_controller.rb
+    app/controllers/auth/org/service_worker_retirements_controller.rb
+  ).freeze
   PERMITTED_SKIPS = {
+    RETIREMENT_CONTROLLERS[0] => 1,
+    RETIREMENT_CONTROLLERS[1] => 1,
     "app/controllers/concerns/csp_violation_report.rb" => 1,
   }.freeze
 
@@ -38,7 +44,7 @@ class CsrfAcceptanceOverrideInvariantTest < ActiveSupport::TestCase
     assert_empty offenders, "custom CSRF acceptance must not exist:\n#{offenders.join("\n")}"
   end
 
-  test "forgery protection is skipped only by the CSP report endpoint" do
+  test "forgery protection is limited to CSP reporting and worker retirement" do
     counts = begin
       fv5006 = SKIP
       begin
@@ -52,6 +58,12 @@ class CsrfAcceptanceOverrideInvariantTest < ActiveSupport::TestCase
     end.map { |entry| entry.split(":").first }.tally
 
     assert_equal PERMITTED_SKIPS, counts
+
+    RETIREMENT_CONTROLLERS.each do |path|
+      skips = Rails.root.join(path).readlines.map(&:strip).grep(SKIP)
+
+      assert_equal ["skip_forgery_protection only: :show"], skips
+    end
   end
 
   test "the scan covers Ruby sources in app and lib" do

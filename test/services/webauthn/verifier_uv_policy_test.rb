@@ -68,7 +68,7 @@ class WebauthnVerifierUvPolicyTest < ActiveSupport::TestCase
       Webauthn::RegistrationVerifier.verify!(
         credential_params: params, challenge: challenge, config: @config,
         surface: :app,
-      )
+      ) { flunk("unverified attestation exposed a public key") }
     end
   end
 
@@ -76,15 +76,26 @@ class WebauthnVerifierUvPolicyTest < ActiveSupport::TestCase
     challenge = Base64.urlsafe_encode64(SecureRandom.random_bytes(32), padding: false)
     params = fake_attestation(@client, challenge: challenge, user_verified: true, backup_eligibility: true)
 
-    context = Webauthn::RegistrationVerifier.verify!(
-      credential_params: params, challenge: challenge, config: @config,
-      surface: :app,
-    )
+    verified_public_key = nil
+    context =
+      Webauthn::RegistrationVerifier.verify!(
+        credential_params: params, challenge: challenge, config: @config,
+        surface: :app,
+      ) { |key| verified_public_key = key }
 
     assert_predicate context, :user_verified
     assert_predicate context, :aal2_aligned?
     assert context.backup_eligible
     assert_not context.backup_state
+    assert_match(/\A[A-Za-z0-9_-]+\z/, verified_public_key)
+    assertion_challenge = SecureRandom.urlsafe_base64(32)
+    assertion = fake_assertion(@client, challenge: assertion_challenge)
+    response = Webauthn::AssertionVerifier.verify!(
+      credential_params: assertion, challenge: assertion_challenge, config: @config,
+      public_key: verified_public_key, sign_count: context.sign_count, purpose: :direct_sign_in,
+    )
+
+    assert_equal context.webauthn_id, response.webauthn_id
     # FakeAuthenticator reports a random (non-zero) AAGUID; the context must
     # surface it in canonical UUID form for catalog resolution.
     assert_match(/\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/, context.aaguid)

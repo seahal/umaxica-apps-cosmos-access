@@ -36,7 +36,11 @@ The implemented configuration is:
   `publickey-credentials-get`.
 - `config/initializers/permissions_policy.rb` emits `Cross-Origin-Embedder-Policy`,
   `Cross-Origin-Opener-Policy`, and `Cross-Origin-Resource-Policy`.
-- Turnstile views use CSP nonce support for inline scripts.
+- Turnstile views load the provider's external script from its explicit `script-src` origin.
+- Auth WebAuthn ceremonies and the Auth browser-history guard use external Propshaft modules.
+  Auth responses that run those modules do not include script nonces or `strict-dynamic`; they set
+  `script-src` to same-origin plus only provider origins the page uses. The Auth history guard's
+  inline style keeps its style nonce. Visa retains its existing surface-owned history response.
 
 ## Consequences
 

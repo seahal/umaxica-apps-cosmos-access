@@ -42,9 +42,11 @@ The current access log pipeline is:
 - `config.lograge.enabled = !Rails.env.test?`
 - `config.lograge.formatter = Lograge::Formatters::Json.new`
 - The `before_format` boundary redacts Base/Auth admission confirmation references in request and
-  redirect paths. Parameter filtering also covers admission references, ceremony sid values, and
-  browser-proof digests; the Rails performance path sanitizer applies the same path redaction before
-  writing telemetry. Query stripping alone does not protect an opaque reference in a path segment.
+  redirect paths, removes query strings and fragments from request paths and relative redirect
+  locations, and scrubs exception fields. Parameter filtering also covers admission references,
+  ceremony sid values, and browser-proof digests; the Rails performance path sanitizer applies the
+  same path redaction before writing telemetry. Query stripping alone does not protect an opaque
+  reference in a path segment.
 - `config.lograge.logger` writes one JSON object per line to stdout, and in development also to
   `log/development.access.jsonl` so Alloy can ship it to Loki
   (`adr/application-logging-boundary.md`). The line is identical; only the destinations differ.
@@ -86,7 +88,14 @@ structured payload. Plain operational messages can go directly to `Rails.logger`
 `JitLogEvent` applies `ObservabilityRedactor` to structured values. The redactor also removes
 token-shaped JWT, Bearer, and named credential values when they appear inside free-form diagnostic
 strings, including exception messages. Logging an exception is not permission to retain its raw
-credentials or token material.
+credentials or token material. Header keys are normalized so hyphenated HTTP field names, their
+underscore forms, and Rails `HTTP_` environment keys receive the same redaction.
+
+Sentry's `before_send` boundary scrubs request data, event extras, contexts, messages, logentries,
+exception values, stack frame context, and breadcrumbs. OpenTelemetry applies
+`ObservabilitySpanScrubber` to span attributes and event attributes before the explicitly registered
+OTLP `BatchSpanProcessor`; registering the scrubber suppresses the SDK's implicit exporter, so the
+export processor is configured after the scrubber in the same initializer.
 
 Do not add new uses of:
 

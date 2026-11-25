@@ -25,16 +25,18 @@ class DbscVerificationService < ApplicationService
     return failure("session_id_mismatch") unless registered_session_id == session_id
     return failure("missing_public_key") if record.dbsc_public_key.blank?
 
-    validation = validate_proof
+    challenge = record.dbsc_challenges.find_by(purpose: "renewal")
+    verifier = proof_verifier(challenge)
+    validation = verifier.call
     return failure(validation.error_code, message: validation.message) unless validation.ok
 
     header = validation.header
-    return failure("unexpected_public_key") if header["jwk"].present?
+    return failure("unexpected_public_key") if header.key?("jwk")
 
-    signature = proof_validator.verify_signature(DbscRecordAdapter.dbsc_public_key(record), header["alg"])
+    signature = verifier.verify_signature(DbscRecordAdapter.dbsc_public_key(record), header["alg"])
     return failure("invalid_proof", message: signature.message) unless signature.ok
 
-    { ok: true, record: record }
+    { ok: true, record: record, challenge: challenge }
   rescue DbscRecordAdapter::PublicKeyError => e
     # The stored key is unusable: server-side state, not a client-supplied
     # proof. Reported separately so operations does not read data corruption as
@@ -48,17 +50,10 @@ class DbscVerificationService < ApplicationService
 
   attr_reader :record, :session_id, :proof, :now, :expected_audience
 
-  def validate_proof
-    proof_validator.call
-  end
-
-  def proof_validator
-    @proof_validator ||= DbscProofVerifier.new(
-      proof: proof,
-      challenge: record.dbsc_challenge,
-      challenge_issued_at: record.dbsc_challenge_issued_at,
-      now: now,
-      expected_audience: expected_audience,
+  def proof_verifier(challenge)
+    DbscProofVerifier.new(
+      proof: proof, challenge: challenge&.challenge, challenge_expires_at: challenge&.expires_at,
+      now: now, expected_audience: expected_audience,
     )
   end
 

@@ -49,7 +49,7 @@ class SignRiskEnforcer
     owner, device_class = configuration_for(root)
     owner.connected_to(role: :writing) do
       owner.transaction do
-        devices = device_class.where(principal_public_id: root.subject_public_id).order(:id).lock.to_a
+        devices = device_class.where(subject_public_id: root.subject_public_id).order(:id).lock.to_a
         scope = root.class.where(device_session_id: devices.map(&:id))
         scope = scope.currently_usable_at(root.class.database_now) if usable_only
         roots = scope.order(:id).lock.to_a

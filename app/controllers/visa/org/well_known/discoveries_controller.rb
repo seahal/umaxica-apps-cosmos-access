@@ -15,6 +15,10 @@ module Visa
           render json: ::OidcDiscoveryDocument.for_resource_type("operator")
         end
 
+        def oauth_metadata
+          render json: ::OidcDiscoveryDocument.oauth_metadata_for("operator")
+        end
+
         private
 
         def skip_metadata_session!

@@ -65,7 +65,7 @@ count is the only bound Compose can express, so every long-running service decla
 
 | Service                                                                                                                 | Policy         |
 | ----------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `core`, `primary`, `replica`, `valkey`, `valkey-cache`, `valkey-kvs`, `alloy`, `loki`, `tempo`, `prometheus`, `grafana` | `on-failure:5` |
+| `core`, `primary`, `valkey`, `valkey-cache`, `valkey-kvs`, `alloy`, `loki`, `tempo`, `prometheus`, `grafana` | `on-failure:5` |
 | `fakecloud`, `cloudflare-tunnel`                                                                                        | `on-failure:3` |
 
 Two consequences of that choice:
@@ -78,10 +78,10 @@ Two consequences of that choice:
   `podman ps` rather than hidden behind an endless loop. Bringing the stack back up resets it.
 
 A failing _healthcheck_ does not trigger a restart. Podman's `--health-on-failure` has no
-Compose-file equivalent, so a container that is alive but unhealthy — a replica that has stopped
-streaming, for instance — is reported by `podman ps` and repaired by hand.
+Compose-file equivalent, so a container that is alive but unhealthy is reported by `podman ps` and
+repaired by hand.
 
-`core`, `primary`, `replica`, `valkey`, `valkey-cache`, `valkey-kvs` log through a size-capped
+`core`, `primary`, `valkey`, `valkey-cache`, `valkey-kvs` log through a size-capped
 `json-file` driver (`max-size: 10m`, `max-file: 3`) because journald enforces no per-container cap.
 Their output does not reach `journalctl`; use `podman logs`, which serves either driver.
 
@@ -109,8 +109,8 @@ under `keep-id` and break ownership.
 
 ## PostgreSQL storage
 
-Primary and replica data use named volumes. The no-tmpfs baseline is intentional: explicit tmpfs and
-`shm_size` settings are not part of the current stack. Reintroducing either requires workload and
+Primary data uses a named volume. The no-tmpfs baseline is intentional: explicit tmpfs and `shm_size`
+settings are not part of the current stack. Reintroducing either requires workload and
 memory-pressure measurements.
 
 ## SELinux

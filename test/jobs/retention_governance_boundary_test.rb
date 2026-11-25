@@ -11,13 +11,13 @@ class RetentionGovernanceBoundaryTest < ActiveJob::TestCase
     [ClientTokenStatus, ClientTokenKind, ClientTokenBindingMethod, ClientTokenDbscStatus].each(&:ensure_defaults!)
     VisitorOccurrenceStatus.ensure_defaults!
     device = ClientDeviceSession.insert_all!(
-      [{ user_id: 987_654_321, public_id: "a" * 21, principal_public_id: "retention-test-principal" }],
+      [{ public_id: "a" * 21, subject_public_id: "retention-test-principal" }],
       returning: %w(id),
     ).rows.first.first
     now = ClientToken.database_now
     ids = ClientToken.insert_all!(
       [-1, 0, 1].each_with_index.map do |offset, index|
-        { user_id: 987_654_321,
+        { subject_public_id: "retention-test-principal",
           device_session_id: device,
           public_id: ("b" * 20) + index.to_s,
           authentication_epoch: 0,

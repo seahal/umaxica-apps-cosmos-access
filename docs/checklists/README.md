@@ -1,6 +1,6 @@
 # Durable acceptance checklists
 
-`docs/checklists/` states WHAT MUST KEEP WORKING. `test/`, `gait/` and `e2e/` implement checks;
+`docs/checklists/` states WHAT MUST KEEP WORKING. `test/` and `e2e/` implement checks;
 `evidence/` records WHAT WAS ACTUALLY OBSERVED. A checklist is neither a test result nor proof.
 
 - [Authentication](authentication.md)

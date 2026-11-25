@@ -836,6 +836,12 @@ CREATE TABLE public.client_chronicles (
     updated_at timestamp(6) with time zone CONSTRAINT user_activities_updated_at_not_null NOT NULL,
     discard_at timestamp(6) with time zone DEFAULT 'infinity'::timestamp with time zone CONSTRAINT user_chronicles_discarded_at_not_null NOT NULL,
     event_uuid uuid,
+    subject_reference_kind smallint DEFAULT 0 NOT NULL,
+    subject_public_id character varying(255) DEFAULT ''::character varying NOT NULL,
+    actor_reference_kind smallint DEFAULT 0 NOT NULL,
+    actor_public_id character varying(255) DEFAULT ''::character varying NOT NULL,
+    CONSTRAINT client_chronicles_actor_reference_check CHECK ((((actor_reference_kind = 0) AND ((actor_public_id)::text = ''::text)) OR ((actor_reference_kind = 1) AND (actor_id = 0) AND ((actor_public_id)::text ~ '[^[:space:]]'::text)))),
+    CONSTRAINT client_chronicles_subject_reference_check CHECK ((((subject_reference_kind = 0) AND ((subject_public_id)::text = ''::text)) OR ((subject_reference_kind = 1) AND (subject_id = 0) AND ((subject_public_id)::text ~ '[^[:space:]]'::text)))),
     CONSTRAINT user_activities_event_id_non_negative_check CHECK ((event_id >= 0)),
     CONSTRAINT user_activities_level_id_non_negative_check CHECK ((level_id >= 0))
 );
@@ -1090,7 +1096,13 @@ CASE
     WHEN (event_id = 18) THEN (context ->> 'halt_generation'::text)
     ELSE NULL::text
 END) STORED,
+    subject_reference_kind smallint DEFAULT 0 NOT NULL,
+    subject_public_id character varying(255) DEFAULT ''::character varying NOT NULL,
+    actor_reference_kind smallint DEFAULT 0 NOT NULL,
+    actor_public_id character varying(255) DEFAULT ''::character varying NOT NULL,
     CONSTRAINT chk_operator_chronicles_halt_correlation_values CHECK (((event_id <> 18) OR ((jsonb_typeof(context) = 'object'::text) AND (jsonb_typeof((context -> 'transaction_public_id'::text)) = 'string'::text) AND ((context ->> 'transaction_public_id'::text) IS NOT NULL) AND (length(btrim((context ->> 'transaction_public_id'::text), (((((' '::text || chr(9)) || chr(10)) || chr(11)) || chr(12)) || chr(13)))) > 0) AND (jsonb_typeof((context -> 'halt_generation'::text)) = ANY (ARRAY['string'::text, 'number'::text])) AND ((context ->> 'halt_generation'::text) IS NOT NULL) AND ((context ->> 'halt_generation'::text) ~ '\A(0|[1-9][0-9]*)\Z'::text)))),
+    CONSTRAINT operator_chronicles_actor_reference_check CHECK ((((actor_reference_kind = 0) AND ((actor_public_id)::text = ''::text)) OR ((actor_reference_kind = 1) AND (actor_id = 0) AND ((actor_public_id)::text ~ '[^[:space:]]'::text)))),
+    CONSTRAINT operator_chronicles_subject_reference_check CHECK ((((subject_reference_kind = 0) AND ((subject_public_id)::text = ''::text)) OR ((subject_reference_kind = 1) AND (subject_id = 0) AND ((subject_public_id)::text ~ '[^[:space:]]'::text)))),
     CONSTRAINT staff_activities_event_id_non_negative_check CHECK ((event_id >= 0)),
     CONSTRAINT staff_activities_level_id_non_negative_check CHECK ((level_id >= 0))
 );
@@ -2327,6 +2339,20 @@ CREATE UNIQUE INDEX idx_chronicle_visibilities_unique_context ON public.chronicl
 
 
 --
+-- Name: idx_client_chronicles_actor_public_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_client_chronicles_actor_public_id ON public.client_chronicles USING btree (actor_type, actor_public_id, occurred_at) WHERE (actor_reference_kind = 1);
+
+
+--
+-- Name: idx_client_chronicles_subject_public_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_client_chronicles_subject_public_id ON public.client_chronicles USING btree (subject_type, subject_public_id, occurred_at) WHERE (subject_reference_kind = 1);
+
+
+--
 -- Name: idx_enforcement_events_case; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2415,6 +2441,20 @@ CREATE INDEX idx_on_subject_type_subject_id_occurred_at_com_pref ON public.com_p
 --
 
 CREATE INDEX idx_on_subject_type_subject_id_occurred_at_org_pref ON public.org_preference_chronicles USING btree (subject_type, subject_id, occurred_at);
+
+
+--
+-- Name: idx_operator_chronicles_actor_public_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operator_chronicles_actor_public_id ON public.operator_chronicles USING btree (actor_type, actor_public_id, occurred_at) WHERE (actor_reference_kind = 1);
+
+
+--
+-- Name: idx_operator_chronicles_subject_public_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operator_chronicles_subject_public_id ON public.operator_chronicles USING btree (subject_type, subject_public_id, occurred_at) WHERE (subject_reference_kind = 1);
 
 
 --
@@ -3357,6 +3397,8 @@ ALTER TABLE ONLY public.org_preference_chronicles
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261122031227'),
+('20261122031209'),
 ('20261114091234'),
 ('20261114091109'),
 ('20261114090957'),

@@ -103,6 +103,7 @@ module RefreshTokenable
 
         raw_refresh_token, verifier = generate_refresh_token(public_id: replacement.public_id)
         replacement.update!(refresh_token_digest: digest_refresh_token(verifier))
+        transfer_dbsc_authority!(current_token, replacement)
         update_device_session_after_rotation!(current_token, replacement, now: decision_time)
 
         {
@@ -134,8 +135,16 @@ module RefreshTokenable
 
       raw_refresh_token, verifier = generate_refresh_token(public_id: replacement.public_id)
       replacement.update!(refresh_token_digest: digest_refresh_token(verifier))
+      transfer_dbsc_authority!(previous_token, replacement)
       update_device_session_after_rotation!(previous_token, replacement, now: now)
       [replacement, raw_refresh_token]
+    end
+
+    def transfer_dbsc_authority!(previous_token, replacement)
+      return unless replacement.binding_method_dbsc?
+
+      previous_token.dbsc_credential&.update!(token: replacement)
+      previous_token.dbsc_challenges.find_by(purpose: "renewal")&.update!(token: replacement)
     end
 
     def rotated_token_attributes(previous_token)
@@ -167,7 +176,7 @@ module RefreshTokenable
       {
         refresh_token_family_id: previous_token.refresh_token_family_id.presence || SecureRandom.uuid,
         refresh_token_generation: Integer(previous_token.refresh_token_generation.to_s, 10) + 1,
-        discard_at: previous_token.discard_at,
+        discard_at: previous_token.absolute_session_expiry,
         dbsc_session_id: previous_token.dbsc_session_id,
         dbsc_public_key: previous_token.dbsc_public_key,
         dbsc_challenge: previous_token.dbsc_challenge,
@@ -266,11 +275,14 @@ module RefreshTokenable
     device_session_class.find(device_session_id)
   end
 
+  def absolute_session_expiry = discard_at
+
   # Whether the refresh token has expired.
   def expired_refresh?
-    return true unless SessionAbsoluteExpiryValue.finite?(discard_at)
+    expiry = absolute_session_expiry
+    return true unless SessionAbsoluteExpiryValue.finite?(expiry)
 
-    discard_at <= Time.current
+    expiry <= Time.current
   end
 
   # Whether the token is active.

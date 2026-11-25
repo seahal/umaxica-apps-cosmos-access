@@ -22,13 +22,15 @@ module OauthCallbackStateable
       find_by(state_digest: digest_state(state))
     end
 
-    def consume!(state:, provider:, now: Time.current)
+    def consume!(state:, provider:, intent: nil, now: Time.current)
       return false if state.blank? || provider.blank?
 
       consumed = nil
       connection_owner.connected_to(role: :writing) do
         transaction do
-          consumed = active_at(now).unconsumed.lock.find_by(
+          candidates = active_at(now).unconsumed
+          candidates = candidates.where(intent:) if intent
+          consumed = candidates.lock.find_by(
             state_digest: digest_state(state),
             provider: provider,
           )

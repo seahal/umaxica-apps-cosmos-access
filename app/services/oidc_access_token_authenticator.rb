@@ -64,7 +64,6 @@ class OidcAccessTokenAuthenticator < ApplicationService
     token_jkt = payload.dig("cnf", "jkt")
     scheme_dpop = authorization_scheme.to_s.casecmp?("DPoP")
 
-    return true if token_jkt.blank? && !scheme_dpop && dpop_proof.blank?
     return false unless scheme_dpop
     return false if token_jkt.blank?
 
@@ -127,7 +126,7 @@ class OidcAccessTokenAuthenticator < ApplicationService
   end
 
   def token_subject_matches?(principal_public_id, payload)
-    expected = "#{OidcSubject.prefix_for(resource_type)}_#{principal_public_id}"
+    expected = principal_public_id.to_s
     actual = payload["sub"].to_s
     return false unless expected.bytesize == actual.bytesize
 

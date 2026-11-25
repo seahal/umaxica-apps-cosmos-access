@@ -13,6 +13,11 @@
 > and remaining BCL, full-authority and browser-acceptance gates. The shared parent-and-RP
 > transaction is locally implemented and focused-tested; final acceptance remains open.
 
+> **First-party RP amendment (2026-11-20, target contract):** First-party RPs no longer render a
+> sign-out confirmation; `GET /sign/out/edit` is retired for them. The only confirmation is Visa's,
+> and a cancel there stops the sign-out everywhere. See the 2026-11-20 amendment of
+> `adr/first-party-sign-out-op-commit-and-backchannel-logout-for-separated-rp-stores.md`.
+
 ## Status
 
 Accepted; partially superseded (2026-09-13) (2026-06-21). Amended for Base completion destination by

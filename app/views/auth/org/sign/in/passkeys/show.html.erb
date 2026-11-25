@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="<%= presenter.language %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= presenter.page_title %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history(:org) %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= presenter.page_title %></h1>
+      </header>
+      <div class="auth-app-body">
+        <%= link_to presenter.submit_label,
+                    presenter.new_url, class: "auth-app-primary" %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

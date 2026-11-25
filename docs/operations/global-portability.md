@@ -32,16 +32,17 @@ endpoints changed to Compose service names. The tracked Dev Container overlay co
 
 ## 6. Compose boundary
 
-`compose.yaml` provides PostgreSQL primary/replica, Valkey cache/rate-limit stores, FakeCloud, and
+`compose.yaml` provides the PostgreSQL primary, Valkey cache/rate-limit stores, FakeCloud, and
 observability/tunnel topology. It has no Rails application service. The Dev Container overlay adds
 only `core` and does not inline application variables.
 
 ## 7. PostgreSQL
 
-Rails runs only in the Dev Container and reaches `primary` and `replica` through the backend
-network. `config/database.yml` owns the development and test hosts, login and database names as
-fixed literals; production reads the `NEON_*` variables. The loopback publications serve host-side
-tools such as `psql`, not Rails.
+Rails runs only in the Dev Container and reaches `primary` through the backend network. All Access
+database roles use their primary connection; `config/database.yml` owns the development and test
+hosts, login and database names as fixed literals. Production database configuration is currently
+unavailable and fails at boot. The loopback publication serves host-side tools such as `psql`, not
+Rails.
 
 ## 8. Valkey
 
@@ -81,8 +82,8 @@ prepares databases.
 
 ## 15. Database lifecycle
 
-Local database, queue, cache, replica, and FakeCloud volumes are disposable. Destructive recreation
-is acceptable during local recovery; never apply that procedure to a production volume.
+Local primary database, queue, cache, and FakeCloud volumes are disposable. Destructive recreation
+requires an explicit local recovery decision; never apply that procedure to a production volume.
 
 ## 16. Portability failure mode
 

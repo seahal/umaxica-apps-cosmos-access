@@ -8,7 +8,7 @@ class OpSessionTokenClaimsTest < ActiveSupport::TestCase
   test "existing OP session claims can be signed without a Governance actor record" do
     %w(client operator).each do |resource_type|
       issuer = OidcIssuer.for_resource_type(resource_type)
-      subject = "#{OidcSubject.prefix_for(resource_type)}_existing-principal"
+      subject = PublicId.generate
       token = SecurityJwtAuthAccessTokenCodec.encode(
         nil,
         host: OidcIssuer.host_for_resource_type(resource_type),
@@ -46,7 +46,7 @@ class OpSessionTokenClaimsTest < ActiveSupport::TestCase
     %w(client operator).each do |resource_type|
       client = OidcClientRegistry.find((resource_type == "client") ? "core-app-jp" : "core-org-jp")
       now = Time.current
-      subject = "#{OidcSubject.prefix_for(resource_type)}_existing-principal"
+      subject = PublicId.generate
       claims = SecurityJwtOidcIdTokenCodec.build_payload(
         resource_type: resource_type,
         client: client,
@@ -77,14 +77,17 @@ class OpSessionTokenClaimsTest < ActiveSupport::TestCase
       client:,
       nonce: "existing-nonce",
       issuer:,
-      subject: "cli_existing-principal",
+      subject: PublicId.generate,
       sid: "existing-grant",
+      acr: "aal1",
+      amr: ["pwd"],
+      auth_time: Time.current,
     )
     payload, header = JWT.decode(token, nil, false)
 
     assert_equal "PS256", header.fetch("alg")
     assert_equal "id-token+jwt", header.fetch("typ")
-    assert_equal "cli_existing-principal", payload.fetch("sub")
+    assert_match(/\A[A-Za-z0-9_-]{#{PublicId::GENERATION_SIZE}}\z/, payload.fetch("sub"))
     assert SecurityJwtOidcIdTokenCodec.decode(
       id_token: token,
       client_id: client.client_id,

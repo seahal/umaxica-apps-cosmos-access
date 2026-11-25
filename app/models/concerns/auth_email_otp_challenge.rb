@@ -164,8 +164,8 @@ module AuthEmailOtpChallenge
     valid = contact.present? && ActiveSupport::SecurityUtils.secure_compare(
       context.fetch("code_digest"), AuthEmailOtpCodeDigest.for(context: context, code: code),
     )
-    outcome = EmailOtpVerificationFailureBudget.new.verify!(
-      surface: email_otp_surface.to_sym, purpose: :authentication, channel: :email,
+    outcome = ClientOtpVerificationFailureBudget.new.verify!(
+      purpose: :authentication, channel: :email,
       destination_digest: context.fetch("destination_digest"), valid: valid,
     )
     unless outcome == :verified

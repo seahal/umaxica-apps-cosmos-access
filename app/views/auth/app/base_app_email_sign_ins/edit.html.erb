@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.app.authentication.email.edit.page_title", default: "メールを確認") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= javascript_include_tag "https://challenges.cloudflare.com/turnstile/v0/api.js",
+                             async: true, defer: true, nonce: true, extname: false %>
+  <%= auth_ceremony_history(:app, provider_script_sources: ["https://challenges.cloudflare.com"]) %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= t("sign.app.authentication.email.edit.page_title", default: "メールを確認") %></h1>
+      </header>
+      <div class="auth-app-body">
+        <% if flash[:notice] %>
+          <p role="status"><%= flash[:notice] %></p>
+        <% end %>
+        <% if @error_message %>
+          <p role="alert"><%= @error_message %></p>
+        <% end %>
+        <p class="auth-app-description"><%= t("sign.app.authentication.email.edit.code_instructions", default: "メールで届いた確認コードを入力してください") %></p>
+        <%# Use a session CSRF token because the buttons submit to POST and PATCH on the same path. %>
+        <%= form_with url: auth_app_sign_in_email_path(AppSignInPageBindingValue.parameters(session)), method: :post, local: true,
+                      authenticity_token: form_authenticity_token, class: "auth-app-fields" do |form| %>
+          <%= form.label :otp_code, "確認コード" %>
+          <%= form.text_field :otp_code, required: true, inputmode: "numeric", autocomplete: "one-time-code" %>
+          <%= render "auth/app/base_app_email_registrations/turnstile", action: "signin_email_otp" %>
+          <%= form.button t("sign.app.authentication.email.edit.submit"),
+                          name: "_method", value: "patch", class: "auth-app-primary" %>
+          <%= form.button t("otp.resend.button"), formnovalidate: true, class: "auth-app-link" %>
+        <% end %>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_in_email_path(AppSignInPageBindingValue.parameters(session)), method: :delete %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

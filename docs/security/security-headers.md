@@ -16,8 +16,8 @@ security headers. Operator tools have their own access and host configuration.
 ## Implementation Notes
 
 - CSP is configured in `config/initializers/content_security_policy.rb`.
-- Development CSP allows `ws:` / `wss:` in `connect-src` so Vite dev-server HMR can open its
-  websocket.
+- Development and production CSP keep `connect-src` limited to same-origin requests and the
+  configured Cloudflare Turnstile endpoint.
 - `form-action` stays same-origin except for the Google and Apple OAuth endpoints used by Auth APP
   social sign-in/sign-up and the configured Auth/Visa origins used by the browser-bound OIDC
   continuation. Browsers enforce `form-action` across those provider and ceremony-post navigations.

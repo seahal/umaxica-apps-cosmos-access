@@ -6,6 +6,12 @@ module ObservabilityRedactor
   module_function
 
   REDACTED = "[FILTERED]"
+  WEBAUTHN_FIELD_PATTERN = /
+    \A(?:
+      assertion(?:_?json)?|credential(?:_?id)?|raw_?id|client_?data_?json|
+      authenticator_?data|signature|user_?handle|attestation(?:_?(?:object|json))?
+    )\z
+  /ix.freeze
   SENSITIVE_KEY_PATTERN =
     /
       \A
@@ -21,8 +27,8 @@ module ObservabilityRedactor
       \z
     /ix.freeze
   SENSITIVE_HEADER_KEYS = %w(
-    authorization cookie set-cookie x-csrf-token x-request-id x-forwarded-for
-    dpop dpop-proof
+    authorization cookie set_cookie x_csrf_token x_request_id x_forwarded_for
+    dpop dpop_proof
   ).freeze
   # Keys whose values are a fixed internal vocabulary, although their names match the pattern above.
   NON_SENSITIVE_KEYS = %w(
@@ -31,8 +37,13 @@ module ObservabilityRedactor
   SENSITIVE_STRING_PATTERNS = [
     /\bBearer\s+[a-z0-9._~+\-\/=]+/i,
     /\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\b/,
-    /\b(?:access_token|refresh_token|id_token|token|secret|password|otp|totp|recovery_code)\s*[:=]\s*[^\s,;]+/i,
+    /\b(?:
+      access_token|refresh_token|id_token|token|secret|password|otp|totp|recovery_code|
+      code|state|nonce|verifier|challenge|client_secret|authorization|cookie|dpop
+    )\s*[:=]\s*[^\s,;]+/ix,
   ].freeze
+  ABSOLUTE_URL_PATTERN = %r{https?://[^\s"'<>]+}i.freeze
+  RELATIVE_URL_WITH_SUFFIX_PATTERN = %r{(?<![[:alnum:]])/[^\s"'<>]*[?#][^\s"'<>]*}.freeze
   SAFE_OBSERVABILITY_KEY_PATTERN = /
     \A
     (?:.*_)?
@@ -43,8 +54,9 @@ module ObservabilityRedactor
   def scrub(value)
     case value
     when Hash
+      credential = webauthn_credential_payload?(value)
       value.each_with_object({}) do |(key, inner), result|
-        result[key] = scrub_entry(key, inner)
+        result[key] = (credential && key.to_s == "id") ? REDACTED : scrub_entry(key, inner)
       end
     when Array
       value.map { |inner| scrub(inner) }
@@ -53,6 +65,10 @@ module ObservabilityRedactor
     else
       value
     end
+  end
+
+  def webauthn_credential_payload?(value)
+    value.is_a?(Hash) && (value["type"] || value[:type]) == "public-key"
   end
 
   def scrub_entry(key, value)
@@ -67,10 +83,13 @@ module ObservabilityRedactor
 
   def sensitive_key?(key)
     normalized = key.to_s.tr("-", "_").downcase
+    normalized_header = normalized.delete_prefix("http_")
+    return true if normalized == "ceremony"
     return false if NON_SENSITIVE_KEYS.include?(normalized)
     return false if SAFE_OBSERVABILITY_KEY_PATTERN.match?(normalized)
 
-    SENSITIVE_KEY_PATTERN.match?(normalized) || SENSITIVE_HEADER_KEYS.include?(normalized)
+    SENSITIVE_KEY_PATTERN.match?(normalized) || WEBAUTHN_FIELD_PATTERN.match?(normalized) ||
+      SENSITIVE_HEADER_KEYS.include?(normalized_header)
   end
 
   def url_like_key?(key)
@@ -97,17 +116,19 @@ module ObservabilityRedactor
   def scrub_path(path)
     return nil if path.nil?
 
-    path.to_s.sub(
+    path_only = path.to_s.split(/[?#]/, 2).first || ""
+    path_only.sub(
       %r{\A(/ceremony_bindings/)[^/?#]+(/confirmation)(?=\z|[/?#])},
       '\\1[FILTERED]\\2',
     )
   end
 
   def scrub_string(value)
-    return scrub_url(value) if value.match?(/\Ahttps?:\/\//i)
+    scrubbed = value.gsub(ABSOLUTE_URL_PATTERN) { |url| scrub_url(url) }
+    scrubbed = scrubbed.gsub(RELATIVE_URL_WITH_SUFFIX_PATTERN) { |url| scrub_path(url) }
 
-    SENSITIVE_STRING_PATTERNS.reduce(value) do |scrubbed, pattern|
-      scrubbed.gsub(pattern, REDACTED)
+    SENSITIVE_STRING_PATTERNS.reduce(scrubbed) do |result, pattern|
+      result.gsub(pattern, REDACTED)
     end
   end
 

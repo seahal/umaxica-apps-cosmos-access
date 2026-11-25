@@ -72,6 +72,12 @@ module Security
         assert_nothing_raised { FqdnAvailabilityRegistry.index }
       end
 
+      test "retired Auth and Visa .com hosts have no availability slot" do
+        ["auth.umaxica.com", "visa.umaxica.com"].each do |host|
+          assert_nil FqdnAvailabilityRegistry.slot_for(host), host
+        end
+      end
+
       test "every slot has an availability-polarity feature flag" do
         FqdnAvailabilityRegistry::SLOT_NAMES.each do |slot|
           flag = FeatureFlags.fetch(FqdnAvailabilityRegistry.flag_name_for(slot))

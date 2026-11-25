@@ -642,11 +642,11 @@ class SignFlowTest < ActiveSupport::TestCase
     token = ClientToken.find(ActiveRecord::FixtureSet.identify(:one))
 
     cycle = ClientSignInFlow.create!(
-      cycle_attrs(ClientSignInFlow).merge(principal_id: token.subject_public_id, token: token),
+      cycle_attrs(ClientSignInFlow).merge(principal_id: 1001, token: token),
     )
 
     assert_equal token, cycle.token
-    assert_equal token.subject_public_id, cycle.principal_id
+    assert_equal 1001, cycle.principal_id
   end
 
   test "named sign-in transitions derive the step from the status" do

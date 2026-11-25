@@ -1294,15 +1294,15 @@ Sources: `app/models/concerns/auth_admission_binding.rb`,
 `app/models/{client,operator}_auth_admission_binding_status.rb`,
 `app/operations/auth_admission_binding_purger.rb`, and the matching OP Base migration directories.
 
-| Transition ID                   | Mutation kind         | From                               | Event / Trigger            | To                  | Guard                                                                                                                                                   | Side effect                                                                                                                              | Source file                                     | Confidence |
-| ------------------------------- | --------------------- | ---------------------------------- | -------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------- |
-| idp-auth-admission-binding:T001 | INITIALIZATION        | absent                             | admission issuer           | issued (10)         | Exactly one realm-local parent; immutable entry_ref, purpose, token and browser digest; bounded expiry                                                  | Binding row and opaque entry are created in the parent Ticket transaction                                                                | app/services/base_auth_admission_coordinator.rb | PARTIAL    |
-| idp-auth-admission-binding:T002 | DOCUMENTED_TRANSITION | issued (10)                        | attach_auth_session!       | attached (20)       | Live status; active Auth session; unique confirmation_ref; binding lock before session lock                                                             | Auth session and confirmation_ref recorded as one proof pair; no authority for the new purpose                                           | app/models/concerns/auth_admission_binding.rb   | PARTIAL    |
-| idp-auth-admission-binding:T003 | DOCUMENTED_TRANSITION | attached (20)                      | confirm_base!              | Base confirmed (30) | Matching Base token and SHA-256 browser nonce digest; attachment present; binding lock                                                                  | `base_confirmed_at` recorded once; status reference advances                                                                             | app/models/concerns/auth_admission_binding.rb   | PARTIAL    |
-| idp-auth-admission-binding:T004 | DOCUMENTED_TRANSITION | Base confirmed (30)                | redeem!                    | redeemed (40)       | Matching attached SID; active admitted rotated session; confirmation present; expiry not reached                                                        | `redeemed_at`, admitted session and status commit together                                                                               | app/models/concerns/auth_admission_binding.rb   | PARTIAL    |
-| idp-auth-admission-binding:T005 | DOCUMENTED_TRANSITION | issued / attached / Base confirmed | retire!                    | retired (90)        | Active, unredeemed binding; explicit expiry or restart                                                                                                  | `retired_at` is retained; prior attachment/confirmation facts are not cleared                                                            | app/models/concerns/auth_admission_binding.rb   | PARTIAL    |
-| idp-auth-admission-binding:T006 | DOCUMENTED_TRANSITION | redeemed (40)                      | switch!                    | switched (91)       | Exact handoff source session; canceled before authentication progress; parent, binding and browser/token proof rechecked under lock                     | Old binding becomes terminal before replacement issuance in one Ticket transaction; redeemed facts are retained                          | app/services/base_auth_admission_coordinator.rb | PARTIAL    |
-| idp-auth-admission-binding:T007 | CLEANUP               | retired / redeemed / switched      | AuthAdmissionBindingPurger | absent              | Parent and binding retention reached; referenced Auth sessions passed expiry and status-specific retention; no binding references remain after deletion | Eligible Flow children, binding, then final-reference Auth sessions are deleted before parent cleanup; lifecycle status is not rewritten | app/operations/auth_admission_binding_purger.rb | CONFIRMED  |
+| Transition ID                   | Mutation kind         | From                               | Event / Trigger            | To                  | Guard                                                                                                                                                                                                                    | Side effect                                                                                                                              | Source file                                     | Confidence |
+| ------------------------------- | --------------------- | ---------------------------------- | -------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------- |
+| idp-auth-admission-binding:T001 | INITIALIZATION        | absent                             | admission issuer           | issued (10)         | Exactly one realm-local parent; immutable entry_ref, purpose, token and browser digest; bounded expiry                                                                                                                   | Binding row and opaque entry are created in the parent Ticket transaction                                                                | app/services/base_auth_admission_coordinator.rb | PARTIAL    |
+| idp-auth-admission-binding:T002 | DOCUMENTED_TRANSITION | issued (10)                        | attach_auth_session!       | attached (20)       | Live status; active Auth session; unique confirmation_ref; binding lock before session lock                                                                                                                              | Auth session and confirmation_ref recorded as one proof pair; no authority for the new purpose                                           | app/models/concerns/auth_admission_binding.rb   | PARTIAL    |
+| idp-auth-admission-binding:T003 | DOCUMENTED_TRANSITION | attached (20)                      | confirm_base!              | Base confirmed (30) | Matching Base token and SHA-256 browser nonce digest; attachment present; binding lock                                                                                                                                   | `base_confirmed_at` recorded once; status reference advances                                                                             | app/models/concerns/auth_admission_binding.rb   | PARTIAL    |
+| idp-auth-admission-binding:T004 | DOCUMENTED_TRANSITION | Base confirmed (30)                | redeem!                    | redeemed (40)       | Matching attached SID; active admitted rotated session; confirmation present; expiry not reached                                                                                                                         | `redeemed_at`, admitted session and status commit together                                                                               | app/models/concerns/auth_admission_binding.rb   | PARTIAL    |
+| idp-auth-admission-binding:T005 | DOCUMENTED_TRANSITION | issued / attached / Base confirmed | retire!                    | retired (90)        | Active, unredeemed binding; explicit expiry or restart                                                                                                                                                                   | `retired_at` is retained; prior attachment/confirmation facts are not cleared                                                            | app/models/concerns/auth_admission_binding.rb   | PARTIAL    |
+| idp-auth-admission-binding:T006 | DOCUMENTED_TRANSITION | redeemed (40)                      | switch!                    | switched (91)       | App toggle handoff source session; Visa checks browser proof, expiry and first-page eligibility under the parent lock. Pending Google/Apple dispatch allows Switch; committed evidence or a signup candidate prevents it | Cancel the old Auth ceremony, switch the binding and issue the successor for the unchanged parent in one writer transaction              | app/services/base_auth_admission_coordinator.rb | CONFIRMED  |
+| idp-auth-admission-binding:T007 | CLEANUP               | retired / redeemed / switched      | AuthAdmissionBindingPurger | absent              | Parent and binding retention reached; referenced Auth sessions passed expiry and status-specific retention; no binding references remain after deletion                                                                  | Eligible Flow children, binding, then final-reference Auth sessions are deleted before parent cleanup; lifecycle status is not rewritten | app/operations/auth_admission_binding_purger.rb | CONFIRMED  |
 
 Reference IDs are fixed: 10 issued, 20 attached, 30 base-confirmed, 40 redeemed, 90 retired and 91
 switched. IDs 10/20/30 alone are active. Active partial unique indexes cover each parent kind,
@@ -1414,6 +1414,14 @@ database, so no cross-DB atomicity is inferred. The model suite explicitly exerc
 realm-specific committer tests are separate and test execution is unverified. Direct final-committer
 writes to credential/contact status are side effects, not ceremony states. Passkey enrollment can be
 linked to step-up through a RESTRICT FK; committed by Base operations.
+
+Auth APP settings passkey registration also has short-lived, browser-bound staging records in
+ClientSettingsPasskeyEnrollment and ClientSettingsPasskeyCandidate. They are separate from this
+Base result-consumption status axis and have no persisted status column. User cancellation destroys
+the candidate and live enrollment under the enrollment row lock, then removes the session binding;
+missing, expired and repeated requests refuse. This staging cancellation does not mutate a passkey
+credential or emit a credential-lifecycle audit event. Base records the passkey registration audit
+fact only when its credential mutation commits.
 
 ## idp-client-secret-credential-ceremony
 
@@ -1892,18 +1900,18 @@ Sources: `app/models/concerns/oidc_authorization_transactionable.rb`,
 Tests read: `test/models/concerns/oidc_authorization_transactionable_test.rb`,
 `test/services/oidc_authorization_transaction_service_test.rb`.
 
-| Transition ID                       | Mutation kind         | From                    | Event / Trigger                                | To            | Guard                                                                                                                            | Side effect                                                             | Source file                                                                                                      | Confidence |
-| ----------------------------------- | --------------------- | ----------------------- | ---------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------- |
-| idp-client-oidc-authorization:T000  | DOCUMENTED_TRANSITION | no row                  | validated Code-profile Visa GET/POST start     | pending       | App client/redirect, response, scope, state, nonce and S256 PKCE valid; prompt is not `none`; no unsupported step-up request     | authorization transaction plus bound Auth admission; 303 through Jump   | app/controllers/concerns/oidc_authorization_start.rb; app/services/oidc_authorization_transaction_coordinator.rb | CONFIRMED  |
-| idp-client-oidc-authorization:T000B | DOCUMENTED_REFUSAL    | no row                  | registered Base `response_type=id_token` start | no row        | Resolver accepts Base profile; front-channel issuance remains unavailable                                                        | HTTP 503 before transaction allocation                                  | app/controllers/concerns/oidc_authorization_start.rb                                                             | CONFIRMED  |
-| idp-client-oidc-authorization:T000C | DOCUMENTED_REFUSAL    | no row                  | Base Code or non-Base `id_token` start         | no row        | Response type does not match the registered client profile                                                                       | `unsupported_response_type`; no transaction allocation                  | app/resolvers/oidc_authorize_request_resolver.rb                                                                 | CONFIRMED  |
-| idp-client-oidc-authorization:T001  | DOCUMENTED_TRANSITION | pending                 | register_authentication!                       | authenticated | pending; transaction/login-challenge DB clock deadlines; row lock                                                                | actor/method/authentication time                                        | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
-| idp-client-oidc-authorization:T002  | DOCUMENTED_TRANSITION | authenticated           | prepare_result_delivery!                       | authenticated | unexpired/unfinalized; digest                                                                                                    | generation +1; reset result_consumed_at; bounded TTL                    | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
-| idp-client-oidc-authorization:T003  | DOCUMENTED_TRANSITION | authenticated           | consume!                                       | consumed      | authenticated; unexpired; row lock                                                                                               | consumed_at                                                             | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
-| idp-client-oidc-authorization:T004  | DOCUMENTED_TRANSITION | authenticated           | finalize_base! success                         | consumed      | authenticated or previously finalized; matching generation; successful session reference                                         | browser_session_ref; result_consumed_at; base_finalized_at; consumed_at | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
-| idp-client-oidc-authorization:T005  | DOCUMENTED_TRANSITION | consumed                | claim_authorization_grant!                     | consumed      | finalized; unexpired; grant not redeemed                                                                                         | authorization_grant_redeemed_at                                         | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
-| idp-client-oidc-authorization:T006  | DOCUMENTED_TRANSITION | pending / authenticated | prepare_cancellation_handoff!                  | same state    | Called only inside `issue_cancellation!`'s parent transaction; bound handoff is not separately committed                         | cancellation_handoff_ref; cancellation_handoff_ciphertext               | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
-| idp-client-oidc-authorization:T007  | DOCUMENTED_TRANSITION | pending / authenticated | issue_cancellation! / cancel!                  | canceled (90) | unexpired; unfinalized; parent row lock; handoff and canceled status commit in one Ticket transaction; same digest is idempotent | status_id; canceled_at; cancellation_handoff_digest                     | app/services/base_auth_admission_coordinator.rb; app/models/concerns/oidc_authorization_transactionable.rb       | CONFIRMED  |
+| Transition ID                       | Mutation kind         | From                    | Event / Trigger                                | To            | Guard                                                                                                                                                     | Side effect                                                             | Source file                                                                                                      | Confidence |
+| ----------------------------------- | --------------------- | ----------------------- | ---------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------- |
+| idp-client-oidc-authorization:T000  | DOCUMENTED_TRANSITION | no row                  | validated Code-profile Visa GET/POST start     | pending       | App client/redirect, response, scope, state, nonce and S256 PKCE valid; prompt is not `none`; no unsupported step-up request                              | authorization transaction plus bound Auth admission; 303 through Jump   | app/controllers/concerns/oidc_authorization_start.rb; app/services/oidc_authorization_transaction_coordinator.rb | CONFIRMED  |
+| idp-client-oidc-authorization:T000B | DOCUMENTED_REFUSAL    | no row                  | registered Base `response_type=id_token` start | no row        | Resolver accepts Base profile; front-channel issuance remains unavailable                                                                                 | HTTP 503 before transaction allocation                                  | app/controllers/concerns/oidc_authorization_start.rb                                                             | CONFIRMED  |
+| idp-client-oidc-authorization:T000C | DOCUMENTED_REFUSAL    | no row                  | Base Code or non-Base `id_token` start         | no row        | Response type does not match the registered client profile                                                                                                | `unsupported_response_type`; no transaction allocation                  | app/resolvers/oidc_authorize_request_resolver.rb                                                                 | CONFIRMED  |
+| idp-client-oidc-authorization:T001  | DOCUMENTED_TRANSITION | pending                 | register_authentication!                       | authenticated | pending; transaction/login-challenge DB clock deadlines; row lock                                                                                         | actor/method/authentication time                                        | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
+| idp-client-oidc-authorization:T002  | DOCUMENTED_TRANSITION | authenticated           | prepare_result_delivery!                       | authenticated | unexpired/unfinalized; digest                                                                                                                             | generation +1; reset result_consumed_at; bounded TTL                    | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
+| idp-client-oidc-authorization:T003  | DOCUMENTED_TRANSITION | authenticated           | consume!                                       | consumed      | authenticated; unexpired; row lock                                                                                                                        | consumed_at                                                             | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
+| idp-client-oidc-authorization:T004  | DOCUMENTED_TRANSITION | authenticated           | finalize_base! success                         | consumed      | authenticated or previously finalized; matching generation; successful session reference                                                                  | browser_session_ref; result_consumed_at; base_finalized_at; consumed_at | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
+| idp-client-oidc-authorization:T005  | DOCUMENTED_TRANSITION | consumed                | claim_authorization_grant!                     | consumed      | finalized; unexpired; grant not redeemed                                                                                                                  | authorization_grant_redeemed_at                                         | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
+| idp-client-oidc-authorization:T006  | DOCUMENTED_TRANSITION | pending / authenticated | prepare_cancellation_handoff!                  | same state    | Called only inside `issue_cancellation!`'s parent transaction; bound handoff is not separately committed                                                  | cancellation_handoff_ref; cancellation_handoff_ciphertext               | app/models/concerns/oidc_authorization_transactionable.rb                                                        | CONFIRMED  |
+| idp-client-oidc-authorization:T007  | DOCUMENTED_TRANSITION | pending / authenticated | issue_cancellation! / cancel!                  | canceled (90) | unexpired; unfinalized; App Auth locks parent, admission and ceremony; only the exact canceled ceremony can replay the stored redirect within ten seconds | status_id; canceled_at; cancellation_handoff_digest                     | app/services/base_auth_admission_coordinator.rb; app/models/concerns/oidc_authorization_transactionable.rb       | CONFIRMED  |
 
 OIDC `state` is request CSRF correlation, not lifecycle status. Fixed status IDs are 10 pending, 20
 authenticated, 30 consumed and 90 canceled; the NOT NULL reference FK is the lifecycle authority.
@@ -1920,6 +1928,26 @@ opaque admission transport; code issuance then redemption creates RP session. Ca
 creation and `cancel!` execute under the same parent row lock and Ticket transaction.
 Registration/finalization cannot win after Cancel; Visa's continuation only delivers the
 already-committed `access_denied`. No target external_result event is inferred.
+
+## idp-client-oidc-session-resolution
+
+[Diagram](./idp-client-oidc-session-resolution.mmd). Storage is
+`client_oidc_session_resolutions.status`. The partial unique index allows one pending row per App
+subject. The Visa result finalizer takes the subject lock before authorization and binding rows; this
+orders a replacement against selection and cancellation. The former APP Governance push writer,
+which used this subject lock, was removed on 2026-11-23; no pull replacement exists.
+
+| From    | Event                                | To        | Effect                                                                                                |
+| ------- | ------------------------------------ | --------- | ----------------------------------------------------------------------------------------------------- |
+| No row  | Verified result at the session limit | Pending   | Store the bound authorization generation and deadline. Issue no code.                                 |
+| Pending | Valid choice and successful issuance | Resolved  | End only the selected roots and commit code issuance together.                                        |
+| Pending | User cancels                         | Cancelled | Preserve existing roots and return the OAuth cancellation response.                                   |
+| Pending | Deadline reached before replacement  | Expired   | Release the pending slot on the next verified sign-in.                                                |
+| Pending | New verified App sign-in             | Cancelled | Cancel the earlier authorization in the same transaction. Its bound stale page refuses with HTTP 410. |
+
+The paired cancelled selection and canceled authorization represent replacement using existing
+statuses. A stale authorization cannot issue a code or stop a root. The new attempt either takes the
+pending slot or completes normally if capacity is available.
 
 ## idp-visitor-oidc-authorization
 
@@ -2951,47 +2979,33 @@ so HTTP runtime wiring is UNCONFIRMED. Legacy email ceremonies allow evp_outcome
 
 ## idp-shared-otp-verification-budget
 
-Storage: auth-state Valkey integer at
-`otp-verification:<surface>:<purpose>:<channel>:<destination digest>`; existing test-run namespace
-isolation prefixes the scope in test runs. Owner, candidate, flow and browser do not partition the
-key. Connected to app signup email/telephone, app email sign-in and app/org authenticated
-destination confirmation. Independent Email/Telephone enforcement recovery and withdrawal reentry
-use their explicit purpose scopes; credential-distribution recovery is unchanged. Dummy app email
-sign-in counts well-formed six-digit input in its authentication scope and always refuses, including
-`000000`. Malformed input does not spend the budget. No transient dummy Contact is persisted or
-validated as an owned credential.
+Storage: PostgreSQL table `client_otp_verification_failures` in the OP base app database, one row
+per `(channel, purpose, destination_digest)` (unique index). Columns are NOT NULL; check constraints
+fix channel, purpose, a 64-hex digest and `failure_count` 1..5. Owner, candidate, flow and browser
+do not partition the scope. Connected to app signup email/telephone, app email sign-in and app
+authenticated destination confirmation. Dummy app email sign-in counts well-formed six-digit input
+in its authentication scope and always refuses. Malformed input does not spend the budget.
 
-Sources: `app/models/email_otp_verification_failure_budget.rb`,
-`app/models/telephone_otp_verification_failure_budget.rb`, the independent ceremony OTP concerns and
-explicit scope at each consuming operation. The historical diagram name denotes sharing across
-candidate/flow/browser recreations, not a shared Email/Telephone policy implementation. The removed
-`SignOtpCeremony` and `CommonOtp` are not current owners. Tests:
-`test/models/channel_otp_verification_failure_budget_test.rb`,
-`test/models/otp_verification_failure_budget_test.rb` and
-`test/operations/email_sign_up_otp_verification_committer_test.rb` (independent current APIs).
-Public sign-in integration coverage is in `test/controllers/auth/app/in/emails_controller_test.rb`;
-complete lifecycle/timing parity remains open.
+Sources: `app/models/client_otp_verification_failure_budget.rb` (sole writer),
+`app/models/client_otp_verification_failure.rb`, `app/jobs/security_consumed_jti_purge_job.rb`
+(deletes ended windows). Tests: `test/models/client_otp_verification_failure_budget_test.rb`,
+`test/concurrency/client_otp_verification_failure_budget_concurrency_test.rb`,
+`test/jobs/security_consumed_jti_purge_job_test.rb`.
 
-| Transition ID                           | From          | Trigger                 | To        | Guard and effect                                                                                                  |
-| --------------------------------------- | ------------- | ----------------------- | --------- | ----------------------------------------------------------------------------------------------------------------- |
-| idp-shared-otp-verification-budget:T001 | absent        | admissible wrong OTP    | 1         | Atomic Lua SET 1 EX 900; native clock fixes first-failure deadline                                                |
-| idp-shared-otp-verification-budget:T002 | 1–3           | admissible wrong OTP    | 2–4       | Atomic INCR preserves deadline                                                                                    |
-| idp-shared-otp-verification-budget:T003 | 4             | admissible wrong OTP    | 5         | Atomic INCR; refusal starts at fifth failure                                                                      |
-| idp-shared-otp-verification-budget:T004 | 5             | any comparison          | 5         | Refuse without count/deadline changes                                                                             |
-| idp-shared-otp-verification-budget:T005 | absent or 1–4 | correct OTP             | unchanged | Allow comparison without resetting destination budget; proof consumption remains under its original ceremony lock |
-| idp-shared-otp-verification-budget:T006 | 1–5           | native deadline expires | absent    | Native Valkey expiration; candidate lock is not reset                                                             |
+| Transition ID                           | From          | Trigger                  | To        | Guard and effect                                                                                                  |
+| --------------------------------------- | ------------- | ------------------------ | --------- | ----------------------------------------------------------------------------------------------------------------- |
+| idp-shared-otp-verification-budget:T001 | absent        | admissible wrong OTP     | 1         | `INSERT ... ON CONFLICT DO UPDATE`; window_expires_at = database now + 15 minutes                                 |
+| idp-shared-otp-verification-budget:T002 | 1–3           | admissible wrong OTP     | 2–4       | Same statement increments under the row lock; deadline preserved                                                  |
+| idp-shared-otp-verification-budget:T003 | 4             | admissible wrong OTP     | 5         | Same statement; refusal starts at fifth failure                                                                   |
+| idp-shared-otp-verification-budget:T004 | 5             | any comparison           | 5         | Refuse; count capped by the statement and the check constraint; deadline unchanged                                |
+| idp-shared-otp-verification-budget:T005 | absent or 1–4 | correct OTP              | unchanged | Allow comparison without resetting destination budget; proof consumption remains under its original ceremony lock |
+| idp-shared-otp-verification-budget:T006 | 1–5           | window_expires_at passes | absent    | Row no longer limits; next failure restarts at 1; purge job deletes it                                            |
 
-Malformed count or absent TTL raises SerializationError. Dependency outage raises Unavailable before
-OTP consumption; no alternate store or permissive fallback exists. The counter can conservatively
-survive a later Source rollback, since no distributed transaction is claimed. Success, resend,
-recreated flow and rejected verification never extend the deadline. Independent
-purpose/surface/channel scopes prevent public signup exhaustion from crossing into sign-in/settings
-budgets. Same-scope third-party destination exhaustion remains an accepted, bounded 15-minute denial
-risk; existing admission, CSRF, delivery and candidate controls are retained. Complete
-dispatch/parity integration is not established by this increment.
-
-Valkey command behavior was checked against the official [EVAL](https://valkey.io/commands/eval/)
-and [EXPIRE](https://valkey.io/commands/expire/) references; INCR retains an existing timeout.
+The count is written in the same database transaction as the calling ceremony lock, so a ceremony
+transaction that raises after counting also rolls the count back; current callers return refusal
+without raising. Database unavailability raises before OTP consumption; there is no alternate store.
+Success, resend, recreated flow and rejected verification never extend the deadline. Same-scope
+third-party destination exhaustion remains an accepted, bounded 15-minute denial risk.
 
 ## idp-client-email-otp
 
@@ -5338,13 +5352,12 @@ conveys no purge authority.
 
 ## Independent Email and Telephone destination budget writers
 
-The six `idp-*-email-otp.mmd` / `idp-*-telephone-otp.mmd` axes use independently owned
-destination-budget implementations. EmailOtpVerificationFailureBudget and
-TelephoneOtpVerificationFailureBudget each atomically move their own realm/purpose/destination
-counter from absent to 1, from 1 through 4, then to exhausted 5. Exhausted correct/incorrect
-comparisons preserve the value and original TTL. Native expiry removes the budget; successful
-comparison neither creates nor resets it. Cross-channel input, corrupt counter and unavailable
-infrastructure refuse verification. Caller selection is orchestration, not a shared policy writer.
+The six `idp-*-email-otp.mmd` / `idp-*-telephone-otp.mmd` axes share one destination-budget writer,
+ClientOtpVerificationFailureBudget, with channel as part of the scope. It atomically moves its own
+channel/purpose/destination counter in PostgreSQL from absent to 1, from 1 through 4, then to
+exhausted 5. Exhausted correct/incorrect comparisons preserve the value and original deadline. An
+ended window no longer limits; successful comparison neither creates nor resets it. Unknown channel
+or purpose and unavailable database refuse verification. Caller selection is orchestration.
 
 ## idp-email-dead-history / idp-telephone-dead-history
 
@@ -5504,3 +5517,23 @@ method attribution is the separate root-owned commit fact.
 | ----------------------------------------- | --------------------- | ------- | ------------------------------------------- | --------- | --------------------------------------------------------------------------- | ----------------------------------------------- | ---------- |
 | idp-operator-rp-step-up-audit-outbox:T001 | DOCUMENTED_TRANSITION | absent  | RP event commits                            | PENDING   | Writer requires the source transaction and queues delivery after its commit | `app/operations/step_up_audit_outbox_writer.rb` | CONFIRMED  |
 | idp-operator-rp-step-up-audit-outbox:T002 | DOCUMENTED_TRANSITION | PENDING | Chronicle event and delivery attempt commit | DELIVERED | Event UUID identity matches; row lock serializes attempts                   | `app/jobs/step_up_audit_delivery_job.rb`        | CONFIRMED  |
+
+## App FAPI session-limit resolution
+
+The [App FAPI resolution diagram](idp-client-fapi-session-resolution.mmd) describes a child of the
+App authorization transaction. An authenticated result at the ordinary limit of three roots may
+reserve one pending resolution for its subject. Admission binds the current Auth result generation
+and browser admission. The initial result GET issues neither a root nor a code while waiting. The
+child expires within fifteen minutes and by the authorization, challenge and curfew deadlines. The
+authorization record and the Auth result transport retain their existing lifetimes.
+
+| From    | To        | Writer and effect                                                                                                                                                                                                                  |
+| ------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Absent  | Pending   | Visa result finalizer validates the Auth result, counts current roots and reserves the subject's sole pending child.                                                                                                               |
+| Pending | Resolved  | Browser POST revalidates admission and the current root inventory. With natural capacity no stop occurs. At three roots the user selects one, and at four the user selects two. Selected stops, new root and code commit together. |
+| Pending | Cancelled | Browser cancellation closes only the pending child and returns an authorization error to the registered RP callback.                                                                                                               |
+| Pending | Expired   | New admission retires the elapsed subject lease. Preview and continuation refuse expired rows.                                                                                                                                     |
+
+Terminal children remain bound to their authorization until existing retention purges the parent.
+The ordinary limit applies at this FAPI writer. The model ceiling remains a backstop for legacy
+writers. Org continues to use its prior issuance path.

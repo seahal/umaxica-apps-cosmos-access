@@ -1,0 +1,18 @@
+<div class="auth-app-identifier-fields">
+  <div role="group" aria-label="<%= presenter.identifier_label %>">
+    <%= radio_button_tag :identifier_type, "email", presenter.selected_identifier_type == "email" %>
+    <%= label_tag :identifier_type_email, presenter.email_label %>
+    <%= radio_button_tag :identifier_type, "telephone", presenter.selected_identifier_type == "telephone" %>
+    <%= label_tag :identifier_type_telephone, presenter.telephone_label %>
+  </div>
+  <div class="auth-app-fields" data-identifier-field="email">
+    <%= label_tag :email, presenter.email_label %>
+    <%= email_field_tag :email, presenter.email_value, inputmode: "email", autocomplete: "email",
+                        placeholder: presenter.email_placeholder, maxlength: presenter.email_maxlength %>
+  </div>
+  <div class="auth-app-fields" data-identifier-field="telephone">
+    <%= label_tag :telephone, presenter.telephone_label %>
+    <%= telephone_field_tag :telephone, presenter.telephone_value, inputmode: "tel", autocomplete: "tel",
+                            placeholder: presenter.telephone_placeholder, maxlength: presenter.telephone_maxlength %>
+  </div>
+</div>

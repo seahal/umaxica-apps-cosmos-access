@@ -13,6 +13,10 @@ module Security
 
     NULL_SESSION_STRATEGY = ActionController::RequestForgeryProtection::ProtectionMethods::NullSession
     PROTOCOL_ENDPOINTS = [
+      # Visa protocol POSTs authenticate the registered client without browser session authority.
+      %r{\A/oauth/par(?:\(\.:format\))?\z},
+      %r{\A/oauth/introspect(?:\(\.:format\))?\z},
+      %r{\A/oidc/session_status(?:\(\.:format\))?\z},
       %r{\A/oauth/token(?:\(\.:format\))?\z},
       %r{\A/oauth/revoke(?:\(\.:format\))?\z},
       # Apple Server Notifications: machine-to-machine from Apple, JWS-signature verified, no browser CSRF token.
@@ -21,8 +25,6 @@ module Security
       # ActionController::API without cookies; private_key_jwt / signed logout tokens replace CSRF.
       %r{\A/api/v0/(?:membership|iam|support|tech-capability-checks)/},
       %r{\A/api/v0/tech-capability-checks(?:\(\.:format\))?\z},
-      # Signed M2M revocation commands reject browser origins and do not use cookie authority.
-      %r{\A/api/v0/revocation_commands(?:\(\.:format\))?\z},
       # Visa admission issuance is a server-to-server API authenticated with a client assertion and OP token.
       %r{\A/api/v0/sensitive_admissions?(?:_session|_confirmation)?(?:\(\.:format\))?\z},
       %r{\A/oidc/closures(?:\(\.:format\))?\z},

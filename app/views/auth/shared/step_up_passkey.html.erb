@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.step_up.title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history(realm) %>
+  <% if @step_up_ceremony.allowed_methods_array.include?("passkey") %>
+    <%= javascript_include_tag "auth/webauthn/entry", type: "module", host: ->(_path) { nil }, nonce: false %>
+  <% end %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <h1><%= t("sign.step_up.title") %></h1>
+        <p class="auth-app-description"><%= t("sign.step_up.description") %></p>
+      </header>
+      <div class="auth-app-body">
+        <ul class="registration-methods" aria-label="<%= t("sign.step_up.choose_method") %>">
+          <% if @step_up_ceremony.allowed_methods_array.include?("passkey") %>
+            <li>
+              <div data-webauthn-mode="assertion"
+                   data-webauthn-options-url="/verification/passkey/options"
+                   data-webauthn-message-already-registered="<%= t("sign.step_up_passkey.already_registered") %>"
+                   data-webauthn-message-cancelled="<%= t("sign.step_up_passkey.cancelled") %>"
+                   data-webauthn-message-checking="<%= t("sign.step_up_passkey.checking") %>"
+                   data-webauthn-message-ended="<%= t("sign.app.authentication.operation_unavailable") %>"
+                   data-webauthn-message-failed="<%= t("sign.step_up_passkey.failed") %>"
+                   data-webauthn-message-input-error="<%= t("sign.step_up_passkey.input_error") %>"
+                   data-webauthn-message-unsupported="<%= t("sign.step_up_passkey.unsupported") %>"
+                   data-webauthn-message-verified="<%= t("sign.step_up_passkey.verified") %>">
+                <button id="begin-passkey" class="registration-method" type="button"
+                        data-webauthn-begin aria-describedby="passkey-status">
+                  <%= t("sign.step_up_passkey.title") %>
+                </button>
+                <p id="passkey-status" role="status" aria-live="polite" data-webauthn-status></p>
+                <%= form_with url: "/verification/passkey", method: :post, local: true, authenticity_token: false,
+                              data: { webauthn_submit: "form" } do %>
+                  <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
+                  <%= hidden_field_tag :challenge_id, "", id: "passkey-challenge-id" %>
+                  <%= hidden_field_tag :assertion_json, "", id: "assertion-json" %>
+                  <button id="submit-assertion" class="auth-app-primary" type="submit" disabled
+                          data-webauthn-result><%= t("sign.step_up_passkey.submit") %></button>
+                <% end %>
+              </div>
+            </li>
+          <% end %>
+          <% if realm == :app && @step_up_ceremony.allowed_methods_array.include?("totp") %>
+            <li><%= link_to t("sign.step_up_totp.title"), "/verification/totp", class: "registration-method" %></li>
+          <% end %>
+          <% if realm == :app && @step_up_ceremony.allowed_methods_array.include?("email_otp") %>
+            <li><%= link_to t("sign.step_up_email.title"), "/verification/email", class: "registration-method" %></li>
+          <% end %>
+        </ul>
+        <%= render "auth/app/sign/cancel", path: "/verification/cancellation", method: :post %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

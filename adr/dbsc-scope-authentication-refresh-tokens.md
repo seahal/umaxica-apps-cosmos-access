@@ -9,6 +9,12 @@ environment with a TPM has been prepared for testing it; completion is scheduled
 cross-repository connection works. Verification experiments and accepted risks:
 `docs/backlog/2026-11-10-dbsc-verification-experiments.md`.
 
+Amended 2026-11-22 (owner): DBSC is a required capability applied as progressive enhancement. A
+browser that supports DBSC uses it; a browser that does not, or that never completes registration,
+keeps the behavior of an unbound session, and DBSC is never a precondition for signing in or using
+the site. No environment variable, credential, feature flag or setting disables DBSC. Implementation:
+`specs/visa-dbsc-completion/spec.md`.
+
 ## Context
 
 Device Bound Session Credentials (DBSC) bind a browser session to a key held by the device (for
@@ -36,6 +42,21 @@ For those sessions, once a session is DBSC-bound, every refresh verifies the DBS
 failure refuses the refresh and revokes the session. Whether a session is bound is decided by its
 recorded binding, never by the request.
 
+### Visa root ownership and refresh proof (2026-11-22)
+
+The Visa root records binding authority in each realm. Browser DBSC registration and renewal
+verify a purpose-specific stored challenge and the corresponding key before issuing a fresh bound
+cookie. Ordinary browser token refresh verifies the current unexpired cookie secret by digest before
+rotating the refresh token. A missing, stale or invalid bound cookie refuses the refresh and
+revokes the root. Root replacement preserves the binding and expiry. Device Session continues to
+own the stable session identity and current-root pointer, and its historical DBSC columns are
+retained.
+
+The session-token exception applies to same-origin DBSC requests after Rails verifies origin and
+Fetch Metadata. Issuing or replacing a bound cookie requires a valid proof. The initial renewal
+probe can return a 403 challenge for the browser to sign. This exception applies to the Visa DBSC
+endpoint. The ordinary browser token refresh endpoint retains its session-token requirement.
+
 Preference does not use DBSC. No Preference cookie, token or refresh path is bound by DBSC, and no
 Preference surface advertises DBSC registration.
 
@@ -51,5 +72,5 @@ Preference surface advertises DBSC registration.
   `adr/preference-browser-transport-family-capability.md`,
   `adr/credential-response-nondisclosure.md`, `adr/preference-visa-writer-boundary.md`) describe the
   current code, not the intended end state, until the removal lands.
-- `adr/device-session-dbsc-device-id-boundary.md` keeps its device-session vocabulary; this record
-  narrows where DBSC applies.
+- [Device Session, DBSC, and Device ID Boundary](device-session-dbsc-device-id-boundary.md)
+  records the corresponding Visa ownership amendment.

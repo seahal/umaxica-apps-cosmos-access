@@ -13,10 +13,10 @@ stateDiagram-v2
     attached --> retired: retire! / expiry or restart
     confirmed --> redeemed: redeem! / admitted rotated session
     confirmed --> retired: retire! / expiry or restart
-    redeemed --> switched: switch! / canceled first-page ceremony
+    redeemed --> switched: Visa toggle under parent lock / cancel first-page ceremony
     redeemed --> [*]: retained accepted admission
     retired --> [*]: retained terminal fact
-    switched --> [*]: retained switched fact
+    switched --> [*]: retained switched fact; successor issued under same parent
 
     note right of issued
       client_auth_admission_binding_statuses is an id-only reference table.
@@ -30,9 +30,8 @@ stateDiagram-v2
       An attached reference is usable only when the current host-only auth_sid
       resolves to the exact active Auth continuity row. A mismatch returns 409
       before redirect, mutation, or Auth-cookie/DBSC issuance.
-      APP provider login callbacks also match the ceremony row captured at
-      provider start before consuming OAuth state; mismatch returns 409 and
-      leaves both the state and ceremony rows unchanged.
+      APP provider callbacks match the ceremony captured at provider start
+      before consuming OAuth state.
     end note
 
     note right of confirmed
@@ -42,6 +41,9 @@ stateDiagram-v2
     end note
 
     note right of redeemed
+      APP provider dispatch leaves Switch available until verified acceptance.
+      Callback acceptance and Switch lock parent, binding and ceremony.
+      If Switch wins, the stale callback cannot write Auth evidence or a candidate.
       A Switch must match the encrypted handoff's exact admitted Auth session,
       browser nonce and Base token. The old row becomes status 91 in the
       same Ticket transaction that creates the replacement admission.

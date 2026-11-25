@@ -58,7 +58,7 @@ namespace :db do
     Umaxica::TestEnvironment::DatabaseSafety.verify!
     configurations =
       ActiveRecord::Base.configurations.configs_for(env_name: Rails.env).reject do |configuration|
-        configuration.replica? || !configuration.schema_dump
+        !configuration.schema_dump
       end
     schema_files = []
     drifted = []

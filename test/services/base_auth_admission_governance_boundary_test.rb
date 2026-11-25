@@ -1,18 +1,27 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../support/outbound_http_stub"
 
 class BaseAuthAdmissionGovernanceBoundaryTest < ActiveSupport::TestCase
-  test "step-up continuations reject retired actor lookup in both realms without changing the binding" do
+  include OutboundHttpStub
+
+  test "step-up continuations reject unavailable account proof in both realms without changing the binding" do
     ["app", "org"].each do |surface|
       if surface == "app"
         device = ClientDeviceSession.create!(subject_public_id: PublicId.generate)
-        token = ClientToken.create!(authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id)
+        token = ClientToken.create!(
+          authentication_epoch: 0, device_session: device,
+          subject_public_id: device.subject_public_id,
+        )
         transaction_class = ClientStepUpCeremonyTransaction
         binding_class = ClientAuthAdmissionBinding
       else
         device = OperatorDeviceSession.create!(subject_public_id: PublicId.generate)
-        token = OperatorToken.create!(authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id)
+        token = OperatorToken.create!(
+          authentication_epoch: 0, device_session: device,
+          subject_public_id: device.subject_public_id,
+        )
         transaction_class = OperatorStepUpCeremonyTransaction
         binding_class = OperatorAuthAdmissionBinding
       end
@@ -35,11 +44,22 @@ class BaseAuthAdmissionGovernanceBoundaryTest < ActiveSupport::TestCase
       binding = binding_class.find(binding_id)
       original = binding.attributes
 
-      assert_raises(GovernanceLookupUnavailableError, surface) do
-        BaseAuthAdmissionCoordinator.validate_admission_continuation!(
-          binding: binding, surface: surface, expected_intent: "step_up",
-        )
+      stubs =
+        Faraday::Adapter::Test::Stubs.new do |stub|
+          stub.post(ClientAuthApiClient::API_PATH) { [503, {}, ""] }
+        end
+      stub_outbound_http(stubs) do
+        error =
+          assert_raises(BaseAuthAdmissionCoordinator::Denied, surface) do
+            BaseAuthAdmissionCoordinator.validate_admission_continuation!(
+              binding: binding, surface: surface, expected_intent: "step_up",
+            )
+          end
+
+        assert_equal "authorization_denied", error.code
       end
+      stubs.verify_stubbed_calls
+
       assert_equal original, binding.reload.attributes
     end
   end

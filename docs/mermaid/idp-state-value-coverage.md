@@ -2602,48 +2602,33 @@ so HTTP runtime wiring is UNCONFIRMED. Legacy email ceremonies allow evp_outcome
 
 ## idp-shared-otp-verification-budget
 
-Storage: auth-state Valkey integer at
-`otp-verification:<surface>:<purpose>:<channel>:<destination digest>`; existing test-run namespace
-isolation prefixes the scope in test runs. Owner, candidate, flow and browser do not partition the
-key. Connected to app/com signup email/telephone, app/com email sign-in and app/com/org
-authenticated destination confirmation. Independent Email/Telephone enforcement recovery and
-withdrawal reentry use their explicit purpose scopes; credential-distribution recovery is unchanged.
-Dummy app/com email sign-in counts well-formed six-digit input in its authentication scope and
-always refuses, including `000000`. Malformed input does not spend the budget. No transient dummy
-Contact is persisted or validated as an owned credential.
+Storage: PostgreSQL table `client_otp_verification_failures` in the OP base app database, one row
+per `(channel, purpose, destination_digest)` (unique index). Columns are NOT NULL; check constraints
+fix channel, purpose, a 64-hex digest and `failure_count` 1..5. Owner, candidate, flow and browser
+do not partition the scope. Connected to app signup email/telephone, app email sign-in and app
+authenticated destination confirmation. Dummy app email sign-in counts well-formed six-digit input
+in its authentication scope and always refuses. Malformed input does not spend the budget.
 
-Sources: `app/models/email_otp_verification_failure_budget.rb`,
-`app/models/telephone_otp_verification_failure_budget.rb`, the independent ceremony OTP concerns and
-explicit scope at each consuming operation. The historical diagram name denotes sharing across
-candidate/flow/browser recreations, not a shared Email/Telephone policy implementation. The removed
-`SignOtpCeremony` and `CommonOtp` are not current owners. Tests:
-`test/models/channel_otp_verification_failure_budget_test.rb`,
-`test/models/otp_verification_failure_budget_test.rb` and
-`test/operations/email_sign_up_otp_verification_committer_test.rb` (independent current APIs).
-Public sign-in integration coverage is in `test/controllers/auth/app/in/emails_controller_test.rb`
-and `test/controllers/auth/com/in/emails_controller_test.rb`; complete lifecycle/timing parity
-remains open.
+Sources: `app/models/client_otp_verification_failure_budget.rb` (sole writer),
+`app/models/client_otp_verification_failure.rb`, `app/jobs/security_consumed_jti_purge_job.rb`
+(deletes ended windows). Tests: `test/models/client_otp_verification_failure_budget_test.rb`,
+`test/concurrency/client_otp_verification_failure_budget_concurrency_test.rb`,
+`test/jobs/security_consumed_jti_purge_job_test.rb`.
 
 | Transition ID                           | From          | Trigger                 | To        | Guard and effect                                                                                                  |
 | --------------------------------------- | ------------- | ----------------------- | --------- | ----------------------------------------------------------------------------------------------------------------- |
-| idp-shared-otp-verification-budget:T001 | absent        | admissible wrong OTP    | 1         | Atomic Lua SET 1 EX 900; native clock fixes first-failure deadline                                                |
-| idp-shared-otp-verification-budget:T002 | 1–3           | admissible wrong OTP    | 2–4       | Atomic INCR preserves deadline                                                                                    |
-| idp-shared-otp-verification-budget:T003 | 4             | admissible wrong OTP    | 5         | Atomic INCR; refusal starts at fifth failure                                                                      |
-| idp-shared-otp-verification-budget:T004 | 5             | any comparison          | 5         | Refuse without count/deadline changes                                                                             |
+| idp-shared-otp-verification-budget:T001 | absent        | admissible wrong OTP    | 1         | `INSERT ... ON CONFLICT DO UPDATE`; window_expires_at = database now + 15 minutes                                 |
+| idp-shared-otp-verification-budget:T002 | 1–3           | admissible wrong OTP    | 2–4       | Same statement increments under the row lock; deadline preserved                                                  |
+| idp-shared-otp-verification-budget:T003 | 4             | admissible wrong OTP    | 5         | Same statement; refusal starts at fifth failure                                                                   |
+| idp-shared-otp-verification-budget:T004 | 5             | any comparison          | 5         | Refuse; count capped by the statement and the check constraint; deadline unchanged                                |
 | idp-shared-otp-verification-budget:T005 | absent or 1–4 | correct OTP             | unchanged | Allow comparison without resetting destination budget; proof consumption remains under its original ceremony lock |
-| idp-shared-otp-verification-budget:T006 | 1–5           | native deadline expires | absent    | Native Valkey expiration; candidate lock is not reset                                                             |
+| idp-shared-otp-verification-budget:T006 | 1–5           | window_expires_at passes | absent    | Row no longer limits; next failure restarts at 1; purge job deletes it                                            |
 
-Malformed count or absent TTL raises SerializationError. Dependency outage raises Unavailable before
-OTP consumption; no alternate store or permissive fallback exists. The counter can conservatively
-survive a later Source rollback, since no distributed transaction is claimed. Success, resend,
-recreated flow and rejected verification never extend the deadline. Independent
-purpose/surface/channel scopes prevent public signup exhaustion from crossing into sign-in/settings
-budgets. Same-scope third-party destination exhaustion remains an accepted, bounded 15-minute denial
-risk; existing admission, CSRF, delivery and candidate controls are retained. Complete
-dispatch/parity integration is not established by this increment.
-
-Valkey command behavior was checked against the official [EVAL](https://valkey.io/commands/eval/)
-and [EXPIRE](https://valkey.io/commands/expire/) references; INCR retains an existing timeout.
+The count is written in the same database transaction as the calling ceremony lock, so a ceremony
+transaction that raises after counting also rolls the count back; current callers return refusal
+without raising. Database unavailability raises before OTP consumption; there is no alternate store.
+Success, resend, recreated flow and rejected verification never extend the deadline. Same-scope
+third-party destination exhaustion remains an accepted, bounded 15-minute denial risk.
 
 ## idp-client-email-otp
 
@@ -4875,13 +4860,12 @@ conveys no purge authority.
 
 ## Independent Email and Telephone destination budget writers
 
-The six `idp-*-email-otp.mmd` / `idp-*-telephone-otp.mmd` axes use independently owned
-destination-budget implementations. EmailOtpVerificationFailureBudget and
-TelephoneOtpVerificationFailureBudget each atomically move their own realm/purpose/destination
-counter from absent to 1, from 1 through 4, then to exhausted 5. Exhausted correct/incorrect
-comparisons preserve the value and original TTL. Native expiry removes the budget; successful
-comparison neither creates nor resets it. Cross-channel input, corrupt counter and unavailable
-infrastructure refuse verification. Caller selection is orchestration, not a shared policy writer.
+The six `idp-*-email-otp.mmd` / `idp-*-telephone-otp.mmd` axes share one destination-budget writer,
+ClientOtpVerificationFailureBudget, with channel as part of the scope. It atomically moves its own
+channel/purpose/destination counter in PostgreSQL from absent to 1, from 1 through 4, then to
+exhausted 5. Exhausted correct/incorrect comparisons preserve the value and original deadline. An
+ended window no longer limits; successful comparison neither creates nor resets it. Unknown channel
+or purpose and unavailable database refuse verification. Caller selection is orchestration.
 
 ## idp-email-dead-history / idp-telephone-dead-history
 

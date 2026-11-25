@@ -5,9 +5,12 @@ require "test_helper"
 class AppSecretParallelLoginTest < ActionDispatch::IntegrationTest
   self.fixture_table_names = []
 
-  test "secret login requests and retries are unavailable without changing an existing session" do
+  test "secret login requests and retries without admission are refused without changing an existing session" do
     device = ClientDeviceSession.create!(subject_public_id: "historical-subject")
-    root = ClientToken.create!(subject_public_id: device.subject_public_id, device_session: device, authentication_epoch: 0)
+    root = ClientToken.create!(
+      subject_public_id: device.subject_public_id, device_session: device,
+      authentication_epoch: 0,
+    )
     before = [root.reload.attributes, device.reload.attributes]
     counts = [ClientToken.count, ClientDeviceSession.count, OpAppGrant.count]
     host! ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
@@ -25,8 +28,8 @@ class AppSecretParallelLoginTest < ActionDispatch::IntegrationTest
     2.times do
       post "/sign/in/secret", params: { secret: "untrusted" }
 
-      assert_response :service_unavailable
-      assert_equal "Service unavailable", response.body
+      assert_response :gone
+      assert_equal "この操作はできません", response.body
       assert_nil response.headers["Location"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
       assert_equal counts, [ClientToken.count, ClientDeviceSession.count, OpAppGrant.count]

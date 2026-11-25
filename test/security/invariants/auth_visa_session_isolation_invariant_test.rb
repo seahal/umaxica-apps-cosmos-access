@@ -6,14 +6,12 @@ require "test_helper"
 class AuthVisaSessionIsolationInvariantTest < ActiveSupport::TestCase
   self.fixture_table_names = []
 
-  SHARED_PRESENTATION_SESSION_KEYS = %w(inertia_clear_history).freeze
-
   test "Visa controllers never read Auth-owned session state" do
     auth_files = Dir.glob("app/controllers/auth/**/*.rb")
     visa_files = Dir.glob("app/controllers/visa/**/*.rb")
     auth_session_keys = auth_files.flat_map do |path|
       File.read(path).scan(/\bsession\s*\[\s*:(\w+)\s*\]\s*(?:\|\|=|(?<!=)=(?!=))/).flatten
-    end.uniq - SHARED_PRESENTATION_SESSION_KEYS
+    end.uniq
     offenders =
       visa_files.flat_map do |path|
         File.read(path).lines.each_with_index.filter_map do |line, index|

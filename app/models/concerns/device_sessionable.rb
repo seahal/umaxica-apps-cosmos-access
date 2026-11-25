@@ -19,14 +19,6 @@ module DeviceSessionable
     !revoked? && status_id == STATUS_ACTIVE
   end
 
-  def dbsc_bound?
-    dbsc_bound_at.present?
-  end
-
-  def fallback_session?
-    !dbsc_bound?
-  end
-
   def revoke!(reason: "user_logout", now: nil)
     with_lock do
       return self if status_id == STATUS_REVOKED
@@ -35,16 +27,5 @@ module DeviceSessionable
       update!(status_id: STATUS_REVOKED, revoked_at: revoked_at || decision_time, revoke_reason: reason)
       self
     end
-  end
-
-  def bind_dbsc!(session_id:, public_key_thumbprint: nil)
-    # rubocop:disable Rails/SkipsModelValidations
-    update_columns(
-      dbsc_session_id_digest: self.class.digest_session_identifier(session_id),
-      dbsc_public_key_thumbprint: public_key_thumbprint,
-      dbsc_bound_at: Time.current,
-      updated_at: Time.current,
-    )
-    # rubocop:enable Rails/SkipsModelValidations
   end
 end

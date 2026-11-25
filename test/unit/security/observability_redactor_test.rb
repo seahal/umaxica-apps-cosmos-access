@@ -114,4 +114,29 @@ class ObservabilityRedactorTest < ActiveSupport::TestCase
     assert_equal 3, result[:message_parts]
     assert_equal "keep", result[:normal_key]
   end
+
+  test "hyphenated and underscore HTTP header names are sensitive" do
+    %w(
+      X-Forwarded-For x_forwarded_for HTTP_X_FORWARDED_FOR Set-Cookie set_cookie
+      X-CSRF-Token x_csrf_token X-Request-Id x_request_id DPoP-Proof dpop_proof
+    ).each do |header|
+      assert ObservabilityRedactor.sensitive_key?(header), "#{header} should be sensitive"
+    end
+
+    scrubbed = ObservabilityRedactor.scrub(
+      "HTTP_X_FORWARDED_FOR" => "203.0.113.20",
+      "Set-Cookie" => "session=private",
+      "X-CSRF-Token" => "private-csrf-token",
+      "X-Request-Id" => "private-request-id",
+      "DPoP-Proof" => "private-proof",
+    )
+
+    scrubbed.each_value { |value| assert_equal ObservabilityRedactor::REDACTED, value }
+  end
+
+  test "scrubs relative and embedded URLs and named authorization values in diagnostics" do
+    message = "failed at /callback?code=private-code#fragment token=private-token"
+
+    assert_equal "failed at /callback [FILTERED]", ObservabilityRedactor.scrub(message)
+  end
 end

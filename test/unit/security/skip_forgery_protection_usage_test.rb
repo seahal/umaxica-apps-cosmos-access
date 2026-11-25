@@ -8,16 +8,19 @@ class SkipForgeryProtectionUsageTest < ActiveSupport::TestCase
   # CSP violation reports are browser-generated telemetry POSTs that carry no CSRF token and may
   # arrive with `Origin: null`. The exception is scoped to `create` on an endpoint that records
   # bounded untrusted telemetry and touches no actor, session or cookie state.
-  # See app/controllers/concerns/csp_violation_report.rb.
+  # The Auth retirement scripts are public constants served by read-only GET actions.
+  # See docs/backlog/2026-11-10-core-security-review-followups.md.
   #
   ALLOWED_SKIP_FORGERY_PROTECTION_PATHS = [
     "app/controllers/concerns/csp_violation_report.rb",
+    "app/controllers/auth/app/service_worker_retirements_controller.rb",
+    "app/controllers/auth/org/service_worker_retirements_controller.rb",
   ].freeze
 
   test "skip_forgery_protection is only used in approved controllers" do
     # Every `.rb` under app/controllers, not just `*_controller.rb`: the call the allowlist exists
     # to track lives in a concern, so a `*_controller.rb` glob passed while seeing nothing, and a
-    # future concern mixed into an Inertia controller would have been invisible to it too.
+    # future concern mixed into an application controller would have been invisible to it too.
     controller_files = Rails.root.glob("app/controllers/**/*.rb")
 
     found_paths =

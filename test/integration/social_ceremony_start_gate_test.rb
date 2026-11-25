@@ -7,17 +7,21 @@ class SocialCeremonyStartGateTest < ActionDispatch::IntegrationTest
 
   { "google" => :social_ceremony_app_google, "apple" => :social_ceremony_app_apple }.each do |provider, feature|
     [true, false].each do |enabled|
-      test "#{provider} refuses sign-in and signup when provider flag is #{enabled ? "enabled" : "disabled"}" do
+      test "#{provider} rejects missing admission with provider flag #{enabled ? "enabled" : "disabled"}" do
         flag = FeatureFlags::REGISTRY.fetch(feature).name
         previous = Flipper.enabled?(flag)
+        availability = %i(sign_in_available_app sign_up_available_app).index_with { |name| Flipper.enabled?(name) }
         enabled ? Flipper.enable(flag) : Flipper.disable(flag)
+        Flipper.enable(:sign_in_available_app)
+        Flipper.enable(:sign_up_available_app)
         host!(ENV.fetch("PUBLIC_AUTH_SERVICE_URL"))
         https!
         before = [ClientSignUpFlow.count, ClientSignInFlow.count, ClientAuthCeremonySession.count]
-        ["/social/#{provider}/session", "/social/#{provider}/registration"].each do |path|
-          post(path)
+        { "session" => :gone, "registration" => :bad_request }.each do |flow, missing_admission_status|
+          post("/social/#{provider}/#{flow}")
 
-          assert_response :service_unavailable
+          assert_response(enabled ? missing_admission_status : :service_unavailable)
+          assert_includes response.headers.fetch("Cache-Control"), "no-store"
           assert_nil response.location
           assert_equal before, [ClientSignUpFlow.count, ClientSignInFlow.count, ClientAuthCeremonySession.count]
           assert_nil session[:social_ceremony_grant]
@@ -25,6 +29,7 @@ class SocialCeremonyStartGateTest < ActionDispatch::IntegrationTest
         end
       ensure
         previous ? Flipper.enable(flag) : Flipper.disable(flag)
+        availability.each { |name, value| value ? Flipper.enable(name) : Flipper.disable(name) }
       end
     end
   end

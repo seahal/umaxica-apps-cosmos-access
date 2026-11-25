@@ -42,9 +42,36 @@ class RefreshTokenableTest < ActiveSupport::TestCase
     assert_equal replacement.id, session.reload.current_refresh_token_id
   end
 
+  test "full reauthentication carries the bound credential and outstanding renewal to the replacement root" do
+    root = ClientToken.find(ActiveRecord::FixtureSet.identify(:one))
+    root.update!(
+      user_token_binding_method_id: ClientTokenBindingMethod::DBSC,
+      user_token_dbsc_status_id: ClientTokenDbscStatus::ACTIVE,
+      dbsc_session_id: SecureRandom.uuid,
+      dbsc_public_key: JWT::JWK.new(OpenSSL::PKey::EC.generate("prime256v1")).export,
+    )
+    digest = SHA3::Digest::SHA3_384.digest(SecureRandom.urlsafe_base64(32))
+    expires_at = 1.minute.from_now.change(usec: 0)
+    root.create_dbsc_credential!(secret_digest: digest, expires_at: expires_at)
+    nonce = root.dbsc_challenges.create!(purpose: "renewal", challenge: SecureRandom.hex(16), expires_at: expires_at)
+    original_session_id = root.dbsc_session_id
+
+    result = ClientToken.replace_current_for_reauthentication!(
+      token: root, authentication_event_at: Time.current, established_authentication_method: "passkey",
+    )
+    replacement = result.fetch(:token)
+
+    assert_equal original_session_id, replacement.dbsc_session_id
+    assert_equal digest, replacement.dbsc_credential.secret_digest
+    assert_equal expires_at, replacement.dbsc_credential.expires_at
+    assert_equal nonce.challenge, replacement.dbsc_challenges.find_by!(purpose: "renewal").challenge
+    assert_nil root.reload.dbsc_credential
+    assert_not root.dbsc_challenges.exists?
+  end
+
   test "refresh_token= stores a digest and clears it when blank" do
     token = ClientToken.new(
-      user_id: 1001,
+      subject_public_id: "refresh-principal",
       device_session: ClientDeviceSession.create!(
         subject_public_id: "refresh-principal",
       ), user_token_kind_id: ClientTokenKind::BROWSER_WEB,
@@ -165,7 +192,7 @@ class RefreshTokenableTest < ActiveSupport::TestCase
 
   test "expired_refresh? and active? reflect discarding time" do
     token = ClientToken.new(
-      user_id: 1001,
+      subject_public_id: "refresh-principal",
       device_session: ClientDeviceSession.create!(
         subject_public_id: "refresh-principal",
       ), user_token_kind_id: ClientTokenKind::BROWSER_WEB,
@@ -183,7 +210,7 @@ class RefreshTokenableTest < ActiveSupport::TestCase
 
   test "missing or infinite expiry cannot make a refresh token active" do
     token = ClientToken.new(
-      user_id: 1001,
+      subject_public_id: "refresh-principal",
       device_session: ClientDeviceSession.create!(
         subject_public_id: "refresh-principal",
       ), user_token_kind_id: ClientTokenKind::BROWSER_WEB,

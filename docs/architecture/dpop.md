@@ -1,7 +1,7 @@
 # OAuth 2.0 Demonstrating Proof of Possession (DPoP)
 
-Visa's APP/ORG OAuth token endpoints retain optional DPoP support for registered external clients.
-Those registrations do not create local Access RP callback or API surfaces. Auth owns credential
+Visa's APP/ORG OAuth endpoints support DPoP according to each grant's contract. Those registrations
+do not create local Access RP callback or API surfaces. Auth owns credential
 ceremonies; Visa owns token issuance and verification. Former Base, Core, COM, Palm and Sign route
 examples below are historical and are not current Access endpoints.
 
@@ -54,9 +54,12 @@ Visa's APP and ORG OAuth token controllers forward the `DPoP` proof header, requ
 method to the token exchange coordinator. When validation succeeds, the issued access token and
 persisted token row are both bound with `dpop_jkt`.
 
-Visa token exchange accepts an optional `DPoP` proof header. When present and valid, token issuance
-stores the proof key thumbprint on the token row and embeds the same value in the issued JWT
-`cnf.jkt` claim.
+Visa token exchange grants that allow an optional `DPoP` proof header store a valid proof key
+thumbprint on the token row and embed the same value in the issued JWT `cnf.jkt` claim. The FAPI 2.0
+authorization-code flow always requires a valid DPoP proof at `/oauth/token`. PAR may omit
+`dpop_jkt`; when supplied, the PAR thumbprint pins redemption to that key, and when omitted, the
+proof used for code redemption supplies the key bound to the issued access token. A DPoP proof
+supplied at PAR is verified and persisted as the binding even when `dpop_jkt` is omitted.
 
 Resource enforcement runs through `Authentication::CurrentResourceResolver` for Authorization-header
 access. A token with `cnf.jkt` must be presented as `Authorization: DPoP <token>` with a matching

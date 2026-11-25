@@ -22,10 +22,30 @@ class ObservabilitySpanScrubberTest < ActiveSupport::TestCase
     end
   end
 
+  class Event
+    attr_accessor :name, :attributes
+
+    def initialize(name, attributes)
+      @name = name
+      @attributes = attributes
+    end
+  end
+
+  class SpanWithEvents
+    attr_accessor :attributes
+    attr_reader :events
+
+    def initialize(attributes, events)
+      @attributes = attributes
+      @events = events
+    end
+  end
+
   test "scrub returns the span unchanged when attributes are not a hash" do
-    span = MutableSpan.new(nil)
+    span = SpanWithEvents.new(nil, [Event.new("exception", { "exception.message" => "token=private" })])
 
     assert_same span, ObservabilitySpanScrubber.scrub(span)
+    assert_equal ObservabilityRedactor::REDACTED, span.events.first.attributes.fetch("exception.message")
   end
 
   test "scrub mutates spans that expose an attributes writer" do
@@ -125,5 +145,28 @@ class ObservabilitySpanScrubberTest < ActiveSupport::TestCase
     _ = ObservabilitySpanScrubber.scrub(span)
 
     assert_equal "Email::App::OtpMailer", span.attributes["email.x_mailer"]
+  end
+
+  test "scrub redacts recorded exception attributes before export" do
+    event = Event.new(
+      "exception",
+      {
+        "exception.message" => "token=private-token at https://example.test/callback?code=private-code",
+        "exception.stacktrace" => "GET /callback?state=private-state",
+        "http.response.header.set-cookie" => "session=private-cookie",
+      }.freeze,
+    )
+    span = SpanWithEvents.new(
+      { "http.url" => "https://example.test/callback?code=private-code" },
+      [event],
+    )
+
+    exported = ObservabilitySpanScrubber.scrub(span)
+
+    assert_equal ObservabilityRedactor::REDACTED, exported.attributes.fetch("http.url")
+    assert_equal "[FILTERED] at https://example.test/callback", event.attributes.fetch("exception.message")
+    assert_equal "GET /callback", event.attributes.fetch("exception.stacktrace")
+    assert_equal ObservabilityRedactor::REDACTED,
+                 event.attributes.fetch("http.response.header.set-cookie")
   end
 end

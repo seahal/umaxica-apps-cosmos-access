@@ -101,3 +101,44 @@ Turnstile remains the documented stronger exception.
   `evidence/2026-10-24-wu05dg-social-sign-up-in-auth-W5DG.md`, and the WU-06 evidence record.
 - The end-to-end Google sign-up test reaches exactly one Root at Base through canonical Sign In, and
   that Root keeps the provider ceremony's event time.
+
+## Base App FAPI email registration amendment
+
+Owner decision (2026-11-19): email confirmation and birthdate are sufficient to create an App
+account through H1. Governance creates the account atomically and returns signed H2 through Jump.
+Auth verifies the answer against its admitted browser ceremony, clears email registration state, and
+returns the browser to ordinary sign-in. Account creation leaves authentication evidence and Base
+session issuance to that separate sign-in. If the H2 return is interrupted after commit, the account
+remains available for sign-in. Telephone registration still requires a passkey. Email, Google and
+Apple registration do not require passkey enrollment.
+
+The previous Base App email passkey requirement and email H3 short-reference transport are
+withdrawn.
+
+## Base App email H1 confidentiality amendment
+
+Owner decision (2026-11-19): encrypt email H1 and retain the browser GET through Jump. Use a
+dedicated Governance H1 recipient key, separate from H3 and from all signing keys. Governance owns
+the private key; Auth receives its public key using the approved key distribution boundary.
+
+For this path, Auth serializes the existing H1 claims as JSON and encrypts them in compact
+RSA-OAEP-256 / A256GCM JWE with a distinct H1 protected type. Auth signs the exact compact JWE with
+PS256, using a distinct H1 signature type and the configured Auth App signing key. Carry the compact
+JWE as `h` and the detached compact JWS as `s`. The JWS signing input consists of its protected
+segment, a period, and the unpadded base64url encoding of the exact ASCII JWE. Require exactly one
+of each parameter. Governance verifies the signature using only the pinned Auth App JWKS before
+attempting decryption, then validates the existing H1 issuer, audience, lifetime, one-time JTI,
+ceremony, email method and proof claims before writing.
+
+Enforce the existing Jump 2048-unit destination and 4096-byte token limits on the actual encoded
+request. Refuse oversize requests locally with restart guidance. Never put identifying claims in a
+fallback URL. Suppress logging of both query parameters and apply no-store and no-referrer. H2
+continues as the signed browser return.
+
+## App telephone registration completion (owner approved, 2026-11-20)
+
+After telephone OTP and birthdate verification, Auth requires a verified passkey and submits the
+ceremony-bound credential through the existing signed Governance API. Auth verifies the signed
+completion response for that ceremony before clearing registration state and returning the browser
+to ordinary sign-in. This is the finalization transport for App telephone registration. A browser
+registration-answer handoff is unnecessary on this path.

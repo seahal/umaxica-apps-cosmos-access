@@ -21,6 +21,8 @@ module OidcRpLogoutHintHelper
         issuer: OidcIssuer.for_resource_type(resource_type),
         subject: OidcSubject.for(resource, resource_type:), sid: grant.public_id,
         auth_time: grant.oidc_auth_time,
+        acr: grant.oidc_acr.presence || "aal1",
+        amr: grant.oidc_amr.present? ? JSON.parse(grant.oidc_amr) : ["pwd"],
       ),
     )
   end

@@ -1,23 +1,45 @@
 # typed: false
 # frozen_string_literal: true
 
+require "jwt"
+
 class OidcTokenExchangeCoordinator < ApplicationService
   class TokenIssuanceError < StandardError; end
 
+  OIDC_SCOPE_STRING_PATTERN = /\A[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*\z/.freeze
+  TRANSIENT_DATABASE_ERRORS = [
+    ActiveRecord::ConnectionNotEstablished,
+    ActiveRecord::ConnectionTimeoutError,
+    ActiveRecord::StatementInvalid,
+    ActiveRecord::Deadlocked,
+    ActiveRecord::SerializationFailure,
+    ActiveRecord::LockWaitTimeout,
+    ActiveRecord::StatementTimeout,
+    ActiveRecord::QueryCanceled,
+    ActiveRecord::AdapterTimeout,
+  ].freeze
+
   Result =
-    Data.define(:success, :token_response, :error, :error_description, :access_expires_at, :refresh_expires_at) do
+    Data.define(
+      :success, :token_response, :error, :error_description, :access_expires_at, :refresh_expires_at, :dpop_nonce,
+    ) do
       def success? = success
     end
 
-  def initialize(grant_type:, code: nil, refresh_token: nil, redirect_uri: nil, client_id:, client_secret: nil,
-                 code_verifier: nil,
+  def initialize(grant_type:, code: nil, refresh_token: nil, redirect_uri: nil, client_id: nil, client_secret: nil,
+                 code_verifier: nil, scope: nil,
                  client_assertion_type: nil, client_assertion: nil,
                  dpop_proof: nil, token_endpoint_uri: nil, request_method: "POST",
-                 expected_resource_type:)
+                 expected_resource_type:, request_id: nil)
     super()
     @grant_type = grant_type
+    @request_id = request_id
+    @code = code
     @refresh_token = refresh_token
+    @scope = scope
+    @redirect_uri = redirect_uri
     @client_id = client_id
+    @code_verifier = code_verifier
     @client_secret = client_secret
     @client_assertion_type = client_assertion_type
     @client_assertion = client_assertion
@@ -34,14 +56,15 @@ class OidcTokenExchangeCoordinator < ApplicationService
       "invalid_request", "grant_type must be 'authorization_code' or 'refresh_token'",
     ) unless valid_grant_type?
     return failure("invalid_request", "token endpoint realm is required") unless expected_realm_configured?
-    return failure("invalid_client", "OIDC client authentication failed") unless authenticated_client?
-    return failure("unauthorized_client", "Base front-channel clients do not use the Token Endpoint") if
-      authenticated_client_config.authorization_response_type == "id_token"
+    return refuse_client_authentication unless authenticated_client?
 
     if grant_type == "refresh_token"
+      return failure("invalid_client", "OAuth refresh requires private_key_jwt") unless
+        authenticated_client_config.private_key_jwt_client?
+
       exchange_refresh_token!
     else
-      failure("temporarily_unavailable", "authorization-code issuance is unavailable for this client")
+      exchange_authorization_code!
     end
   rescue AuthenticationContextValue::UnknownContextError
     failure("invalid_grant", "session authentication context is invalid")
@@ -50,57 +73,54 @@ class OidcTokenExchangeCoordinator < ApplicationService
     failure("server_error", "token issuance failed")
   rescue RpSession::IssuanceRejected
     failure("invalid_grant", "RP Session is no longer active")
+  rescue *TRANSIENT_DATABASE_ERRORS => e
+    temporarily_unavailable(e, operation: "token exchange")
   end
 
   private
 
-  attr_reader :grant_type, :refresh_token, :client_id, :client_secret, :client_assertion_type,
+  attr_reader :grant_type, :code, :refresh_token, :redirect_uri, :client_id, :code_verifier,
+              :scope, :client_secret, :client_assertion_type,
               :client_assertion, :dpop_proof, :token_endpoint_uri, :request_method, :expected_resource_type
 
   def valid_grant_type?
     %w(authorization_code refresh_token).include?(grant_type)
   end
 
+  def refuse_client_authentication
+    if grant_type == "authorization_code"
+      AuthenticationSecurityEventEmitter.emit(
+        "authorization.failure", reason: "client_authentication_failed", request_id: @request_id,
+                                 resource_type: expected_resource_type,
+      )
+    end
+    failure("invalid_client", "OIDC client authentication failed")
+  end
+
   def authenticated_client?
     @authenticated_client = nil
     @client_assertion_verification = nil
 
-    client = OidcClientRegistry.find(client_id)
-    return false unless client
+    assertion_client_id = client_id.nil? ? unverified_client_assertion_subject : client_id
+    return false unless assertion_client_id.is_a?(String) && assertion_client_id.present?
 
-    return false if client_id.blank?
+    client = OidcClientRegistry.find(assertion_client_id)
+    return false unless client&.resource_type == expected_resource_type
+    return false unless client.registered_token_endpoint_auth_method == "private_key_jwt"
+    return false if client_secret.present?
+    return false unless authenticated_client_assertion?(assertion_client_id)
 
-    case client.registered_token_endpoint_auth_method
-    when "none"
-      return false unless public_client_authenticated?
-
-      @authenticated_client = client
-      true
-    when "private_key_jwt"
-      return false if client_secret.present?
-
-      authenticated_client_assertion?
-    else
-      return false if client_assertion.present? || client_assertion_type.present?
-
-      return false unless OidcClientRegistry.authenticate(client_id, client_secret)
-
-      @authenticated_client = client
-      true
-    end
+    @client_id = assertion_client_id
+    true
   end
 
-  def public_client_authenticated?
-    client_secret.blank? && client_assertion.blank? && client_assertion_type.blank?
-  end
-
-  def authenticated_client_assertion?
+  def authenticated_client_assertion?(assertion_client_id)
     return false unless client_assertion_type == OidcClientAssertionJwt::ASSERTION_TYPE
     return false if token_endpoint_uri.blank?
     return false if client_assertion.blank?
 
     @client_assertion_verification = OidcClientRegistry.verify_client_assertion(
-      client_id,
+      assertion_client_id,
       client_assertion,
       token_url: token_endpoint_uri,
     )
@@ -108,6 +128,18 @@ class OidcTokenExchangeCoordinator < ApplicationService
 
     @authenticated_client = @client_assertion_verification.client
     true
+  end
+
+  def unverified_client_assertion_subject
+    return unless client_assertion.is_a?(String) && client_assertion.present?
+
+    payload, = JWT.decode(client_assertion, nil, false)
+    return unless payload.is_a?(Hash)
+
+    subject = payload["sub"]
+    subject if subject.is_a?(String) && subject.present?
+  rescue JWT::DecodeError, ArgumentError
+    nil
   end
 
   def exchange_refresh_token!
@@ -138,31 +170,56 @@ class OidcTokenExchangeCoordinator < ApplicationService
     auth_time = parse_time(usage.oidc_auth_time)
     return failure("invalid_grant", "refresh token authentication time missing") unless auth_time
 
-    scopes = usage.oidc_scope.to_s.split
-    return failure("invalid_grant", "refresh token scope is invalid") unless valid_refresh_scopes?(client, scopes)
+    scope_failure = refresh_scope_failure(client, usage)
+    return scope_failure if scope_failure
 
-    dpop_jkt = validate_refresh_dpop_proof(usage, resource_type)
+    dpop_jkt = validate_refresh_dpop_proof(resource_type)
     return dpop_jkt if dpop_jkt.is_a?(Result)
 
-    rotation = rotate_refresh_token(
+    refreshed = issue_refresh_response(
       client: client,
       auth_time: auth_time,
       resource_type: resource_type,
       dpop_jkt: dpop_jkt,
     )
-    return refresh_rotation_failure(rotation) unless rotation.success?
+    return refresh_issuance_failure(refreshed) unless refreshed.success?
 
     Result.new(
       success: true,
-      token_response: rotation.token_response,
+      token_response: refreshed.token_response,
       error: nil,
       error_description: nil,
-      access_expires_at: rotation.access_expires_at,
-      refresh_expires_at: rotation.refresh_expires_at,
+      access_expires_at: refreshed.access_expires_at,
+      refresh_expires_at: refreshed.refresh_expires_at,
+      dpop_nonce: nil,
     )
+  rescue *TRANSIENT_DATABASE_ERRORS => e
+    temporarily_unavailable(e, operation: "refresh token exchange")
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
-    Rails.logger.error("[OidcTokenExchangeCoordinator] refresh rotation failed: #{e.class}")
-    failure("server_error", "refresh token rotation failed")
+    Rails.logger.error("[OidcTokenExchangeCoordinator] refresh issuance failed: #{e.class}")
+    failure("server_error", "refresh token issuance failed")
+  end
+
+  def exchange_authorization_code!
+    return failure("unauthorized_client", "client is not enabled for authorization-code exchange") unless
+      OidcAuthorizationCodeRedemptionService.enabled_client?(
+        client: authenticated_client_config, client_id:, resource_type: expected_resource_type,
+      )
+    return failure("invalid_request", "authorization-code exchange does not accept step-up assertions") if
+      step_up_assertion_claims_present?
+
+    OidcAuthorizationCodeRedemptionService.call(
+      code: code,
+      redirect_uri: redirect_uri,
+      client_id: client_id,
+      code_verifier: code_verifier,
+      client: authenticated_client_config,
+      dpop_proof: dpop_proof,
+      token_endpoint_uri: token_endpoint_uri,
+      request_method: request_method,
+      expected_resource_type: expected_resource_type,
+      request_id: @request_id,
+    )
   end
 
   def resource_type_for_usage(usage)
@@ -188,12 +245,14 @@ class OidcTokenExchangeCoordinator < ApplicationService
     )
   end
 
-  def rotate_refresh_token(client:, auth_time:, resource_type:, dpop_jkt:)
+  def issue_refresh_response(client:, auth_time:, resource_type:, dpop_jkt:)
     OidcRefreshTokenIssuer.call(
       refresh_token: refresh_token,
       client_id: client_id,
       resource_type: resource_type,
-      response_builder: lambda do |usage:, refresh_token:, now:, **_|
+      dpop_jkt: dpop_jkt,
+      scope_resolver: ->(locked_usage) { refresh_scope_tokens(client, locked_usage.oidc_scope, scope) },
+      response_builder: lambda do |usage:, refresh_token:, now:, scope_tokens:|
         locked_root_token = usage.parent_token
         principal_public_id = usage.parent_device_session.subject_public_id
         result = issue_refreshed_token_result(
@@ -205,6 +264,7 @@ class OidcTokenExchangeCoordinator < ApplicationService
           dpop_jkt: dpop_jkt,
           auth_time: auth_time,
           resource_type: resource_type,
+          scopes: scope_tokens,
           now: now,
         )
         raise TokenIssuanceError, "refreshed token response could not be built" unless result.success?
@@ -214,19 +274,59 @@ class OidcTokenExchangeCoordinator < ApplicationService
     )
   end
 
-  def refresh_rotation_failure(rotation)
-    case rotation.reason
-    when :refresh_token_reuse_detected
-      failure("invalid_grant", "refresh token reuse detected")
-    when :client_mismatch, :inactive_token, :invalid_digest
-      failure("invalid_grant", "refresh token could not be rotated")
+  def refresh_issuance_failure(refreshed)
+    case refreshed.reason
+    when :client_mismatch, :inactive_token, :invalid_digest, :invalid_format
+      failure("invalid_grant", "refresh token is invalid or inactive")
+    when :invalid_dpop_proof
+      failure("invalid_dpop_proof", "DPoP proof is not bound to this refresh token")
+    when :invalid_scope
+      failure("invalid_scope", "requested scope is invalid")
     else
-      failure("server_error", "refresh token rotation failed")
+      failure("server_error", "refresh token issuance failed")
     end
   end
 
   def valid_refresh_scopes?(client, scopes)
     scopes.include?("openid") && (scopes - client.allowed_scopes).empty?
+  end
+
+  def requested_refresh_scopes(client, requested_scope, stored_scopes)
+    return unless valid_scope_string?(requested_scope)
+
+    requested_scopes = requested_scope.split
+    return unless valid_refresh_scopes?(client, requested_scopes)
+    return unless (requested_scopes - stored_scopes).empty?
+
+    requested_scopes
+  end
+
+  def refresh_scope_tokens(client, stored_scope, requested_scope)
+    return unless valid_scope_string?(stored_scope)
+
+    stored_scopes = stored_scope.split
+    return unless valid_refresh_scopes?(client, stored_scopes)
+    return stored_scopes if requested_scope.nil?
+
+    requested_refresh_scopes(client, requested_scope, stored_scopes)
+  end
+
+  def refresh_scope_failure(client, usage)
+    stored_scopes = usage.oidc_scope.to_s.split
+    return failure("invalid_grant", "refresh token scope is invalid") unless
+      valid_scope_string?(usage.oidc_scope) && valid_refresh_scopes?(client, stored_scopes)
+    return if refresh_scope_tokens(client, usage.oidc_scope, scope)
+
+    failure(scope.nil? ? "invalid_grant" : "invalid_scope", "requested scope is invalid")
+  end
+
+  def valid_scope_string?(value)
+    value.is_a?(String) && OIDC_SCOPE_STRING_PATTERN.match?(value)
+  end
+
+  def temporarily_unavailable(error, operation:)
+    Rails.logger.error("[OidcTokenExchangeCoordinator] #{operation} database failure: #{error.class}")
+    failure("temporarily_unavailable", "token service is temporarily unavailable")
   end
 
   def authenticated_client_config
@@ -237,11 +337,8 @@ class OidcTokenExchangeCoordinator < ApplicationService
     @client_assertion_verification&.step_up_claims_present? || false
   end
 
-  def validate_refresh_dpop_proof(usage, resource_type)
-    expected_jkt = usage.dpop_jkt.to_s
-    return nil if expected_jkt.blank? && dpop_proof.blank?
-    return failure("invalid_request", "DPoP proof is required") if expected_jkt.present? && dpop_proof.blank?
-    return failure("invalid_request", "DPoP proof is not bound to the refresh token") if expected_jkt.blank?
+  def validate_refresh_dpop_proof(resource_type)
+    return failure("invalid_dpop_proof", "DPoP proof is required") if dpop_proof.blank?
 
     result = DpopProofVerifier.new(
       proof_jwt: dpop_proof,
@@ -249,8 +346,15 @@ class OidcTokenExchangeCoordinator < ApplicationService
       request_uri: token_endpoint_uri.to_s,
       resource_type: resource_type,
     ).call
-    return failure("invalid_request", "DPoP proof invalid: #{result.error}") unless result.valid?
-    return failure("invalid_request", "DPoP proof key mismatch") unless result.jkt == expected_jkt
+    if result.error == "nonce_invalid"
+      return failure("invalid_dpop_proof", "DPoP proof is invalid") if result.jkt.blank?
+
+      nonce = DpopNonceService.generate(
+        resource_type: resource_type, jkt: result.jkt, htm: request_method, htu: token_endpoint_uri,
+      )
+      return failure("use_dpop_nonce", "a fresh DPoP nonce is required", dpop_nonce: nonce)
+    end
+    return failure("invalid_dpop_proof", "DPoP proof invalid: #{result.error}") unless result.valid?
 
     result.jkt
   end
@@ -264,17 +368,12 @@ class OidcTokenExchangeCoordinator < ApplicationService
     nil
   end
 
-  def rp_session_oidc_jti(usage)
-    usage.oidc_jti.presence || raise(ArgumentError, "OIDC token usage is missing oidc_jti")
-  end
-
   def issue_refreshed_token_result(usage:, principal_public_id:, client:, root_token:, refresh_plain:, dpop_jkt:,
-                                   auth_time:, resource_type:, now:)
+                                   auth_time:, resource_type:, scopes:, now:)
     client = client_for_resource_type(client, resource_type)
     issuer = OidcIssuer.for_resource_type(resource_type)
-    subject = "#{OidcSubject.prefix_for(resource_type)}_#{principal_public_id}"
-    access_expires_at = session_token_expiry(now, root_token)
-    scopes = usage.oidc_scope.to_s.split
+    subject = principal_public_id.to_s
+    access_expires_at = [session_token_expiry(now, root_token), usage.active_until(now)].min
     amr = parse_stored_amr(usage.oidc_amr)
     usage.record_access_token_expiry!(access_expires_at, now: now)
     access_token = refreshed_access_token(
@@ -292,7 +391,7 @@ class OidcTokenExchangeCoordinator < ApplicationService
       success: true,
       token_response: {
         access_token: access_token,
-        token_type: dpop_jkt.present? ? "DPoP" : "Bearer",
+        token_type: "DPoP",
         expires_in: [(access_expires_at - now).to_i, 0].max,
         refresh_token: refresh_plain,
         refresh_token_expires_in: [(usage.refresh_token_expires_at - now).to_i, 0].max,
@@ -302,6 +401,7 @@ class OidcTokenExchangeCoordinator < ApplicationService
       error_description: nil,
       access_expires_at: access_expires_at,
       refresh_expires_at: usage.refresh_token_expires_at,
+      dpop_nonce: nil,
     )
   end
 
@@ -313,7 +413,7 @@ class OidcTokenExchangeCoordinator < ApplicationService
       session_public_id: root_token.public_id,
       base_session_public_id: root_token.public_id,
       oidc_sid: usage.public_id,
-      oidc_jti: rp_session_oidc_jti(usage),
+      oidc_jti: SecureRandom.uuid,
       resource_type: resource_type,
       expires_at: access_expires_at,
       scopes: scopes,
@@ -342,11 +442,14 @@ class OidcTokenExchangeCoordinator < ApplicationService
       issued_at: now,
       expires_at: SessionAbsoluteExpiryValue.cap(
         proposed_expiry: now + OidcIdTokenIssuer::TOKEN_TTL,
-        absolute_expiry: root_token.discard_at,
+        absolute_expiry: root_token.absolute_session_expiry,
       ),
       acr: usage.oidc_acr,
       amr: amr,
-      jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(resource_type),
+      jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_id_token(
+        resource_type: resource_type,
+        algorithm: client.id_token_signed_response_alg,
+      ),
       issuer: issuer,
       subject: subject,
       sid: usage.public_id,
@@ -366,7 +469,7 @@ class OidcTokenExchangeCoordinator < ApplicationService
   def session_token_expiry(now, root_token)
     SessionAbsoluteExpiryValue.cap(
       proposed_expiry: now + SecurityTokenLifetimes::AUTH_ACCESS_JWT_TTL,
-      absolute_expiry: root_token.discard_at,
+      absolute_expiry: root_token.absolute_session_expiry,
     )
   end
 
@@ -387,10 +490,11 @@ class OidcTokenExchangeCoordinator < ApplicationService
       jwt_namespace: client.jwt_namespace,
       required_operator_capability: client.required_operator_capability,
       authorization_response_type: client.authorization_response_type,
+      id_token_signed_response_alg: client.id_token_signed_response_alg,
     )
   end
 
-  def failure(error, description)
+  def failure(error, description, dpop_nonce: nil)
     Result.new(
       success: false,
       token_response: nil,
@@ -398,6 +502,7 @@ class OidcTokenExchangeCoordinator < ApplicationService
       error_description: description,
       access_expires_at: nil,
       refresh_expires_at: nil,
+      dpop_nonce: dpop_nonce,
     )
   end
 

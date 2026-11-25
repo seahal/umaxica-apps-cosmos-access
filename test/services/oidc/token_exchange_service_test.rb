@@ -26,13 +26,8 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     )
   end
 
-  test "authenticated authorization code exchange is unavailable without consuming an existing code" do
-    store = Valkey::AuthState::AuthorizationCodeStore.new
-    code = store.issue!(
-      client_id: @client.client_id, redirect_uri: @client.redirect_uris.first,
-      subject: "cli_#{@root.device_session.subject_public_id}", base_session_ref: @root.public_id,
-      code_challenge: "a" * 43, code_challenge_method: "S256", resource_type: "client",
-    )
+  test "a PAR-enabled client reaches authorization-code redemption" do
+    code = SecureRandom.urlsafe_base64(32)
     grant_before = @grant.reload.attributes
     result =
       OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
@@ -44,9 +39,8 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
       end
 
     assert_not_predicate result, :success?
-    assert_equal "temporarily_unavailable", result.error
+    assert_equal "invalid_grant", result.error
     assert_nil result.token_response
-    assert_equal "issued", store.read(code).fetch("state")
     assert_equal grant_before, @grant.reload.attributes
   end
 
@@ -89,7 +83,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     assert_equal "invalid_client", result.error
   end
 
-  test "rejects private_key_jwt client assertion with wrong token endpoint audience" do
+  test "accepts issuer-audience assertion independently of token endpoint URL" do
     endpoint = OidcIssuer.token_endpoint("client")
     assertion = OidcClientAssertionJwt.issue(client_id: @client.client_id, token_url: endpoint)
     result = OidcTokenExchangeCoordinator.call(
@@ -99,7 +93,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     )
 
     assert_not result.success?
-    assert_equal "invalid_client", result.error
+    assert_equal "invalid_grant", result.error
   end
 
   test "rejects reused private_key_jwt client assertion before another exchange" do
@@ -116,13 +110,16 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
       token_endpoint_uri: endpoint, expected_resource_type: "client",
     )
 
-    assert_equal "temporarily_unavailable", first.error
+    assert_equal "invalid_grant", first.error
     assert_not second.success?
     assert_equal "invalid_client", second.error
   end
 
   test "rejects client assertion unless private_key_jwt is explicitly registered" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new(nil, "code")
+    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type, :resource_type).new(
+      nil,
+      "code", "client",
+    )
     result =
       OidcClientRegistry.stub(:find, client) do
         OidcTokenExchangeCoordinator.call(
@@ -147,7 +144,9 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
   end
 
   test "rejects client_secret_post client when an assertion is supplied" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new("client_secret_post", "code")
+    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type, :resource_type).new(
+      "client_secret_post", "code", "client",
+    )
     result =
       OidcClientRegistry.stub(:find, client) do
         OidcTokenExchangeCoordinator.call(
@@ -164,8 +163,8 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
   test "diagnostic metadata none does not enable public token exchange" do
     client = Struct.new(
       :registered_token_endpoint_auth_method, :metadata_token_endpoint_auth_method, :client_secret,
-      :authorization_response_type,
-    ).new(nil, "none", nil, "code")
+      :authorization_response_type, :resource_type,
+    ).new(nil, "none", nil, "code", "client")
     result =
       OidcClientRegistry.stub(:find, client) do
         OidcTokenExchangeCoordinator.call(
@@ -179,7 +178,9 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
   end
 
   test "explicit public client rejects client_secret authentication" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new("none", "code")
+    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type, :resource_type).new(
+      "none", "code", "client",
+    )
     result =
       OidcClientRegistry.stub(:find, client) do
         OidcTokenExchangeCoordinator.call(
@@ -193,7 +194,9 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
   end
 
   test "explicit public client rejects client assertion authentication" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new("none", "code")
+    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type, :resource_type).new(
+      "none", "code", "client",
+    )
     result =
       OidcClientRegistry.stub(:find, client) do
         OidcTokenExchangeCoordinator.call(
@@ -227,7 +230,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     assert_equal original_generation, @grant.refresh_generation
   end
 
-  test "refresh grant rotates the RP refresh token and reissues tokens with the original auth time" do
+  test "refresh grant preserves the RP refresh token and reissues tokens with the original auth time" do
     authentication_event_at = Time.utc(2026, 1, 2, 3, 4, 5)
     @grant.update!(oidc_auth_time: authentication_event_at)
     initial_refresh = @grant.issue_refresh_token!
@@ -237,6 +240,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
           grant_type: "refresh_token", refresh_token: initial_refresh, client_id: @client.client_id,
           client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
           token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: refresh_dpop_proof("client"),
         )
       end
 
@@ -245,7 +249,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     assert_predicate refreshed_result.token_response[:access_token], :present?
     assert_predicate refreshed_result.token_response[:refresh_token], :present?
     assert_predicate refreshed_result.token_response[:id_token], :present?
-    assert_not_equal initial_refresh, refreshed_result.token_response.fetch(:refresh_token)
+    assert_equal initial_refresh, refreshed_result.token_response.fetch(:refresh_token)
     access_payload = AuthenticationTokenService.decode(
       refreshed_result.token_response.fetch(:access_token),
       host: OidcIssuer.host_for_client(@client),
@@ -261,6 +265,29 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     assert_operator access_payload.fetch("iat"), :>, authentication_event_at.to_i
   end
 
+  test "refresh grant narrows the access token scope when requested" do
+    refresh_token = @grant.issue_refresh_token!
+    result =
+      OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
+        OidcTokenExchangeCoordinator.call(
+          grant_type: "refresh_token", refresh_token: refresh_token, client_id: @client.client_id,
+          client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
+          token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: refresh_dpop_proof("client"), scope: "openid",
+        )
+      end
+
+    assert_predicate result, :success?
+    access_payload = AuthenticationTokenService.decode(
+      result.token_response.fetch(:access_token),
+      host: OidcIssuer.host_for_client(@client), resource_type: "client", issuer: OidcIssuer.for_client(@client),
+      audiences: [@client.aud], jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_client(@client),
+    )
+
+    assert_equal "openid", access_payload.fetch("scope")
+    assert_equal refresh_token, result.token_response.fetch(:refresh_token)
+  end
+
   test "refreshed OIDC access id and refresh tokens end by the root session expiry" do
     absolute_expiry = 2.minutes.from_now
     @root.update!(discard_at: absolute_expiry)
@@ -272,6 +299,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
           grant_type: "refresh_token", refresh_token: refresh_token, client_id: @client.client_id,
           client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
           token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: refresh_dpop_proof("client"),
         )
       end
 
@@ -303,10 +331,60 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
       end
 
     assert_not result.success?
-    assert_equal "invalid_request", result.error
+    assert_equal "invalid_dpop_proof", result.error
     assert_nil result.token_response
     assert_equal refresh_digest, @grant.reload.refresh_token_digest
     assert_predicate @grant.dpop_jkt, :present?
+  end
+
+  test "refresh grant binds the current DPoP proof when the grant has no stored DPoP binding" do
+    refresh_token = @grant.issue_refresh_token!
+    refresh_digest = @grant.refresh_token_digest
+    proof, presented_jkt = refresh_dpop_proof("client", bind_usage: false, return_jkt: true)
+    result =
+      OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
+        OidcTokenExchangeCoordinator.call(
+          grant_type: "refresh_token", refresh_token: refresh_token, client_id: @client.client_id,
+          client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
+          token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: proof,
+        )
+      end
+
+    assert_predicate result, :success?, result.error_description
+    claims, = JWT.decode(result.token_response.fetch(:access_token), nil, false)
+
+    assert_equal presented_jkt, claims.fetch("cnf").fetch("jkt")
+    assert_equal refresh_digest, @grant.reload.refresh_token_digest
+    assert_nil @grant.dpop_jkt
+  end
+
+  test "refresh grant binds a different valid DPoP proof key to the new access token" do
+    bound_key = OpenSSL::PKey::RSA.generate(3072)
+    bound_jwk = JWT::JWK.new(bound_key.public_key).export.stringify_keys
+    bound_jkt = JitSecurityJwtThumbprintCalculator.calculate(bound_jwk)
+    @grant.update!(dpop_jkt: bound_jkt)
+    refresh_token = @grant.issue_refresh_token!
+    refresh_digest = @grant.refresh_token_digest
+    proof, presented_jkt = refresh_dpop_proof("client", bind_usage: false, return_jkt: true)
+
+    assert_not_equal bound_jkt, presented_jkt
+
+    result =
+      OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
+        OidcTokenExchangeCoordinator.call(
+          grant_type: "refresh_token", refresh_token: refresh_token, client_id: @client.client_id,
+          client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
+          token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: proof,
+        )
+      end
+
+    assert_predicate result, :success?, result.error_description
+    claims, = JWT.decode(result.token_response.fetch(:access_token), nil, false)
+
+    assert_equal presented_jkt, claims.fetch("cnf").fetch("jkt")
+    assert_equal refresh_digest, @grant.reload.refresh_token_digest
   end
 
   test "refreshes an operator RP session without changing auth_time" do
@@ -330,6 +408,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
           grant_type: "refresh_token", refresh_token: refresh_token, client_id: client.client_id,
           client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
           token_endpoint_uri: OidcIssuer.token_endpoint("operator"), expected_resource_type: "operator",
+          dpop_proof: refresh_dpop_proof("operator", usage: grant),
         )
       end
 
@@ -339,10 +418,11 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     assert_equal authentication_event_at.to_i, payload.fetch("auth_time")
   end
 
-  test "refresh rotation preserves RP token linkage" do
+  test "refresh issuance preserves RP token linkage" do
     connection = ClientOidcConnection.create!(
-      subject_public_id: @root.subject_public_id, client_id: @client.client_id, scope: "openid profile", last_used_at: 5.minutes.ago,
+      user_id: 1001, client_id: @client.client_id, scope: "openid profile", last_used_at: 5.minutes.ago,
     )
+    @root.update!(oidc_connection: connection)
     previous_last_used_at = connection.last_used_at
     refresh_token = @grant.issue_refresh_token!
     result = OidcRefreshTokenIssuer.call(refresh_token: refresh_token, resource_type: "client")
@@ -364,6 +444,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
           grant_type: "refresh_token", refresh_token: refresh_token, client_id: @client.client_id,
           client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
           token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: refresh_dpop_proof("client"),
         )
       end
 
@@ -374,7 +455,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
                                                   issuer: OidcIssuer.for_client(@client), audiences: [@client.aud],
                                                   jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_client(@client),
     )
-    subject = "cli_#{@root.device_session.subject_public_id}"
+    subject = @root.device_session.subject_public_id
 
     assert_equal "id-token+jwt", id_header.fetch("typ")
     assert_equal OidcIssuer.for_client(@client), id_claims.fetch("iss")
@@ -407,28 +488,22 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     assert_equal "invalid_client", result.error
   end
 
-  test "retired native Palm clients cannot exchange or consume their old authorization codes" do
-    store = Valkey::AuthState::AuthorizationCodeStore.new
+  test "retired native Palm clients cannot exchange authorization codes" do
     %w(app-ios-rp app-android-rp).each do |client_id|
       redirect_uri = "https://palm-jp.umaxica.app/oidc/callback"
-      code = store.issue!(
-        client_id: client_id, redirect_uri: redirect_uri, subject: "cli_#{@root.device_session.subject_public_id}",
-        base_session_ref: @root.public_id, code_challenge: "a" * 43, code_challenge_method: "S256",
-        resource_type: "client",
-      )
       result = OidcTokenExchangeCoordinator.call(
-        grant_type: "authorization_code", code: code, redirect_uri: redirect_uri, client_id: client_id,
+        grant_type: "authorization_code", code: SecureRandom.urlsafe_base64(32),
+        redirect_uri: redirect_uri, client_id: client_id,
         code_verifier: "a" * 43, expected_resource_type: "client",
       )
 
       assert_not result.success?, client_id
       assert_equal "invalid_client", result.error, client_id
-      assert_equal "issued", store.read(code).fetch("state"), client_id
     end
   end
 
   test "refresh rejects DPoP proofs bound to another method or endpoint without consuming the grant" do
-    private_key = OpenSSL::PKey::EC.generate("prime256v1")
+    private_key = OpenSSL::PKey::RSA.generate(3072)
     jwk = JWT::JWK.new(private_key).export
     @grant.update!(dpop_jkt: JitSecurityJwtThumbprintCalculator.calculate(jwk.stringify_keys))
     refresh_token = @grant.issue_refresh_token!
@@ -437,7 +512,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     [["GET", endpoint], ["POST", "https://other.example/oauth/token"]].each do |method, uri|
       proof = JWT.encode(
         { "htm" => method, "htu" => uri, "iat" => Time.current.to_i, "jti" => SecureRandom.uuid },
-        private_key, "ES256", { "typ" => "dpop+jwt", "jwk" => jwk },
+        private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk },
       )
       result =
         OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
@@ -449,15 +524,15 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
         end
 
       assert_not result.success?
-      assert_equal "invalid_request", result.error
+      assert_equal "invalid_dpop_proof", result.error
       assert_equal original_digest, @grant.reload.refresh_token_digest
     end
   end
 
   test "fails invalid_client for blank configured confidential client secret" do
     client = Struct.new(
-      :registered_token_endpoint_auth_method, :client_secret, :authorization_response_type,
-    ).new("client_secret_post", "", "code")
+      :registered_token_endpoint_auth_method, :client_secret, :authorization_response_type, :resource_type,
+    ).new("client_secret_post", "", "code", "client")
     result =
       OidcClientRegistry.stub(:find, client) do
         OidcTokenExchangeCoordinator.call(
@@ -532,6 +607,82 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     assert_predicate @grant.reload.refresh_token_digest, :present?
   end
 
+  test "refresh grant rejects empty malformed broadened and openid-free requested scopes" do
+    refresh_token = @grant.issue_refresh_token!
+    refresh_digest = @grant.refresh_token_digest
+
+    ["", "openid\tprofile", "openid email", "profile"].each do |scope|
+      result =
+        OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
+          OidcTokenExchangeCoordinator.call(
+            grant_type: "refresh_token", refresh_token: refresh_token, client_id: @client.client_id,
+            client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
+            token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+            dpop_proof: refresh_dpop_proof("client"), scope: scope,
+          )
+        end
+
+      assert_not result.success?, scope.inspect
+      assert_equal "invalid_scope", result.error, scope.inspect
+      assert_nil result.token_response, scope.inspect
+    end
+
+    assert_equal refresh_digest, @grant.reload.refresh_token_digest
+  end
+
+  test "refresh exchange maps transient SQL failures to temporarily unavailable" do
+    OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
+      OidcRefreshTokenIssuer.stub(
+        :resolve, ->(**) { raise ActiveRecord::StatementInvalid, "synthetic database failure" },
+      ) do
+        result = OidcTokenExchangeCoordinator.call(
+          grant_type: "refresh_token", refresh_token: "valid-refresh-token", client_id: @client.client_id,
+          client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
+          token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+        )
+
+        assert_not result.success?
+        assert_equal "temporarily_unavailable", result.error
+        assert_nil result.token_response
+      end
+    end
+  end
+
+  test "token exchange maps connection failures to temporarily unavailable" do
+    OidcClientRegistry.stub(
+      :find, ->(*) { raise ActiveRecord::ConnectionNotEstablished, "synthetic connection failure" },
+    ) do
+      result = OidcTokenExchangeCoordinator.call(
+        grant_type: "authorization_code", code: "unused-code", client_id: @client.client_id,
+        expected_resource_type: "client",
+      )
+
+      assert_not result.success?
+      assert_equal "temporarily_unavailable", result.error
+      assert_nil result.token_response
+    end
+  end
+
+  test "token exchange does not rescue programming errors as database failures" do
+    errors = [
+      NoMethodError.new("synthetic programming failure"),
+      ArgumentError.new("synthetic programming failure"),
+    ]
+    errors.each do |error|
+      OidcClientRegistry.stub(:find, @client) do
+        OidcClientRegistry.stub(:verify_client_assertion, ->(*, **) { raise error }) do
+          assert_raises(error.class) do
+            OidcTokenExchangeCoordinator.call(
+              grant_type: "authorization_code", code: "unused-code", client_id: @client.client_id,
+              client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "assertion",
+              token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+            )
+          end
+        end
+      end
+    end
+  end
+
   test "refresh grant rejects an inactive root session" do
     refresh_token = @grant.issue_refresh_token!
     @root.update!(discard_at: Time.current)
@@ -569,6 +720,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
           grant_type: "refresh_token", refresh_token: invalid, client_id: @client.client_id,
           client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
           token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: refresh_dpop_proof("client"),
         )
 
         assert_equal "invalid_grant", rejected.error
@@ -579,6 +731,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
         grant_type: "refresh_token", refresh_token: current, client_id: @client.client_id,
         client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
         token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+        dpop_proof: refresh_dpop_proof("client"),
       )
 
       assert_predicate result, :success?
@@ -589,7 +742,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
     end
   end
 
-  test "refresh grant rejects a different registered client without rotating the usage" do
+  test "refresh grant rejects a different registered client without modifying the grant" do
     refresh_token = @grant.issue_refresh_token!
     other_client = OidcClientRegistry.find!("warp-app-jp")
     other_assertion = OidcClientRegistry::AssertionAuthenticationResult.new(
@@ -601,6 +754,7 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
           grant_type: "refresh_token", refresh_token: refresh_token, client_id: other_client.client_id,
           client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
           token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: refresh_dpop_proof("client"),
         )
       end
 
@@ -612,72 +766,82 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
           grant_type: "refresh_token", refresh_token: refresh_token, client_id: @client.client_id,
           client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
           token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: refresh_dpop_proof("client"),
         )
       end
 
     assert_predicate follow_up, :success?
   end
 
-  test "D-25: every refresh use rotates and the consumed predecessor is never accepted again" do
+  test "D-25: repeated refreshes preserve the credential" do
     first = @grant.issue_refresh_token!
     OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
       second = OidcTokenExchangeCoordinator.call(
         grant_type: "refresh_token", refresh_token: first, client_id: @client.client_id,
         client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
         token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+        dpop_proof: refresh_dpop_proof("client"),
       )
       third = OidcTokenExchangeCoordinator.call(
         grant_type: "refresh_token", refresh_token: second.token_response.fetch(:refresh_token),
         client_id: @client.client_id, client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE,
         client_assertion: "verified-assertion", token_endpoint_uri: OidcIssuer.token_endpoint("client"),
-        expected_resource_type: "client",
+        expected_resource_type: "client", dpop_proof: refresh_dpop_proof("client"),
       )
 
       assert_predicate second, :success?
       assert_predicate third, :success?
-      assert_equal 3, [first, second.token_response.fetch(:refresh_token), third.token_response.fetch(:refresh_token)]
-        .uniq.size
+      assert_equal first, second.token_response.fetch(:refresh_token)
+      assert_equal first, third.token_response.fetch(:refresh_token)
     end
   end
 
-  test "D-25: reuse of a consumed refresh token is invalid_grant and revokes only that grant's family" do
+  test "D-25: a previously rotated credential is invalid and does not revoke the current grant" do
     predecessor = @grant.issue_refresh_token!
-    sibling = OpAppGrant.create!(
-      authentication_epoch: @root.authentication_epoch, client_token_id: @root.id,
-      device_session_id: @root.device_session_id, oidc_client_id: "warp-app-jp",
-      oidc_scope: "openid profile", oidc_jti: SecureRandom.uuid, oidc_nonce: "other-browser",
-      refresh_token_expires_at: 1.hour.from_now,
-    )
-    sibling_refresh = sibling.issue_refresh_token!
+    current = @grant.rotate_refresh_token!
 
     OidcClientRegistry.stub(:verify_client_assertion, @assertion) do
-      first = OidcTokenExchangeCoordinator.call(
-        grant_type: "refresh_token", refresh_token: predecessor, client_id: @client.client_id,
-        client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
-        token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
-      )
+      [predecessor, current].each do |refresh_token|
+        result = OidcTokenExchangeCoordinator.call(
+          grant_type: "refresh_token", refresh_token: refresh_token, client_id: @client.client_id,
+          client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
+          token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
+          dpop_proof: refresh_dpop_proof("client"),
+        )
 
-      assert_predicate first, :success?
-      successor = first.token_response.fetch(:refresh_token)
-      reused = OidcTokenExchangeCoordinator.call(
-        grant_type: "refresh_token", refresh_token: predecessor, client_id: @client.client_id,
-        client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
-        token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
-      )
-      follow_up = OidcTokenExchangeCoordinator.call(
-        grant_type: "refresh_token", refresh_token: successor, client_id: @client.client_id,
-        client_assertion_type: OidcClientAssertionJwt::ASSERTION_TYPE, client_assertion: "verified-assertion",
-        token_endpoint_uri: OidcIssuer.token_endpoint("client"), expected_resource_type: "client",
-      )
-
-      assert_equal "invalid_grant", reused.error
-      assert_predicate @grant.reload.revoked_at, :present?
-      assert_equal "invalid_grant", follow_up.error, "the whole family is revoked, successor included"
-      assert_predicate @root.reload, :active_status?, "the OP Root Session stays intact"
-      assert_nil sibling.reload.revoked_at
-      assert_predicate OidcRefreshTokenIssuer.call(
-        refresh_token: sibling_refresh, resource_type: "client", client_id: "warp-app-jp",
-      ), :success?
+        if refresh_token == predecessor
+          assert_equal "invalid_grant", result.error
+        else
+          assert_predicate result, :success?
+          assert_equal current, result.token_response.fetch(:refresh_token)
+        end
+      end
     end
+
+    assert_nil @grant.reload.revoked_at
+  end
+
+  private
+
+  def refresh_dpop_proof(type, usage: @grant, bind_usage: true, return_jkt: false)
+    @refresh_dpop_keys ||= {}.compare_by_identity
+    key_info = bind_usage ? @refresh_dpop_keys[usage] : nil
+    unless key_info
+      key = OpenSSL::PKey::RSA.generate(3072)
+      jwk = JWT::JWK.new(key.public_key).export.stringify_keys
+      jkt = JitSecurityJwtThumbprintCalculator.calculate(jwk)
+      key_info = [key, jwk, jkt]
+      if bind_usage
+        usage.update!(dpop_jkt: jkt)
+        @refresh_dpop_keys[usage] = key_info
+      end
+    end
+
+    key, jwk, jkt = key_info
+    claims = { htm: "POST", htu: OidcIssuer.token_endpoint(type), iat: Time.current.to_i, jti: SecureRandom.uuid }
+    proof = JWT.encode(claims, key, "PS256", { typ: "dpop+jwt", jwk: })
+    return [proof, jkt] if return_jkt
+
+    proof
   end
 end

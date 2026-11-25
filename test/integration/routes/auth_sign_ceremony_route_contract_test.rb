@@ -21,11 +21,17 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
     auth/org/verification/
   ).freeze
 
+  ACTIVE_SIGN_CONTROLLERS = %w(
+    auth/app/sign/ins auth/app/sign/ups auth/app/sign/cancellations
+    auth/org/sign/in/passkeys auth/org/sign/in/passkey/options auth/org/sign/in/passkey/verifications
+  ).freeze
+
   def assert_recognizes(expected, options)
     route = Rails.application.routes.recognize_path(options.fetch(:path), method: options.fetch(:method))
 
     expected_controller = expected.fetch(:controller)
-    if UNAVAILABLE_CEREMONY_CONTROLLER_PREFIXES.any? { |prefix| expected_controller.start_with?(prefix) }
+    if ACTIVE_SIGN_CONTROLLERS.exclude?(expected_controller) &&
+        UNAVAILABLE_CEREMONY_CONTROLLER_PREFIXES.any? { |prefix| expected_controller.start_with?(prefix) }
       realm = expected_controller.start_with?("auth/app/") ? "app" : "org"
       expected = expected.merge(controller: "auth/#{realm}/unavailable_ceremonies")
       expected = expected.merge(action: "show") if expected_controller.start_with?("auth/app/omniauth/")
@@ -135,39 +141,52 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
     )
 
     assert_recognizes(
-      { controller: "auth/app/sign/up/check/apple/confirmations", action: "destroy" },
+      { controller: "auth/app/base_app_google_registration_steps", action: "destroy" },
       { path: "http://#{AUTH_APP_HOST}/sign/up/check/apple/confirmation", method: :delete },
     )
 
     assert_recognizes(
-      { controller: "auth/app/sign/up/check/apple/birthdates", action: "destroy" },
+      { controller: "auth/app/base_app_google_registration_steps", action: "destroy" },
       { path: "http://#{AUTH_APP_HOST}/sign/up/check/apple/birthdate", method: :delete },
     )
 
-    assert_recognizes(
-      { controller: "auth/app/sign/up/check/email/otps", action: "destroy" },
-      { path: "http://#{AUTH_APP_HOST}/sign/up/check/email/otp", method: :delete },
+    cancellation = Rails.application.routes.recognize_path(
+      "http://#{AUTH_APP_HOST}/sign/up/check/email/otp", method: :delete,
     )
 
-    assert_recognizes(
-      { controller: "auth/app/sign/up/check/email/birthdates", action: "destroy" },
-      { path: "http://#{AUTH_APP_HOST}/sign/up/check/email/birthdate", method: :delete },
+    assert_equal "auth/app/sign/cancellations", cancellation.fetch(:controller)
+    assert_equal "destroy", cancellation.fetch(:action)
+
+    cancellation = Rails.application.routes.recognize_path(
+      "http://#{AUTH_APP_HOST}/sign/up/check/email/birthdate", method: :delete,
     )
 
+    assert_equal "auth/app/sign/cancellations", cancellation.fetch(:controller)
+    assert_equal "destroy", cancellation.fetch(:action)
+
     assert_recognizes(
-      { controller: "auth/app/sign/up/check/telephone/otps", action: "destroy" },
+      { controller: "auth/app/sign/cancellations", action: "destroy" },
       { path: "http://#{AUTH_APP_HOST}/sign/up/check/telephone/otp", method: :delete },
     )
 
     assert_recognizes(
-      { controller: "auth/app/sign/up/check/telephone/passkeys", action: "destroy" },
+      { controller: "auth/app/sign/cancellations", action: "destroy" },
       { path: "http://#{AUTH_APP_HOST}/sign/up/check/telephone/passkey", method: :delete },
     )
 
     assert_recognizes(
-      { controller: "auth/app/sign/up/check/telephone/birthdates", action: "destroy" },
+      { controller: "auth/app/sign/cancellations", action: "destroy" },
       { path: "http://#{AUTH_APP_HOST}/sign/up/check/telephone/birthdate", method: :delete },
     )
+
+    %w(email telephone).each do |method|
+      route = Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}/sign/up/#{method}/new", method: :get)
+
+      expected = "auth/app/base_app_#{method}_registrations"
+
+      assert_equal expected, route.fetch(:controller)
+      assert_equal "new", route.fetch(:action)
+    end
 
     assert_raises(ActionController::RoutingError) do
       Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}/sign/up/email", method: :get)
@@ -183,22 +202,22 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
     )
 
     assert_recognizes(
-      { controller: "auth/app/sign/in/emails", action: "new" },
+      { controller: "auth/app/base_app_email_sign_ins", action: "new" },
       { path: "http://#{AUTH_APP_HOST}/sign/in/email/new", method: :get },
     )
 
     assert_recognizes(
-      { controller: "auth/app/sign/in/emails", action: "create" },
+      { controller: "auth/app/base_app_email_sign_ins", action: "create" },
       { path: "http://#{AUTH_APP_HOST}/sign/in/email", method: :post },
     )
 
     assert_recognizes(
-      { controller: "auth/app/sign/in/emails", action: "edit" },
+      { controller: "auth/app/base_app_email_sign_ins", action: "edit" },
       { path: "http://#{AUTH_APP_HOST}/sign/in/email/edit", method: :get },
     )
 
     assert_recognizes(
-      { controller: "auth/app/sign/in/emails", action: "update" },
+      { controller: "auth/app/base_app_email_sign_ins", action: "update" },
       { path: "http://#{AUTH_APP_HOST}/sign/in/email", method: :patch },
     )
 
@@ -233,20 +252,22 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
       { path: "http://#{AUTH_APP_HOST}/sign/in/challenge", method: :get },
     )
 
-    assert_recognizes(
-      { controller: "auth/app/sign/in/passkeys", action: "new" },
-      { path: "http://#{AUTH_APP_HOST}/sign/in/passkey/new", method: :get },
-    )
+    {
+      new: ["passkey/new", :get, "passkeys", "new"],
+      options: ["passkey/options", :post, "passkey/options", "create"],
+      verification: ["passkey/verification", :post, "passkey/verifications", "create"],
+    }.each_value do |path, method, controller, action|
+      route = Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}/sign/in/#{path}", method:)
 
-    assert_recognizes(
-      { controller: "auth/app/sign/in/passkey/options", action: "create" },
-      { path: "http://#{AUTH_APP_HOST}/sign/in/passkey/options", method: :post },
-    )
+      assert_equal "auth/app/sign/in/#{controller}", route.fetch(:controller)
+      assert_equal action, route.fetch(:action)
+    end
 
-    assert_recognizes(
-      { controller: "auth/app/sign/in/passkey/verifications", action: "create" },
-      { path: "http://#{AUTH_APP_HOST}/sign/in/passkey/verification", method: :post },
-    )
+    %i(get post).each do |method|
+      assert_raises(ActionController::RoutingError) do
+        Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}/sign/in/passkey", method:)
+      end
+    end
 
     assert_raises(ActionController::RoutingError) do
       Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}/settings", method: :get)
@@ -277,12 +298,12 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
     end
 
     assert_recognizes(
-      { controller: "auth/app/omniauth/omniauth_callbacks", action: "omniauth" },
+      { controller: "auth/app/base_app_google_callbacks", action: "show" },
       { path: "http://#{AUTH_APP_HOST}/social/google/callback", method: :get },
     )
 
     assert_recognizes(
-      { controller: "auth/app/omniauth/omniauth_callbacks", action: "omniauth" },
+      { controller: "auth/app/base_app_google_callbacks", action: "show" },
       { path: "http://#{AUTH_APP_HOST}/social/apple/callback", method: :get },
     )
 
@@ -293,12 +314,7 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
       )
     end
 
-    assert_recognizes(
-      { controller: "auth/app/omniauth/omniauth_callbacks", action: "failure" },
-      { path: "http://#{AUTH_APP_HOST}/social/failure", method: :get },
-    )
-
-    %w(/auth /auth/callback /auth/logout /auth/google_app/callback /auth/apple/callback /auth/failure
+    %w(/social/failure /auth /auth/callback /auth/logout /auth/google_app/callback /auth/apple/callback /auth/failure
        /social/auth/google_app/continue /social/auth/apple/continue).each do |path|
       assert_raises(ActionController::RoutingError) do
         Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}#{path}", method: :get)
@@ -345,12 +361,12 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
     )
 
     assert_recognizes(
-      { controller: "auth/app/omniauth/omniauth_callbacks", action: "omniauth" },
+      { controller: "auth/app/base_app_google_callbacks", action: "show" },
       { path: "http://#{AUTH_APP_HOST}/social/google/callback", method: :get },
     )
 
     assert_recognizes(
-      { controller: "auth/app/omniauth/omniauth_callbacks", action: "omniauth" },
+      { controller: "auth/app/base_app_google_callbacks", action: "show" },
       { path: "http://#{AUTH_APP_HOST}/social/apple/callback", method: :get },
     )
 
@@ -518,7 +534,7 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
     end
 
     assert_recognizes(
-      { controller: "auth/org/sign/ins", action: "show" },
+      { controller: "auth/org/sign/in/passkeys", action: "show" },
       { path: "http://#{AUTH_ORG_HOST}/sign/in", method: :get },
     )
 

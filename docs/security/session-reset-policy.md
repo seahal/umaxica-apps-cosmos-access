@@ -17,19 +17,27 @@ email cooldown, WebAuthn challenge, etc.) only. `reset_session` regenerates the 
 time of privilege transition and prevents the session ID planted by an attacker from being reused as
 authenticated (defense in depth + temporary state cleaning).
 
-## Reset points
+## Reset and cleanup points
 
-`reset_session` is limited to the following three privilege transition points and aggregates each
-point into a single choke point that must be passed.
+Reset the Rails session at committed Auth/Visa authentication transitions and forced sign-out
+boundaries. Each surface owns its own session and cookie cleanup.
 
-| Transition Point | Single Choke Point                                              | Placement                                                      |
-| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------- |
-| sign in          | `Authentication::Base#establish_signed_in_session!` → `#log_in` | Inside `log_in` (existing/no detour possible)                  |
-| step-up complete | Auth/Visa step-up lifecycle                                     | After the database commit and before any session-backed notice |
-| logout           | `Authentication::Logoutable#logout_current_session!`            | Existing (sample shape)                                        |
+| Boundary | Owner and placement |
+| --- | --- |
+| Visa root issuance after `/oidc/result` validation | Build the registered RP callback URL, reset the Visa session, then issue the committed root cookies. App session-limit resolution keeps its browser nonce until its selection is committed. |
+| Auth sign-in handoff | After the Auth ceremony is completed and the Visa result URL is built, delete `auth_sid` and reset the Auth session before redirecting. |
+| Auth step-up completion or cancellation | After the step-up transition is committed and its redirect target is built, delete `auth_sid` and reset the Auth session. Failed or refused transitions do not reset it. |
+| Visa step-up completion | After constructing the completion target, delete only `auth_admission_browser_nonce`. Keep the OP root cookies and unrelated Visa session state. |
+| Visa refresh refusal or risk stop | Clear the OP cookies and reset the Visa session in each refusal branch of `refresh_access_token`; keep session reset out of the shared cookie-clearing helper. |
+| Committed Visa OIDC logout | Clear OP cookies, clear `Actor`, and reset the Visa session before writing the completion marker. |
 
-Sign-up completion goes through a dedicated sign-in method (`establish_signed_in_session!`), so it
-is covered by the same chokepoint.
+Per-request Visa authorization cancellation does not reset the browser session. The browser nonce is
+one shared session value that may still bind another pending PAR flow; clearing it while cancelling
+one transaction would invalidate those other flows. The nonce is cleared when root issuance commits.
+
+Sign-up completion that immediately returns to sign-in retains only the admission reference and the
+explicit registration-to-sign-in reference required for that next step. The subsequent Auth OIDC
+handoff resets the session and removes those references.
 
 For stale sign-out submissions after another tab has already completed logout, the browser no longer
 has the access/refresh cookie state required for an authenticated logout request. The sign-out
@@ -39,17 +47,19 @@ revoke primitive, resetting the Rails session again, or writing a logout audit e
 
 ## Ordering constraints
 
-The placement order of `reset_session` upon completion of step-up is a safety requirement.
-
-- WebAuthn challenge is `consume_step_up_session!` before calling `verify_passkey!` Since it has
-  already been consumed, it will not be destroyed by reset.
-- Since `return_to` / `scope` was made into a local variable before the DB transaction, it is
-  retained even after reset.
-- The step-up session is consumed under its PostgreSQL row lock and destroyed before the completion
-  transaction commits. It is not affected by Rails session resets, and a concurrent request cannot
-  consume the same ticket twice.
-- `flash` is stored in the Rails session, so `reset_session` is `flash[:notice]` It must be placed
-  **before** the assignment (if it is later, the success notification will disappear).
+- Complete all transaction, binding, callback and redirect validation before resetting a session.
+  Resolve redirect targets into local values first, then reset and perform the committed cookie or
+  redirect work.
+- Auth step-up consumes the WebAuthn challenge and commits the step-up transition before deleting
+  `auth_sid` and resetting the Auth session. Failure and refusal responses retain the existing
+  failure state needed for their established refusal handling.
+- Visa step-up computes its completion target before deleting only the browser nonce. It does not
+  reset the whole Visa session because the OP root and other Visa session state remain in use.
+- Refresh refusal clears cookies and resets the Visa session only in the three explicit failure
+  branches. `clear_auth_cookies!` is also used by logout, where cleanup order is owned by the logout
+  flow.
+- `clear_oidc_logout_browser!` clears cookies, clears `Actor`, resets the session, and only then
+  writes `OIDC_LOGOUT_COMPLETED_SESSION_KEY`.
 
 ## Non-goals
 

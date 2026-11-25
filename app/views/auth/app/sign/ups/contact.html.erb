@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("sign.app.registration.#{method_key}.new.page_title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history %>
+</head>
+<body>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <header>
+        <%= render "auth/app/sign/mark" %>
+        <%= render "auth/app/sign/back", path: auth_app_sign_up_path %>
+        <h1><%= t("sign.app.registration.#{method_key}.new.page_title") %></h1>
+      </header>
+      <div class="auth-app-body">
+        <p role="status"><%= t("errors.messages.registration_temporarily_unavailable",
+                               default: I18n.locale == :ja ? "現在、この方法での登録は利用できません。" : "This registration method is currently unavailable.") %></p>
+        <fieldset class="auth-app-fields" disabled>
+          <%= label_tag :registration_contact, t("sign.app.registration.new.methods.#{method_key}.cta") %>
+          <%= text_field_tag :registration_contact, nil, type: input_type, autocomplete: input_type %>
+          <%= submit_tag t("actions.continue"), class: "auth-app-primary" %>
+        </fieldset>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_cancellation_path, method: :post, params: AppSignInPageBindingValue.parameters(session) %>
+      </div>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

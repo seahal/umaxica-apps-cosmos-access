@@ -101,12 +101,12 @@ class OidcTokenRevokerCoverageTest < ActiveSupport::TestCase
   end
 
   test "revokes access token when refresh token parsing fails" do
-    root = ClientToken.find(ActiveRecord::FixtureSet.identify(:one))
+    root = ClientToken.create!(subject_public_id: PublicId.generate, authentication_epoch: 0)
     token = OpAppGrant.create!(
       authentication_epoch: 0, client_token_id: root.id,
       device_session_id: root.device_session_id, oidc_client_id: "core-app-jp",
       oidc_scope: "openid", oidc_jti: "jti-1", last_used_at: Time.current,
-      refresh_token_expires_at: 1.day.from_now,
+      refresh_token_expires_at: root.discard_at,
     )
     service = ::OidcTokenRevoker.new(
       token: "access-token",
@@ -124,7 +124,14 @@ class OidcTokenRevokerCoverageTest < ActiveSupport::TestCase
             OidcIssuer.stub(:resource_type_for_client, "client") do
               OidcIssuer.stub(:for_client, "issuer") do
                 OidcIssuer.stub(:jwt_issuer_id_for_client, "issuer-id") do
-                  AuthenticationTokenService.stub(:decode_allow_expired, { "sid" => "sid-1", "jti" => "jti-1" }) do
+                  payload = {
+                    "sid" => token.public_id,
+                    "jti" => SecureRandom.uuid,
+                    "client_id" => token.oidc_client_id,
+                    "sub" => token.subject_public_id,
+                    "exp" => 1.minute.from_now.to_i,
+                  }
+                  AuthenticationTokenService.stub(:decode, payload) do
                     service.stub(:find_rp_session_by_sid, token) do
                       result = service.call
 
@@ -184,8 +191,7 @@ class OidcTokenRevokerCoverageTest < ActiveSupport::TestCase
     end
   end
 
-  test "access token revocation handles missing sid and jti mismatch" do
-    token = Token.new("client-1", "expected-jti")
+  test "access token revocation refuses an unresolved sid" do
     service = ::OidcTokenRevoker.new(
       token: "access-token",
       client_id: "client-1",
@@ -203,14 +209,13 @@ class OidcTokenRevokerCoverageTest < ActiveSupport::TestCase
               OidcIssuer.stub(:for_client, "issuer") do
                 OidcIssuer.stub(:jwt_issuer_id_for_client, "issuer-id") do
                   AuthenticationTokenService.stub(
-                    :decode_allow_expired,
-                    { "sid" => "sid-1", "jti" => "different-jti" },
+                    :decode,
+                    { "sid" => "sid-1", "jti" => SecureRandom.uuid },
                   ) do
-                    service.stub(:find_rp_session_by_sid, token) do
+                    service.stub(:find_rp_session_by_sid, nil) do
                       result = service.call
 
                       assert_predicate result, :success?
-                      assert_not_predicate token, :revoked?
                     end
                   end
                 end

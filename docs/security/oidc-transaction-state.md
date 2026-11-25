@@ -42,3 +42,20 @@ The state transition checks are exercised through the public coordinator/model A
 authenticated-result overwrite rejection and concurrent result registration. Authorization-code
 issuance, callback completion, and token/session commit ordering remain separate controls and are
 verified by their later execution phases.
+
+## App and Org authorization code replay
+
+A successful login code exchange claims the transaction and records the newly issued RP grant in
+the same writer transaction. Each realm enforces one issuance record per authorization transaction
+and per grant. Removing the authorization transaction removes its issuance record.
+
+The token endpoint rejects all redeemed codes. It stops the recorded login grant only after the
+code, registered client and redirect URI, DPoP binding, and PKCE verifier are authenticated under the
+transaction and code locks. This stop is eligible strictly before code expiry plus 15 minutes,
+measured on the writer database. Code expiry still bounds first exchange. Replay does not change
+other grants or the browser root. Historical redemptions without an issuance record are refused
+without guessing the grant.
+
+Authenticated Step-Up replays are audited refusals. A Step-Up code uses an existing login grant;
+that grant and its parent retain their authority, and issued Step-Up tokens retain their lifetimes.
+Audit events use fixed reasons and exclude the code, verifier, and proof.

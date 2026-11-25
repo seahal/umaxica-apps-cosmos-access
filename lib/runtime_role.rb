@@ -115,7 +115,7 @@ module RuntimeRole
 
   VISA_OP_PREFIXES = %w(
     ceremony_binding_confirmations edge/v0/token oauth oidc roots sign_byes sign/in well_known unavailable_ceremonies
-    api/v0/revocation_commands api/v0/sensitive_admissions api/v0/sensitive_admission_sessions
+    api/v0/sensitive_admissions api/v0/sensitive_admission_sessions
   ).freeze
   VISA_ANY_PREFIXES = %w(
     health healths revisions robots csp_violation_reports api/v0/healths api/v0/revisions

@@ -9,7 +9,8 @@ implemented internally as `Warp`. The registered RP protocol identifiers and per
 their established names.
 
 Current callback note (2026-10-02): the RP protocol callback written below as `GET /sign/callback`
-is now `GET /oidc/callback`. See `adr/sign-neutral-entry-and-logout-target-authorization.md`.
+uses `GET /oidc/callback` for ordinary Base login. See
+`adr/sign-neutral-entry-and-logout-target-authorization.md`.
 
 Back-channel note (2026-10-13): the backchannel logout URI named below as a per-client binding is
 withdrawn for first-party clients by
@@ -545,3 +546,25 @@ path-only `target_link_uri` in its signed OIDC `state`; Auth's signed `pt` remai
 Cancel is returned by the OP as `access_denied` with the unchanged `state` and `iss`, and the RP
 handles that and other callback failures at `GET /sign/interruption`. The OP never interprets RP
 state claims, and Rails CSRF remains independent of OIDC state.
+
+### Authorization code ownership (N-1)
+
+Design provenance (2026-11-18): the owner requested disposition of the N findings in the Base FAPI
+spec and ADRs. The owner approved this section on 2026-11-18 as recorded in the Base FAPI final
+review. Commit `4a7e2c1e7` introduced the design.
+
+At finalization insert one child of the locked realm authorization transaction:
+op_base_app.client_oidc_authorization_codes or op_base_org.operator_oidc_authorization_codes. All
+fields are NOT NULL: transaction_id bigint PRIMARY KEY/FK to the realm transaction, code_digest
+bytea UNIQUE CHECK (octet_length(code_digest)=32), issued_at and expires_at timestamptz with
+issued_at < expires_at <= issued_at + 60 seconds. Generate 32 random bytes, index their SHA-256
+digest and cap expiry by parent authority. The child exists only after finalization. Commit it
+together with root/device authority and base_finalized_at before delivery. At exchange lock the
+parent, recheck digest, clock_timestamp(), all grant bindings and authority, then conditionally
+claim the existing authorization_grant_redeemed_at and insert the token grant in that transaction.
+Rollback publishes no tokens. This parent transition is the sole redemption decision. Remove
+AuthorizationCodeStore and its Lua transitions after removing their callers. This supersedes the
+historical Valkey code transport for migrated routes. Auth handoff transport is a different purpose.
+With a live parent, test exchange at 59s and refusal at 60s and prove an unavailable Valkey
+authorization-code namespace does not affect redemption. Any same-browser retry receipt containing
+the original callback Location is sensitive, short-lived delivery data.

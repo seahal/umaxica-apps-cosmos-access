@@ -78,7 +78,7 @@ class ChronicleRecordPolicy
         value.map { |entry| sanitize(entry, key: key) }
       when String
         return value if safe_categorical_value?(value, key: key)
-        return "[FILTERED]" if ALLOWED_REFERENCE_KEYS.include?(key.to_s)
+        return "[FILTERED]" if ALLOWED_REFERENCE_KEYS.include?(key.to_s) || ALLOWED_DIGEST_KEYS.include?(key.to_s)
 
         sanitize_string(value)
       else
@@ -148,6 +148,7 @@ class ChronicleRecordPolicy
     private
 
     def safe_categorical_value?(value, key:)
+      return value.match?(/\A[0-9a-f]{64}\z/) if ALLOWED_DIGEST_KEYS.include?(key.to_s)
       return value.match?(UUID_PATTERN) if ALLOWED_REFERENCE_KEYS.include?(key.to_s)
 
       key.to_s == "reason_code" && value.match?(/\A[a-z][a-z0-9_.-]{0,63}\z/)

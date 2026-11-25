@@ -54,6 +54,7 @@ Rails.application.configure do
   config.lograge.before_format =
     lambda do |data, _payload|
       data[:path] = ObservabilityRedactor.scrub_path(data[:path]) if data.key?(:path)
+      data[:exception] = ObservabilityRedactor.scrub(data[:exception]) if data.key?(:exception)
       if data.key?(:location)
         location = data.fetch(:location)
         data[:location] =

@@ -15,17 +15,18 @@ class SessionIdentityHelperRefusalsTest < ActiveSupport::TestCase
   # a client-supplied proof, and is reported separately so operations does not
   # read data corruption as a hijack attempt.
   test "an unusable stored DBSC key is reported apart from an invalid proof" do
-    record =
-      Struct.new(:dbsc_session_id, :dbsc_public_key, :dbsc_challenge, :dbsc_challenge_issued_at)
-        .new("session-1", %({"kty":"oct","k":"c2VjcmV0"}), "challenge", Time.current)
-    validator = Object.new
-    validator.define_singleton_method(:call) do
-      Struct.new(:ok, :error_code, :message, :header).new(true, nil, nil, {})
-    end
-    service = DbscVerificationService.new(record: record, session_id: "session-1", proof: "proof")
-    service.instance_variable_set(:@proof_validator, validator)
+    challenge = Struct.new(:challenge, :expires_at).new("challenge", 1.minute.from_now)
+    challenges = Minitest::Mock.new
+    challenges.expect(:find_by, challenge, [], purpose: "renewal")
+    record = Struct.new(:dbsc_session_id, :dbsc_public_key, :dbsc_challenges)
+      .new("session-1", %({"kty":"oct","k":"c2VjcmV0"}), challenges)
+    proof = JWT.encode(
+      { "jti" => challenge.challenge, "aud" => "https://visa.example/dbsc", "iat" => Time.current.to_i },
+      OpenSSL::PKey::EC.generate("prime256v1"), "ES256", { "typ" => "dbsc+jwt" },
+    )
 
-    result = service.call
+    result = DbscVerificationService.call(record: record, session_id: "session-1", proof: proof)
+    challenges.verify
 
     assert_not result[:ok]
     assert_equal "invalid_public_key", result[:error_code]

@@ -9,14 +9,9 @@ module VisaAppOidcLogoutEndpoint
   include ::AuthenticationLogoutable
   include SignOutNotice
   include SignOidcLogout
-  include ::SurfaceInertiaPage
   include ::RegisteredRpFormTargets
 
   private
-
-  def logout_home_url
-    JumpRtSurface.return_origin("BASE_APP")
-  end
 
   def oidc_logout_completed_path(ri:, _sot: nil)
     visa_app_oidc_logout_completion_path(ri: ri)
@@ -34,11 +29,15 @@ module VisaAppOidcLogoutEndpoint
     visa_app_oidc_logout_confirmation_path(ri: params[:ri])
   end
 
-  # APP owns its Inertia logout page and registered RP redirect target through this controller.
+  # APP owns its ERB logout confirmation page and registered RP redirect target through this controller.
   def render_oidc_end_session_confirmation
+    return refuse_oidc_logout_entry!(:unusable_device) unless sign_out_active_context_present?
+
     # The confirmation answers with a redirect through Jump to the RP's post-logout URI.
     allow_registered_rp_form_targets!(realm: "client", uri_kind: :post_logout)
-    render inertia: "visa/app/oidc/logouts/show", props: sign_out_edit_page_props, status: :ok
+    @sign_out_confirmation_form_path = sign_out_confirmation_form_path
+    @oidc_logout_cancel_label = oidc_logout_cancel_label
+    render "visa/app/oidc/logouts/show", status: :ok
   end
 
   def render_oidc_logout_completion
@@ -49,53 +48,14 @@ module VisaAppOidcLogoutEndpoint
   end
 
   def render_oidc_signed_out
-    render_oidc_logout_result_page(
-      title: t("sign.shared.sign_out.completed_title"),
-      description: t("sign.shared.sign_out.completed_description"),
-      status: :ok,
-    )
+    render plain: t("sign.shared.sign_out.completed_description"), status: :ok
   end
 
   def render_oidc_rp_logout_indeterminate
-    render_oidc_logout_result_page(
-      title: t("sign.shared.sign_out.indeterminate_title"),
-      description: t("sign.shared.sign_out.indeterminate_description"),
-      status: :service_unavailable,
-    )
+    render plain: t("sign.shared.sign_out.indeterminate_description"), status: :service_unavailable
   end
 
-  def render_oidc_logout_result_page(title:, description:, status:)
-    render inertia: "visa/app/oidc/logouts/show",
-           props: {
-             title: title,
-             active: false,
-             description: description,
-             form: nil,
-             home_link: { label: t("sign.shared.sign_out.home_link"), href: logout_home_url },
-           },
-           status: status,
-           clear_history: true
-  end
-
-  def sign_out_edit_page_props
-    active = sign_out_active_context_present?
-
-    {
-      title: t("sign.shared.sign_out.title"),
-      active: active,
-      description: active ? t("sign.shared.sign_out.confirm_description") :
-        t("sign.shared.sign_out.already_signed_out"),
-      form: active ? sign_out_confirmation_form : nil,
-      home_link: { label: t("sign.shared.sign_out.home_link"), href: logout_home_url },
-    }
-  end
-
-  def sign_out_confirmation_form
-    {
-      action: sign_out_confirmation_form_path,
-      submit: t("sign.shared.sign_out.button"),
-      ri: params[:ri].presence,
-      confirm_description: t("sign.shared.sign_out.confirm_description"),
-    }
+  def render_oidc_logout_notice(title:, description:, status:)
+    render plain: description, status: status
   end
 end

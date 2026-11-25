@@ -102,6 +102,12 @@ class ClientToken < OpBaseAppRecord
   validates :public_id, presence: true, length: { is: PublicId::GENERATION_SIZE }, uniqueness: true
   include ::RefreshTokenable
 
+  has_many :dbsc_challenges, class_name: "ClientTokenDbscChallenge", foreign_key: :token_id,
+                             inverse_of: :token, dependent: :delete_all
+
+  has_one :dbsc_credential, class_name: "ClientTokenDbscCredential", foreign_key: :token_id, inverse_of: :token,
+                            dependent: :delete, strict_loading: false
+
   after_create :set_initial_device_session_current_token
   validates :refresh_token_digest, uniqueness: true, allow_nil: true
   include ::SignedSessionReference
@@ -141,8 +147,10 @@ class ClientToken < OpBaseAppRecord
   DBSC_BINDING_METHOD_CLASS = ClientTokenBindingMethod
   DBSC_STATUS_CLASS = ClientTokenDbscStatus
 
-  MAX_SESSIONS_PER_USER = 2
-  MAX_TOTAL_SESSIONS_PER_USER = 3
+  # Owner decision (2026-11-20): one more ordinary session than before, kept free for an MCP client.
+  # The total includes one temporary (restricted) session.
+  MAX_SESSIONS_PER_USER = 3
+  MAX_TOTAL_SESSIONS_PER_USER = 4
 
   attribute :user_token_status_id, default: ClientTokenStatus::ACTIVE
   attribute :user_token_kind_id, default: ClientTokenKind::BROWSER_WEB
@@ -192,6 +200,7 @@ class ClientToken < OpBaseAppRecord
 
   validate :enforce_concurrent_session_limit, on: :create
   validates :device_session_id, :subject_public_id, exclusion: { in: [nil] }
+  validates :subject_public_id, length: { maximum: 255 }
   # Unique indexes that include the primary key back composite references; checked only for an explicit id.
   validates :id, uniqueness: { scope: %i(device_session_id) }, allow_nil: true, if: :will_save_change_to_id?
 
@@ -203,10 +212,8 @@ class ClientToken < OpBaseAppRecord
 
   attr_accessor :skip_session_limit_check
 
-  # This model-level validation provides an early, user-facing error message before
-  # the database trigger rejects excess concurrent sessions.
-  # The primary enforcement of the session limit is done by a database trigger,
-  # which is more reliable and avoids race conditions.
+  # This model-level validation is the enforcement of the concurrent session limit; there is no
+  # database trigger for it.
   #
   # The row ceiling protects the root issuer when active-capacity admission and row creation race.
   # Historical RESTRICTED rows do not authenticate and therefore do not consume root capacity.

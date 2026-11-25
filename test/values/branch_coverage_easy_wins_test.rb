@@ -21,11 +21,11 @@ class BranchCoverageEasyWinsTest < ActiveSupport::TestCase
 
   test "DbscProofVerifier covers missing proof challenge and claim failure arms" do
     assert_equal "missing_proof",
-                 DbscProofVerifier.call(proof: "", challenge: "c", challenge_issued_at: Time.current).error_code
+                 DbscProofVerifier.call(proof: "", challenge: "c", challenge_expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now).error_code
     assert_equal "missing_challenge",
-                 DbscProofVerifier.call(proof: "x.y.z", challenge: "", challenge_issued_at: Time.current).error_code
+                 DbscProofVerifier.call(proof: "x.y.z", challenge: "", challenge_expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now).error_code
     assert_equal "challenge_expired",
-                 DbscProofVerifier.call(proof: "x.y.z", challenge: "c", challenge_issued_at: 1.hour.ago).error_code
+                 DbscProofVerifier.call(proof: "x.y.z", challenge: "c", challenge_expires_at: 1.hour.ago).error_code
 
     key = OpenSSL::PKey::EC.generate("prime256v1")
     public_jwk = JWT::JWK.new(key).export
@@ -38,7 +38,7 @@ class BranchCoverageEasyWinsTest < ActiveSupport::TestCase
     )
 
     assert_equal "invalid_type",
-                 DbscProofVerifier.call(proof: proof, challenge: "c", challenge_issued_at: now).error_code
+                 DbscProofVerifier.call(proof: proof, challenge: "c", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL).error_code
 
     proof = JWT.encode(
       { "jti" => "c", "aud" => "", "iat" => now.to_i },
@@ -48,7 +48,7 @@ class BranchCoverageEasyWinsTest < ActiveSupport::TestCase
     )
 
     assert_equal "missing_audience",
-                 DbscProofVerifier.call(proof: proof, challenge: "c", challenge_issued_at: now).error_code
+                 DbscProofVerifier.call(proof: proof, challenge: "c", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL).error_code
 
     proof = JWT.encode(
       { "jti" => "c", "aud" => "https://test.host/x", "iat" => now.to_i },
@@ -61,7 +61,7 @@ class BranchCoverageEasyWinsTest < ActiveSupport::TestCase
                  DbscProofVerifier.call(
                    proof: proof,
                    challenge: "c",
-                   challenge_issued_at: now,
+                   challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL,
                    expected_audience: "https://other.host/x",
                  ).error_code
 
@@ -73,6 +73,6 @@ class BranchCoverageEasyWinsTest < ActiveSupport::TestCase
     )
 
     assert_equal "challenge_mismatch",
-                 DbscProofVerifier.call(proof: proof, challenge: "c", challenge_issued_at: now).error_code
+                 DbscProofVerifier.call(proof: proof, challenge: "c", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL).error_code
   end
 end

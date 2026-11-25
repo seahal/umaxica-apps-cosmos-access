@@ -8,7 +8,7 @@ module SignedSessionReference
 
   class_methods do
     def signed_ref_lookup_role
-      :reading
+      :writing
     end
 
     def find_from_signed_ref(signed_ref)

@@ -19,6 +19,12 @@ class OpLogoutTokenIssuer
     def call(participant:, realm: nil, now: Time.current)
       realm ||= participant.class.name.delete_prefix("Op")[0, 3].downcase
       resource_type = RESOURCE_TYPES.fetch(realm.to_s)
+      client = OidcClientRegistry.find!(participant.client_id)
+      unless OidcIssuer.resource_type_for_client(client) == resource_type
+        raise ArgumentError, "Logout Token client does not match its OP realm"
+      end
+
+      algorithm = client.id_token_signed_response_alg
       payload = {
         "iss" => participant.issuer,
         "aud" => [participant.client_id],
@@ -29,7 +35,10 @@ class OpLogoutTokenIssuer
         "events" => { EVENT => {} },
       }
       JitSecurityJwtKeyring.encode(
-        payload, typ: TOKEN_TYPE, issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(resource_type),
+        payload,
+        typ: TOKEN_TYPE,
+        issuer_id: OidcIssuer.jwt_issuer_id_for_id_token(resource_type: resource_type, algorithm: algorithm),
+        algorithm: algorithm,
       )
     end
   end

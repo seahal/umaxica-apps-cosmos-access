@@ -27,6 +27,16 @@ class ApplicationRecord < ActiveRecord::Base
   end
   public_class_method :database_now
 
+  def self.database_writer_available?
+    uncached do
+      lease_connection.select_value(
+        "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'",
+        "DatabaseWriterAvailability",
+      ) == true
+    end
+  end
+  public_class_method :database_writer_available?
+
   FIXED_ID_SEED_CACHE = Concurrent::Map.new
   private_constant :FIXED_ID_SEED_CACHE
 

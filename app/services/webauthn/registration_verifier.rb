@@ -63,6 +63,8 @@ module Webauthn
         raise DiscoverableCredentialRequiredError, "credential is not reported as discoverable"
       end
 
+      yield credential.public_key if block_given?
+
       AuthenticationContext.from_credential(
         credential,
         transports: credential_transports(credential),

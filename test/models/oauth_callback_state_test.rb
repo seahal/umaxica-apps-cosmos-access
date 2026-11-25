@@ -51,4 +51,11 @@ class OauthCallbackStateTest < ActiveSupport::TestCase
       assert_equal existing, result
     end
   end
+  test "a registration state is only consumed for the original intent" do
+    SocialAuthCallbackStateStore.issue!(state: "fixture-social-state", provider: "apple", intent: "signup")
+
+    assert_not SocialAuthCallbackStateStore.consume!(state: "fixture-social-state", provider: "apple", intent: "login")
+    assert SocialAuthCallbackStateStore.consume!(state: "fixture-social-state", provider: "apple", intent: "signup")
+    assert_not SocialAuthCallbackStateStore.consume!(state: "fixture-social-state", provider: "apple", intent: "signup")
+  end
 end

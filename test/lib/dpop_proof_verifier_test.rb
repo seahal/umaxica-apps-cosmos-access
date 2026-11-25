@@ -11,9 +11,12 @@ module Dpop
     end
 
     def generate_proof_jwk
-      ec = OpenSSL::PKey::EC.generate("prime256v1")
-      jwk = JWT::JWK.new(ec)
-      [ec, jwk.export]
+      rsa = self.class.instance_variable_get(:@test_rsa_key)
+      unless rsa
+        rsa = OpenSSL::PKey::RSA.generate(3072)
+        self.class.instance_variable_set(:@test_rsa_key, rsa)
+      end
+      [rsa, JWT::JWK.new(rsa.public_key).export]
     end
 
     def build_proof(private_key, jwk, method:, uri:, iat: Time.current.to_i, ath: nil, jti: SecureRandom.uuid,
@@ -21,7 +24,7 @@ module Dpop
       payload = { "htm" => method, "htu" => uri, "iat" => iat, "jti" => jti }
       payload["ath"] = ath if ath.present?
       payload["nonce"] = nonce if nonce.present?
-      JWT.encode(payload, private_key, "ES256", { "typ" => "dpop+jwt", "jwk" => jwk })
+      JWT.encode(payload, private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk })
     end
 
     test "valid proof returns success" do
@@ -64,7 +67,7 @@ module Dpop
     test "invalid typ returns error" do
       private_key, jwk = generate_proof_jwk
       payload = { "htm" => "GET", "htu" => "http://example.com/api", "iat" => Time.current.to_i }
-      proof = JWT.encode(payload, private_key, "ES256", { "typ" => "jwt", "jwk" => jwk })
+      proof = JWT.encode(payload, private_key, "PS256", { "typ" => "jwt", "jwk" => jwk })
 
       result = DpopProofVerifier.new(
         proof_jwt: proof,
@@ -78,7 +81,7 @@ module Dpop
 
     test "unsupported alg returns error" do
       rsa = OpenSSL::PKey::RSA.generate(2048)
-      jwk = JWT::JWK.new(rsa).export
+      jwk = JWT::JWK.new(rsa.public_key).export
       payload = { "htm" => "GET", "htu" => "http://example.com/api", "iat" => Time.current.to_i }
       proof = JWT.encode(payload, rsa, "RS256", { "typ" => "dpop+jwt", "jwk" => jwk })
 
@@ -98,7 +101,7 @@ module Dpop
                   "htu" => "http://example.com/api",
                   "iat" => Time.current.to_i,
                   "jti" => SecureRandom.uuid, }
-      proof = JWT.encode(payload, private_key, "ES256", { "typ" => "dpop+jwt", "jwk" => jwk, "alg" => "eS256" })
+      proof = JWT.encode(payload, private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk, "alg" => "pS256" })
 
       result = DpopProofVerifier.new(
         proof_jwt: proof,
@@ -113,7 +116,7 @@ module Dpop
     test "missing jwk returns error" do
       private_key, = generate_proof_jwk
       payload = { "htm" => "GET", "htu" => "http://example.com/api", "iat" => Time.current.to_i }
-      proof = JWT.encode(payload, private_key, "ES256", { "typ" => "dpop+jwt" })
+      proof = JWT.encode(payload, private_key, "PS256", { "typ" => "dpop+jwt" })
 
       result = DpopProofVerifier.new(
         proof_jwt: proof,
@@ -129,7 +132,7 @@ module Dpop
       private_key, jwk = generate_proof_jwk
       jwk["d"] = "private"
       payload = { "htm" => "GET", "htu" => "http://example.com/api", "iat" => Time.current.to_i }
-      proof = JWT.encode(payload, private_key, "ES256", { "typ" => "dpop+jwt", "jwk" => jwk })
+      proof = JWT.encode(payload, private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk })
 
       result = DpopProofVerifier.new(
         proof_jwt: proof,
@@ -183,10 +186,129 @@ module Dpop
       assert_equal "iat_out_of_window", result.error
     end
 
+    test "iat accepts sixty seconds past and thirty seconds future but rejects the next second" do
+      private_key, jwk = generate_proof_jwk
+      now = Time.current.change(usec: 0)
+
+      travel_to(now) do
+        [-60, 30].each do |offset|
+          proof = build_proof(
+            private_key, jwk, method: "GET", uri: "http://example.com/api", iat: now.to_i + offset,
+          )
+          result = DpopProofVerifier.new(
+            proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+          ).call
+
+          assert_predicate result, :valid?, "offset #{offset}"
+        end
+
+        [-61, 31].each do |offset|
+          proof = build_proof(
+            private_key, jwk, method: "GET", uri: "http://example.com/api", iat: now.to_i + offset,
+          )
+          result = DpopProofVerifier.new(
+            proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+          ).call
+
+          assert_equal "iat_out_of_window", result.error, "offset #{offset}"
+        end
+      end
+    end
+
+    test "PS256 DPoP accepts a 2048-bit RSA key and the optional sig and PS256 JWK attributes" do
+      rsa = OpenSSL::PKey::RSA.generate(2048)
+      jwk = JWT::JWK.new(rsa.public_key).export.stringify_keys.merge("use" => "sig", "alg" => "PS256")
+      proof = JWT.encode(
+        { "htm" => "GET",
+          "htu" => "http://example.com/api",
+          "iat" => Time.current.to_i,
+          "jti" => SecureRandom.uuid, },
+        rsa, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk },
+      )
+
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_predicate result, :valid?
+    end
+
+    test "PS256 DPoP rejects RSA public JWKs below the 2048-bit minimum" do
+      [2047, 1024].each do |bits|
+        weak_key = OpenSSL::PKey::RSA.generate(bits)
+        signing_key = OpenSSL::PKey::RSA.generate(2048)
+        jwk = JWT::JWK.new(weak_key.public_key).export.stringify_keys
+        proof = JWT.encode(
+          { "htm" => "GET",
+            "htu" => "http://example.com/api",
+            "iat" => Time.current.to_i,
+            "jti" => SecureRandom.uuid, },
+          signing_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk },
+        )
+
+        result = DpopProofVerifier.new(
+          proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+        ).call
+
+        assert_equal "invalid_jwk", result.error, "#{bits}-bit RSA keys are below the 2048-bit minimum"
+      end
+    end
+
+    test "DPoP rejects public RSA JWK use and alg values outside sig and PS256" do
+      rsa = OpenSSL::PKey::RSA.generate(2048)
+      base_jwk = JWT::JWK.new(rsa.public_key).export.stringify_keys
+
+      [{ "use" => "enc" }, { "alg" => "RS256" }].each do |attribute|
+        jwk = base_jwk.merge(attribute)
+        proof = JWT.encode(
+          { "htm" => "GET",
+            "htu" => "http://example.com/api",
+            "iat" => Time.current.to_i,
+            "jti" => SecureRandom.uuid, },
+          rsa, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk },
+        )
+
+        result = DpopProofVerifier.new(
+          proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+        ).call
+
+        assert_equal "invalid_jwk", result.error, attribute.inspect
+      end
+    end
+
+    test "DPoP rejects unknown public RSA JWK attributes" do
+      rsa = OpenSSL::PKey::RSA.generate(2048)
+      jwk = JWT::JWK.new(rsa.public_key).export.stringify_keys.merge("key_ops" => ["verify"])
+      proof = JWT.encode(
+        { "htm" => "GET",
+          "htu" => "http://example.com/api",
+          "iat" => Time.current.to_i,
+          "jti" => SecureRandom.uuid, },
+        rsa, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk },
+      )
+
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_equal "invalid_jwk", result.error
+    end
+
+    test "DPoP refuses a jti larger than the configured limit" do
+      private_key, jwk = generate_proof_jwk
+      proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", jti: "x" * 257)
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_not result.valid?
+      assert_equal "invalid_jti", result.error
+    end
+
     test "missing jti fails" do
       private_key, jwk = generate_proof_jwk
       payload = { "htm" => "GET", "htu" => "http://example.com/api", "iat" => Time.current.to_i }
-      proof = JWT.encode(payload, private_key, "ES256", { "typ" => "dpop+jwt", "jwk" => jwk })
+      proof = JWT.encode(payload, private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk })
 
       result = DpopProofVerifier.new(
         proof_jwt: proof,
@@ -231,7 +353,10 @@ module Dpop
 
     test "nonce match succeeds and consumes nonce" do
       private_key, jwk = generate_proof_jwk
-      nonce = DpopNonceService.generate
+      jkt = JitSecurityJwtThumbprintCalculator.calculate(jwk)
+      nonce = DpopNonceService.generate(
+        jkt: jkt, htm: "GET", htu: "http://example.com/api",
+      )
       proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", nonce: nonce)
 
       result = DpopProofVerifier.new(
@@ -241,7 +366,9 @@ module Dpop
       ).call
 
       assert_predicate result, :valid?
-      assert_not DpopNonceService.verify(nonce)
+      assert_not DpopNonceService.verify(
+        nonce, jkt: jkt, htm: "GET", htu: "http://example.com/api",
+      )
     end
 
     test "unknown nonce fails" do
@@ -312,7 +439,7 @@ module Dpop
     test "record_jti false still requires jti claim" do
       private_key, jwk = generate_proof_jwk
       payload = { "htm" => "GET", "htu" => "http://example.com/api", "iat" => Time.current.to_i }
-      proof = JWT.encode(payload, private_key, "ES256", { "typ" => "dpop+jwt", "jwk" => jwk })
+      proof = JWT.encode(payload, private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk })
 
       result = DpopProofVerifier.new(
         proof_jwt: proof,
@@ -327,9 +454,9 @@ module Dpop
 
     test "invalid signature returns error" do
       _, jwk = generate_proof_jwk
-      other_key = OpenSSL::PKey::EC.generate("prime256v1")
+      other_key = OpenSSL::PKey::RSA.generate(3072)
       payload = { "htm" => "GET", "htu" => "http://example.com/api", "iat" => Time.current.to_i }
-      proof = JWT.encode(payload, other_key, "ES256", { "typ" => "dpop+jwt", "jwk" => jwk })
+      proof = JWT.encode(payload, other_key, "PS256", { "typ" => "dpop+jwt", "jwk" => jwk })
 
       result = DpopProofVerifier.new(
         proof_jwt: proof,

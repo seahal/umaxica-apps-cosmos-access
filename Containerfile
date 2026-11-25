@@ -3,7 +3,7 @@
 # ============================================================================
 # Shared build arguments
 # ============================================================================
-ARG RUBY_VERSION=4.0.9
+ARG RUBY_VERSION=4.0.10
 ARG DOCKER_UID=1000
 ARG DOCKER_GID=1000
 ARG DOCKER_USER=global
@@ -24,11 +24,11 @@ ARG BUN_VERSION=1.4.0
 ARG ACTIONLINT_VERSION=1.7.7
 
 # ============================================================================
-# Node.js toolchain (binaries copied into the development and asset images)
+# Node.js toolchain (binaries copied into the development image)
 # ============================================================================
 FROM node:${NODE_VERSION}-trixie-slim AS node-toolchain
 
-# Bun toolchain (standalone binary copied into development and asset images)
+# Bun toolchain (standalone binary copied into the development image)
 # ============================================================================
 FROM docker.io/oven/bun:${BUN_VERSION} AS bun-toolchain
 # ============================================================================
@@ -90,48 +90,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && rm -f /usr/local/bin/gosu /usr/local/bin/gosu-*
 
 # ============================================================================
-# Production assets — Vite/Inertia client bundles
-#
-# Runs on the pinned Node image rather than inside the Ruby build stage: vite-plugin-ruby reads
-# config/vite.json directly, so compiling the bundles needs Node, Bun, and no Ruby.
-#
-# NODE_ENV is set to production here and nowhere else in the build. @vitejs/plugin-react keys the
-# JSX runtime off it, so a build inheriting the development compose environment ships the React
-# development runtime (jsx-dev-runtime) and its warning machinery to end users.
-# ============================================================================
-FROM node:${NODE_VERSION}-trixie-slim AS production-assets
-ENV NODE_ENV=production \
-    VITE_RUBY_MODE=production \
-    CI=true \
-    LEFTHOOK=0
-
-WORKDIR /assets
-
-# Copy the pinned Bun binary from the official release image; package resolution below is lockfile-only.
-COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
-
-# Dependencies resolve from the Bun lockfile alone, so this layer is reused until a dependency
-# changes. Dev dependencies remain installed because Vite and its plugins are required to build assets.
-COPY package.json bun.lock ./
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile
-
-COPY config/vite.json ./config/vite.json
-COPY vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json ./
-COPY src ./src
-
-# The manifest check catches a build that produced no entrypoints; the runtime resolves every
-# `vite_typescript_tag` through it. The React-runtime check is the tripwire for a lost NODE_ENV:
-# the build still succeeds in that case, it just ships the development bundle.
-RUN bunx vite build --mode production \
-    && test -f public/vite/.vite/manifest.json \
-    && if grep -rql "jsx-dev-runtime\|jsxDEV" public/vite/assets; then \
-    echo "Production bundle contains the React development JSX runtime" >&2; \
-    exit 1; \
-    fi
-
-# ============================================================================
-# Production build — gems + asset/bootsnap precompile
+# Production build — gems + Bootsnap precompile
 # ============================================================================
 FROM production-base AS production-build
 ARG DOCKER_UID
@@ -160,11 +119,6 @@ RUN --mount=type=cache,target=/tmp/bundle-cache,uid=${DOCKER_UID},gid=${DOCKER_G
     && rm -rf /usr/local/bundle/cache
 
 COPY . .
-
-# The Vite manifest is what `vite_javascript_tag` resolves entrypoints through, so the runtime
-# image cannot render a single layout without it. `public/vite` is excluded from the build context
-# (.dockerignore/.containerignore) precisely so this copy is the only source of it.
-COPY --from=production-assets /assets/public/vite ./public/vite
 
 RUN install -d tmp/pids log \
     && rm -rf tmp/cache \
@@ -293,11 +247,10 @@ COPY --from=node-toolchain /usr/local/lib/node_modules /usr/local/lib/node_modul
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=actionlint-toolchain /usr/local/bin/actionlint /usr/local/bin/actionlint
 
-# The lib* packages below are Chromium's shared-library closure, for the Vitest
-# `component` project, which runs against a real browser rather than jsdom (see
-# vitest.config.ts). Playwright downloads the browser binary itself but never its
+# The lib* packages below provide the shared libraries required by Playwright's
+# Chromium browser. Playwright downloads the browser binary itself but not its
 # system dependencies, so without these `chrome-headless-shell` exits 127 on
-# libatk-1.0.so.0 and the whole project fails to start before any test runs.
+# libatk-1.0.so.0 before a browser test can start.
 # Trixie carries the 64-bit-time_t (`t64`) names.
 #
 # chromium, xvfb, openbox, x11vnc, novnc, websockify and the Noto fonts are the
