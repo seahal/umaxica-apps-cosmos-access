@@ -52,11 +52,14 @@ class OidcPushedAuthorizationRequestCoordinator < ApplicationService
       resource_type = RESOURCE_TYPES.fetch(surface.to_s)
       client = registered_client!(input.fetch("client_id"), resource_type:)
       assertion = authenticate_client!(client:, input:, resource_type:)
-      return failure("invalid_client", :unauthorized) unless assertion.authenticated?
-      return failure("invalid_client", :unauthorized) if assertion.step_up_claims_state == :invalid
+      return failure("invalid_client", :unauthorized, surface:, reason: "client_unauthenticated") unless
+        assertion.authenticated?
+      if assertion.step_up_claims_state == :invalid
+        return failure("invalid_client", :unauthorized, surface:, reason: "step_up_claims_invalid")
+      end
 
       dpop_jkt = verify_optional_dpop!(dpop_proof:, input:, resource_type:)
-      return failure("invalid_dpop_proof", :bad_request) if dpop_jkt == false
+      return failure("invalid_dpop_proof", :bad_request, surface:, reason: "dpop_proof_rejected") if dpop_jkt == false
 
       dpop_jkt ||= input.fetch("dpop_jkt", "")
 
@@ -71,24 +74,40 @@ class OidcPushedAuthorizationRequestCoordinator < ApplicationService
         request_uri: "#{REQUEST_URI_PREFIX}#{reference}", expires_in:, error: nil, status: :created,
       )
     rescue InvalidInput, OidcAuthorizeRequestResolver::UnmetAuthenticationRequirements,
-           OidcAuthorizeRequestResolver::UnsupportedPrompt, OidcClientRegistry::InvalidRedirectUri
-      failure("invalid_request", :bad_request)
-    rescue TooManyRequests
-      failure("rate_limited", :too_many_requests)
-    rescue OidcClientRegistry::ClientNotFound
-      failure("invalid_client", :unauthorized)
-    rescue OidcClientRegistry::ClientAuthenticationConfigurationError
-      failure("temporarily_unavailable", :service_unavailable)
-    rescue OidcAuthorizeRequestResolver::InvalidScope
-      failure("invalid_scope", :bad_request)
+           OidcAuthorizeRequestResolver::UnsupportedPrompt, OidcClientRegistry::InvalidRedirectUri => e
+      failure("invalid_request", :bad_request, surface:, exception: e)
+    rescue TooManyRequests => e
+      failure("rate_limited", :too_many_requests, surface:, exception: e)
+    rescue OidcClientRegistry::ClientNotFound => e
+      failure("invalid_client", :unauthorized, surface:, exception: e)
+    rescue OidcClientRegistry::ClientAuthenticationConfigurationError => e
+      failure("temporarily_unavailable", :service_unavailable, surface:, exception: e)
+    rescue OidcAuthorizeRequestResolver::InvalidScope => e
+      failure("invalid_scope", :bad_request, surface:, exception: e)
     rescue OidcAuthorizeRequestResolver::RequestError => e
-      failure(e.error, :bad_request)
+      failure(e.error, :bad_request, surface:, exception: e)
     end
 
     private
 
-    def failure(error, status)
+    # Diagnostic only: the response body carries just the OAuth error code, so the log names the
+    # rejecting check. It records the exception class and raising method, never request values.
+    def failure(error, status, surface:, reason: nil, exception: nil)
+      Rails.logger.warn(
+        JitLogEvent.format(
+          "oidc.par.rejected",
+          surface: surface.to_s, error:, status: status.to_s,
+          reason: reason || exception.class.name, raised_in: raising_method(exception),
+        ),
+      )
       Result.new(request_uri: nil, expires_in: nil, error:, status:)
+    end
+
+    def raising_method(exception)
+      return nil unless exception
+
+      location = exception.backtrace_locations&.find { |loc| loc.path.include?("/app/") }
+      location && "#{File.basename(location.path)}:#{location.lineno}:#{location.base_label}"
     end
 
     def models_for(surface)

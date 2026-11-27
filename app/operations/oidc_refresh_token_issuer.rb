@@ -113,6 +113,10 @@ class OidcRefreshTokenIssuer
     touch_oidc_connection!(usage, now: decision_time)
     return success(token: usage, refresh_token: @refresh_token) unless response_builder
 
+    # RFC 9449 section 5 lets a confidential client present a new DPoP key at refresh; the new access
+    # token is bound to it, so the grant follows that key (adr/dpop-key-rotation-on-refresh.md).
+    usage.update!(dpop_jkt:) unless usage.dpop_jkt == dpop_jkt
+
     token_response = response_builder.call(
       usage: usage, refresh_token: @refresh_token, now: decision_time, scope_tokens: effective_scope_tokens,
     )

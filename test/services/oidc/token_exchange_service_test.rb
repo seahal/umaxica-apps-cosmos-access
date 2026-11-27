@@ -356,7 +356,10 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
 
     assert_equal presented_jkt, claims.fetch("cnf").fetch("jkt")
     assert_equal refresh_digest, @grant.reload.refresh_token_digest
-    assert_nil @grant.dpop_jkt
+    # The grant follows the key that bound the new access token, so the token is usable at UserInfo
+    # (adr/dpop-key-rotation-on-refresh.md).
+    assert_equal presented_jkt, @grant.dpop_jkt
+    assert @grant.matches_access_token_claims?(claims)
   end
 
   test "refresh grant binds a different valid DPoP proof key to the new access token" do
@@ -385,6 +388,11 @@ class OidcExistingGrantRefreshCoordinatorTest < ActiveSupport::TestCase
 
     assert_equal presented_jkt, claims.fetch("cnf").fetch("jkt")
     assert_equal refresh_digest, @grant.reload.refresh_token_digest
+    assert_equal presented_jkt, @grant.dpop_jkt
+    assert @grant.matches_access_token_claims?(claims)
+    old_key_claims = claims.merge("cnf" => { "jkt" => bound_jkt })
+
+    assert_not @grant.matches_access_token_claims?(old_key_claims)
   end
 
   test "refreshes an operator RP session without changing auth_time" do

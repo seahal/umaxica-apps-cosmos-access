@@ -4,6 +4,7 @@
 module Auth
   module App
     class BaseAppGoogleRegistrationStepsController < ::ApplicationController
+      include ::RegisteredRpFormTargets
       include ::AuthCeremonySidCookie
       include ::BaseAppEmailRegistrationSession
       include ::BrowserNavigationRequest
@@ -142,7 +143,7 @@ module Auth
         # to every redirect after the birthdate submission, so each origin in that chain is listed.
         policy.form_action(
           :self, base_origin, Rails.configuration.x.boot_config.fetch(:jump).origin,
-          OidcIssuer.for_resource_type("client"),
+          *oidc_cancellation_form_origins("client"),
         )
         request.content_security_policy = policy
       end

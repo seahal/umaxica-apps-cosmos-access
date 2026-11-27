@@ -899,6 +899,31 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     assert_equal count, ClientOidcPushedRequest.count
   end
 
+  test "PAR rejection logs the rejecting check without request values" do
+    fields = @fields.merge(
+      "max_age" => "",
+      "client_assertion" => OidcClientAssertionJwt.issue(client_id: BASE_CLIENT_ID, token_url: @endpoint),
+    )
+    messages = []
+
+    Rails.logger.stub(:warn, ->(message) { messages << message }) do
+      post "/oauth/par", params: fields
+    end
+
+    assert_response :bad_request
+    assert_equal "invalid_request", response.parsed_body.fetch("error")
+    event = messages.map { |message| JSON.parse(message) }.find { |entry| entry["event"] == "oidc.par.rejected" }
+
+    assert event, "expected an oidc.par.rejected log line"
+    data = event.fetch("data")
+
+    assert_equal %w(app invalid_request bad_request), data.values_at("surface", "error", "status")
+    assert_equal "OidcPushedAuthorizationRequestCoordinator::InvalidInput", data.fetch("reason")
+    assert_match(/\Aoidc_pushed_authorization_request_coordinator\.rb:\d+:validate_fields!\z/, data.fetch("raised_in"))
+    assert_not_includes messages.join, fields.fetch("client_assertion")
+    assert_not_includes messages.join, fields.fetch("code_challenge")
+  end
+
   test "PAR accepts only the Base App allowlisted scope" do
     fields = @fields.merge(
       "scope" => "openid profile",

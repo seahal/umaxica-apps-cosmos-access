@@ -1573,6 +1573,9 @@ class BaseAuthAdmissionCoordinator < ApplicationService
 
     def result_root_context_matches?(binding, transaction, token)
       return true if binding.base_token_id == token&.id
+      if binding.base_token_id.nil? && !transaction.consumed?
+        return root_hidden_at_admission?(binding, transaction, token)
+      end
       return false unless token && transaction.consumed?
 
       case transaction
@@ -1586,6 +1589,18 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       else
         false
       end
+    end
+
+    # The Visa root cookie is SameSite=Strict: an authorization reached through a cross-site redirect
+    # is admitted with no visible root, and the same-origin result POST then presents the root the
+    # browser already held. Accept only a root of the actor this authorization authenticated; the
+    # finalizer replaces it instead of issuing another session.
+    def root_hidden_at_admission?(binding, transaction, token)
+      return false unless token
+      return false unless binding.parent_kind == :authorization_transaction
+
+      actor = transaction.actor_ref
+      actor.present? && ActiveSupport::SecurityUtils.secure_compare(token.subject_public_id.to_s, actor)
     end
 
     def validate_step_up_root_context!(binding, token)

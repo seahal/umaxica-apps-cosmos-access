@@ -8,7 +8,9 @@ class DpopProofVerifier
   MAX_PAST_IAT_SECONDS = 60
   MAX_FUTURE_IAT_SECONDS = 30
   MAX_JTI_BYTES = 256
-  MIN_JTI_BYTES = 16
+  # RFC 9449 section 4.2 sets no minimum length; replay detection enforces uniqueness
+  # (adr/dpop-proof-request-binding.md).
+  MIN_JTI_BYTES = 1
   MAX_PROOF_BYTES = 8 * 1024
   MAX_JWK_JSON_BYTES = 8 * 1024
   MIN_RSA_BITS = 2048
@@ -29,14 +31,17 @@ class DpopProofVerifier
   #           access where binding is already enforced by cnf.jkt + ath, and a
   #           write per request would be a hot-path cost. The jti claim is still
   #           required (RFC 9449, section 4.2) but its uniqueness is not tracked.
+  # consume_nonce: false checks a supplied nonce without spending it, for a nonce challenge answered
+  # before the request is otherwise processed (adr/dpop-nonce-challenge-before-client-assertion.md).
   def initialize(proof_jwt:, request_method:, request_uri:, access_token: nil, resource_type: "client",
-                 record_jti: true, require_nonce: false)
+                 record_jti: true, require_nonce: false, consume_nonce: true)
     @proof_jwt = proof_jwt.to_s
     @request_method = request_method.to_s.upcase
     @request_uri = request_uri.to_s
     @access_token = access_token
     @resource_type = resource_type
     @record_jti = record_jti
+    @consume_nonce = consume_nonce
     @require_nonce = require_nonce
   end
 
@@ -150,13 +155,20 @@ class DpopProofVerifier
 
   def verify_nonce(nonce, jkt:, payload:)
     return Result.new(valid: true, error: nil) if nonce.blank?
-    return Result.new(valid: true, error: nil) if DpopNonceService.verify(
-      nonce,
+
+    binding = {
       resource_type: @resource_type,
       jkt:,
       htm: payload.fetch("htm").to_s.upcase,
       htu: normalize_uri(payload.fetch("htu")),
-    )
+    }
+    usable =
+      if @consume_nonce
+        DpopNonceService.verify(nonce, **binding)
+      else
+        DpopNonceService.usable?(nonce, **binding)
+      end
+    return Result.new(valid: true, error: nil) if usable
 
     Result.new(valid: false, error: "nonce_invalid", jkt: jkt)
   end
@@ -208,15 +220,18 @@ class DpopProofVerifier
     false
   end
 
+  # RFC 9449 section 4.3 check 9: htu matches the request URI ignoring query and fragment.
+  # Credentials in the authority are never part of an HTTP request URI, so they stay refused.
   def htu_matches?(htu)
-    parsed_htu = URI.parse(htu)
-    return false if parsed_htu.query.present? || parsed_htu.fragment.present? || parsed_htu.userinfo.present?
+    return false if URI.parse(htu).userinfo.present?
 
     normalize_uri(@request_uri) == normalize_uri(htu)
   rescue URI::Error
     false
   end
 
+  # Drops query and fragment and lowercases scheme and host (RFC 3986 section 6.2.2.1); the path
+  # stays case-sensitive.
   def normalize_uri(uri_string)
     uri = URI.parse(uri_string)
     port_part =
@@ -225,7 +240,7 @@ class DpopProofVerifier
       else
         ""
       end
-    "#{uri.scheme}://#{uri.host}#{port_part}#{uri.path}"
+    "#{uri.scheme.to_s.downcase}://#{uri.host.to_s.downcase}#{port_part}#{uri.path}"
   end
 
   def iat_within_window?(iat)

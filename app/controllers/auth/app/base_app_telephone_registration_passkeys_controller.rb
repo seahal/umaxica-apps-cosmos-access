@@ -4,6 +4,7 @@
 module Auth
   module App
     class BaseAppTelephoneRegistrationPasskeysController < ::ApplicationController
+      include ::RegisteredRpFormTargets
       include ::AuthCeremonySidCookie
       include ::BaseAppEmailRegistrationSession
       include ::BrowserNavigationRequest
@@ -154,7 +155,7 @@ module Auth
         else
           policy.script_src(:none)
         end
-        policy.form_action(:self, OidcIssuer.for_resource_type("client"), JumpRtSurface.return_origin("BASE_APP"))
+        policy.form_action(:self, *oidc_cancellation_form_origins("client"), JumpRtSurface.return_origin("BASE_APP"))
         policy.frame_ancestors(:none)
         policy.base_uri(:none)
         request.content_security_policy = policy

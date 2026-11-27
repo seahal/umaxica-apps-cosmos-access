@@ -56,6 +56,14 @@ class OidcTokenExchangeCoordinator < ApplicationService
       "invalid_request", "grant_type must be 'authorization_code' or 'refresh_token'",
     ) unless valid_grant_type?
     return failure("invalid_request", "token endpoint realm is required") unless expected_realm_configured?
+
+    # RFC 9449 section 8: a nonce challenge asks the client to retry with the same request, so it is
+    # answered before the client assertion jti is consumed
+    # (adr/dpop-nonce-challenge-before-client-assertion.md).
+    if grant_type == "refresh_token"
+      challenge = refresh_dpop_nonce_challenge
+      return challenge if challenge
+    end
     return refuse_client_authentication unless authenticated_client?
 
     if grant_type == "refresh_token"
@@ -335,6 +343,23 @@ class OidcTokenExchangeCoordinator < ApplicationService
 
   def step_up_assertion_claims_present?
     @client_assertion_verification&.step_up_claims_present? || false
+  end
+
+  # Reads the proof without recording its jti or spending its nonce; every other proof failure is
+  # left to validate_refresh_dpop_proof after client authentication, as before.
+  def refresh_dpop_nonce_challenge
+    return if dpop_proof.blank?
+
+    result = DpopProofVerifier.new(
+      proof_jwt: dpop_proof, request_method: request_method, request_uri: token_endpoint_uri.to_s,
+      resource_type: expected_resource_type, record_jti: false, consume_nonce: false,
+    ).call
+    return unless result.error == "nonce_invalid" && result.jkt.present?
+
+    nonce = DpopNonceService.generate(
+      resource_type: expected_resource_type, jkt: result.jkt, htm: request_method, htu: token_endpoint_uri,
+    )
+    failure("use_dpop_nonce", "a fresh DPoP nonce is required", dpop_nonce: nonce)
   end
 
   def validate_refresh_dpop_proof(resource_type)

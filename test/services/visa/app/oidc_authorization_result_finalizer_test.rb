@@ -934,13 +934,21 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
         "nonce" => "stale-refresh-nonce", },
       rotated_private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => rotated_jwk },
     )
+    # RFC 9449 section 8: the nonce challenge asks the client to retry, so it must not consume the
+    # client assertion; the retry below reuses it (adr/dpop-nonce-challenge-before-client-assertion.md).
+    refresh_assertion = OidcClientAssertionJwt.issue(client_id: "base-app-ww", token_url: endpoint)
+    refresh_assertion_jti = JWT.decode(refresh_assertion, nil, false).first.fetch("jti")
     post "/oauth/token", params: refresh_fields.merge(
-      client_assertion: OidcClientAssertionJwt.issue(client_id: "base-app-ww", token_url: endpoint),
+      client_assertion: refresh_assertion,
     ), headers: { "DPoP" => stale_nonce_proof }
 
     assert_response :bad_request
     assert_equal "use_dpop_nonce", response.parsed_body.fetch("error")
-    assert_predicate response.headers["DPoP-Nonce"], :present?
+    assert_not SecurityConsumedJti.exists?(
+      purpose: SecurityConsumedJti::PURPOSES.fetch(:oidc_client_assertion),
+      issuer: "base-app-ww",
+      jti_digest: SecurityConsumedJti.digest_jti(refresh_assertion_jti),
+    )
     refresh_nonce = response.headers.fetch("DPoP-Nonce")
     rotated_proof = JWT.encode(
       { "htm" => "POST",
@@ -951,10 +959,15 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
       rotated_private_key, "PS256", { "typ" => "dpop+jwt", "jwk" => rotated_jwk },
     )
     post "/oauth/token", params: refresh_fields.merge(
-      client_assertion: OidcClientAssertionJwt.issue(client_id: "base-app-ww", token_url: endpoint),
+      client_assertion: refresh_assertion,
     ), headers: { "DPoP" => rotated_proof }
 
     assert_response :ok
+    assert SecurityConsumedJti.exists?(
+      purpose: SecurityConsumedJti::PURPOSES.fetch(:oidc_client_assertion),
+      issuer: "base-app-ww",
+      jti_digest: SecurityConsumedJti.digest_jti(refresh_assertion_jti),
+    )
     assert_equal refresh, response.parsed_body.fetch("refresh_token")
     refreshed_claims, = JWT.decode(response.parsed_body.fetch("access_token"), nil, false)
 

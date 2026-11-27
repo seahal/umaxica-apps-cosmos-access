@@ -41,6 +41,12 @@ module RegisteredRpFormTargets
     request.content_security_policy = policy
   end
 
+  # Sources for an Auth ceremony page whose cancel form posts to Auth, which redirects through
+  # Visa to the relying party's registered callback; every hop must be allowed.
+  def oidc_cancellation_form_origins(realm)
+    [OidcIssuer.for_resource_type(realm), *registered_rp_origins(realm:, uri_kind: :callback)]
+  end
+
   def registered_rp_origins(realm:, uri_kind:)
     origins =
       OidcClientRegistry.client_ids.flat_map do |client_id|

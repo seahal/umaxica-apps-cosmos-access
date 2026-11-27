@@ -27,16 +27,33 @@ class OidcConformanceSuiteClientsTest < ActiveSupport::TestCase
   test "a valid suite alias registers both clients with exact suite callback URIs and FAPI settings" do
     ENV["OIDC_CONFORMANCE_SUITE_ALIAS"] = "umaxica-visa-app"
 
-    %w(oidf-conformance-1 oidf-conformance-2).each do |client_id|
+    {
+      "oidf-conformance-1" => "#{SUITE_BASE}/umaxica-visa-app/callback",
+      "oidf-conformance-2" => "#{SUITE_BASE}/umaxica-visa-app/callback?dummy1=lorem&dummy2=ipsum",
+    }.each do |client_id, callback|
       client = OidcClientRegistry.find!(client_id)
 
-      assert_equal ["#{SUITE_BASE}/umaxica-visa-app/callback"], client.redirect_uris
+      assert_equal [callback], client.redirect_uris
+      assert OidcClientRegistry.valid_redirect_uri?(client_id, callback, resource_type: "client")
       assert_equal ["#{SUITE_BASE}/umaxica-visa-app/post_logout_redirect"], client.post_logout_redirect_uris
       assert_equal "client", client.resource_type
       assert_equal "private_key_jwt", client.registered_token_endpoint_auth_method
       assert_equal "PS256", client.id_token_signed_response_alg
       assert OidcClientRegistry.par_client?(client, resource_type: "client")
       assert_not OidcClientRegistry.valid_redirect_uri?(client_id, "#{SUITE_BASE}/other-alias/callback")
+    end
+  end
+
+  test "each conformance client accepts only its own callback query" do
+    ENV["OIDC_CONFORMANCE_SUITE_ALIAS"] = "umaxica-visa-app"
+    plain = "#{SUITE_BASE}/umaxica-visa-app/callback"
+
+    assert_not OidcClientRegistry.valid_redirect_uri?(
+      "oidf-conformance-1", "#{plain}?dummy1=lorem&dummy2=ipsum",
+      resource_type: "client",
+    )
+    [plain, "#{plain}?dummy1=lorem", "#{plain}?dummy2=ipsum&dummy1=lorem"].each do |other|
+      assert_not OidcClientRegistry.valid_redirect_uri?("oidf-conformance-2", other, resource_type: "client"), other
     end
   end
 

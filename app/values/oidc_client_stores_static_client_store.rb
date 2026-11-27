@@ -23,6 +23,12 @@ module OidcClientStoresStaticClientStore
     "oidf-conformance-1" => "OIDF_CONFORMANCE_1",
     "oidf-conformance-2" => "OIDF_CONFORMANCE_2",
   }.freeze
+  # FAPI 2.0 plans send the second client's callback with this fixed query to check that a
+  # registered query survives the redirect; registration stays an exact match.
+  CONFORMANCE_SUITE_CALLBACK_QUERIES = {
+    "oidf-conformance-1" => "",
+    "oidf-conformance-2" => "?dummy1=lorem&dummy2=ipsum",
+  }.freeze
 
   def conformance_suite_alias
     ENV["OIDC_CONFORMANCE_SUITE_ALIAS"] || Rails.app.creds.option(:OIDC_CONFORMANCE_SUITE_ALIAS)
@@ -41,10 +47,11 @@ module OidcClientStoresStaticClientStore
 
     base = "#{CONFORMANCE_SUITE_ORIGIN}/test/a/#{suite_alias}"
     CONFORMANCE_SUITE_CLIENTS.to_h do |client_id, jwt_namespace|
+      callback = "#{base}/callback#{CONFORMANCE_SUITE_CALLBACK_QUERIES.fetch(client_id)}"
       [
         client_id,
         {
-          redirect_uris_by_realm: { "client" => [validate_registered_redirect_uri!("#{base}/callback")] },
+          redirect_uris_by_realm: { "client" => [validate_registered_redirect_uri!(callback)] },
           post_logout_redirect_uris: [validate_registered_redirect_uri!("#{base}/post_logout_redirect")],
           aud: client_id,
           resource_type: "client",

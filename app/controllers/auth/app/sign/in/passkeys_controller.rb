@@ -6,6 +6,7 @@ module Auth
     module Sign
       module In
         class PasskeysController < ::ApplicationController
+          include ::RegisteredRpFormTargets
           include ::AppSignInEndedResponse
           include ::AuthAdmissionCurfewGate
           include ::AuthCeremonySidCookie
@@ -113,7 +114,7 @@ module Auth
               resource = (passkey_realm == :org) ? "operator" : "client"
               base_surface = ClientAuthCredentialRecordJwt::BASE_SURFACES.fetch(passkey_realm)
               policy.form_action(
-                :self, OidcIssuer.for_resource_type(resource),
+                :self, *oidc_cancellation_form_origins(resource),
                 JumpRtSurface.return_origin(base_surface), *provider_form_origins,
               )
             else

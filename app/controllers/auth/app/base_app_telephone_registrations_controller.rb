@@ -4,6 +4,7 @@
 module Auth
   module App
     class BaseAppTelephoneRegistrationsController < ::ApplicationController
+      include ::RegisteredRpFormTargets
       include ::AuthCeremonySidCookie
       include ::BaseAppEmailRegistrationSession
       include ::RateLimit
@@ -148,7 +149,10 @@ module Auth
             policy.script_src("https://challenges.cloudflare.com")
             policy.frame_ancestors(:none)
             policy.base_uri(:none)
-            policy.form_action(:self, OidcIssuer.for_resource_type("client"), JumpRtSurface.return_origin("BASE_APP"))
+            policy.form_action(
+              :self, *oidc_cancellation_form_origins("client"),
+              JumpRtSurface.return_origin("BASE_APP"),
+            )
           end
       end
 

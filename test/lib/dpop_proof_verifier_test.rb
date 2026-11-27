@@ -294,6 +294,140 @@ module Dpop
       assert_equal "invalid_jwk", result.error
     end
 
+    # RFC 9449 section 4.3 check 9 compares htu with the request URI ignoring query and fragment;
+    # credentials in the authority are never part of an HTTP request URI, so they stay refused.
+    {
+      "query" => "http://example.com/api?foo=bar",
+      "fragment" => "http://example.com/api#frag",
+      "query and fragment" => "http://example.com/api?foo=bar#frag",
+    }.each do |label, htu|
+      test "htu with a #{label} matches the request URI without it" do
+        private_key, jwk = generate_proof_jwk
+        proof = build_proof(private_key, jwk, method: "GET", uri: htu)
+
+        result = DpopProofVerifier.new(
+          proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+        ).call
+
+        assert_predicate result, :valid?
+      end
+    end
+
+    test "htu with userinfo is refused" do
+      private_key, jwk = generate_proof_jwk
+      proof = build_proof(private_key, jwk, method: "GET", uri: "http://user@example.com/api")
+
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_equal "htu_mismatch", result.error
+    end
+
+    test "htu whose path differs only after the query is stripped still mismatches" do
+      private_key, jwk = generate_proof_jwk
+      proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/other?foo=bar")
+
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_equal "htu_mismatch", result.error
+    end
+
+    # RFC 3986 sections 6.2.2.1 and 6.2.3: scheme and host are case-insensitive; the path is not.
+    test "htu scheme and host compare case-insensitively" do
+      private_key, jwk = generate_proof_jwk
+      proof = build_proof(private_key, jwk, method: "GET", uri: "HTTP://EXAMPLE.com/api")
+
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_predicate result, :valid?
+    end
+
+    test "htu path stays case-sensitive" do
+      private_key, jwk = generate_proof_jwk
+      proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/API")
+
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_equal "htu_mismatch", result.error
+    end
+
+    # RFC 9449 sets no minimum jti length; uniqueness is enforced by replay detection.
+    test "jti accepts one byte and two hundred fifty six bytes" do
+      private_key, jwk = generate_proof_jwk
+      [1, 15, 256].each do |size|
+        proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", jti: "j" * size)
+
+        result = DpopProofVerifier.new(
+          proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+        ).call
+
+        assert_predicate result, :valid?, "jti of #{size} bytes"
+      end
+    end
+
+    test "an empty jti is still refused" do
+      private_key, jwk = generate_proof_jwk
+      proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", jti: "")
+
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_equal "missing_jti", result.error
+    end
+
+    test "a short jti is still refused on replay" do
+      private_key, jwk = generate_proof_jwk
+      jti = "short-jti"
+      2.times.map do
+        proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", jti:)
+        DpopProofVerifier.new(
+          proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api", record_jti: true,
+        ).call
+      end => [first, second]
+
+      assert_predicate first, :valid?
+      assert_equal "jti_replay", second.error
+    end
+
+    test "consume_nonce false accepts a live nonce without spending it" do
+      private_key, jwk = generate_proof_jwk
+      jkt = JitSecurityJwtThumbprintCalculator.calculate(jwk.stringify_keys)
+      nonce = DpopNonceService.generate(jkt:, htm: "GET", htu: "http://example.com/api")
+      peek = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", nonce:)
+      spend = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", nonce:)
+
+      peeked = DpopProofVerifier.new(
+        proof_jwt: peek, request_method: "GET", request_uri: "http://example.com/api",
+        record_jti: false, consume_nonce: false,
+      ).call
+      spent = DpopProofVerifier.new(
+        proof_jwt: spend, request_method: "GET", request_uri: "http://example.com/api",
+      ).call
+
+      assert_predicate peeked, :valid?
+      assert_predicate spent, :valid?
+    end
+
+    test "consume_nonce false still reports an unknown nonce" do
+      private_key, jwk = generate_proof_jwk
+      proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", nonce: "unknown-nonce")
+
+      result = DpopProofVerifier.new(
+        proof_jwt: proof, request_method: "GET", request_uri: "http://example.com/api",
+        record_jti: false, consume_nonce: false,
+      ).call
+
+      assert_equal "nonce_invalid", result.error
+    end
+
     test "DPoP refuses a jti larger than the configured limit" do
       private_key, jwk = generate_proof_jwk
       proof = build_proof(private_key, jwk, method: "GET", uri: "http://example.com/api", jti: "x" * 257)

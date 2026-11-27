@@ -47,7 +47,9 @@ counts as a UMAXICA surface versus an external RP.
    so those plans cannot run without a registered client. The registration is limited to two
    clients (`oidf-conformance-1`, `oidf-conformance-2`), Visa App realm, `private_key_jwt`, PAR and
    DPoP as for every client, with exact redirect and post-logout URIs under the configured suite
-   alias. It exists only while `OIDC_CONFORMANCE_SUITE_ALIAS` is set, and setting it in production
+   alias. The second client's redirect URI carries the fixed query `?dummy1=lorem&dummy2=ipsum`,
+   because FAPI 2.0 plans use it to check that a registered query survives the redirect; it is still
+   matched exactly. It exists only while `OIDC_CONFORMANCE_SUITE_ALIAS` is set, and setting it in production
    stops the boot. This does not admit any other external RP and does not change decisions 1-5 for
    production.
 

@@ -4,6 +4,7 @@
 module Auth
   module App
     class BaseAppEmailRegistrationPasskeysController < ::ApplicationController
+      include ::RegisteredRpFormTargets
       include ::AuthCeremonySidCookie
       include ::BaseAppEmailRegistrationSession
       include ::BrowserNavigationRequest
@@ -66,7 +67,7 @@ module Auth
         policy = request.content_security_policy.clone
         policy.script_src(:none)
         policy.form_action(
-          :self, base_origin, OidcIssuer.for_resource_type("client"),
+          :self, base_origin, *oidc_cancellation_form_origins("client"),
           Rails.configuration.x.boot_config.fetch(:jump).origin,
         )
         policy.frame_ancestors(:none)

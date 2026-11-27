@@ -38,6 +38,17 @@ module DpopProofStateable
       nonce
     end
 
+    # Reports whether consume_nonce! would succeed now, without spending the nonce.
+    def nonce_usable?(nonce, jkt:, htm:, htu:, now: nil)
+      return false if nonce.blank?
+
+      ActiveRecord::Base.connected_to(role: :writing) do
+        active_at(now || database_now).exists?(
+          nonce: nonce, nonce_used_at: nil, jkt: jkt.to_s, htm: htm.to_s.upcase, htu: htu.to_s,
+        )
+      end
+    end
+
     def consume_nonce!(nonce, jkt:, htm:, htu:, now: nil)
       return false if nonce.blank?
 

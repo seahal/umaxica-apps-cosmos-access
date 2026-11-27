@@ -232,3 +232,27 @@ Correction: the Consequences statement "com and org Base OIDC resume enforce the
 with no Base limitation ceremony on those surfaces, a full limit is refused with `403`" is stale.
 `Base::Com::Sign::In::LimitationsController` and `Base::Org::Sign::In::LimitationsController`
 provide the same ceremony as app.
+
+## Hidden-root amendment (2026-11-27)
+
+Status: Accepted by the user in conversation on 2026-11-27 (conformance finding F7,
+`evidence/2026-11-25-oidf-conformance-run-K7Q2.md`).
+
+The Visa root cookie is `SameSite=Strict`. An APP OIDC authorization that reaches Visa through a
+cross-site redirect (an external RP, then the identity provider's return) is admitted and shows its
+session-limit resolution with no visible root, while the same-origin resolution POST presents the
+root the browser already held. Refusing that root ended every such sign-in at the limit with
+"このログインは終了しました".
+
+Decision:
+
+- When the admission binding recorded no root and the authorization is not yet consumed, a root
+  presented at result acceptance is accepted only if it belongs to the actor the authorization
+  authenticated. A root of another actor, or any root before an actor is recorded, is still refused.
+  The browser-nonce check is unchanged.
+- On the resolution continuation, a visible root of the same actor is replaced through the existing
+  re-authentication replacement instead of issuing a new root. The actor's session count does not
+  grow, so the selection made for a new session is not applied and no other session is stopped.
+  Cancellation with such a root still cancels and leaves the root untouched.
+- This does not change cookie attributes, cooldown, the waiting-slot rules or the establishment
+  point.
