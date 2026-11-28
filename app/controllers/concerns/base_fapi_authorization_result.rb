@@ -30,12 +30,12 @@ module BaseFapiAuthorizationResult
       transaction_ref: transaction.transaction_id, expected_intent: transaction.intent,
     )
     result_consumed = true
-    finalized = Visa::App::OidcAuthorizationResultFinalizer.call!(
+    finalized = VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction:, binding:, result_payload: payload, current_root: current_session,
     )
 
     redirect_completed_base_authorization(transaction, finalized)
-  rescue Visa::App::OidcAuthorizationResultFinalizer::Refused
+  rescue VisaAppOidcAuthorizationResultFinalizer::Refused
     return render_invalid unless result_consumed && transaction && trusted_callback?(transaction)
 
     redirect_to(
@@ -136,7 +136,7 @@ module BaseFapiAuthorizationResult
 
   def set_root_cookies!(finalized)
     root = finalized.root_token
-    issue_dbsc_registration_header_for(root, issue_challenge: true)
+    issue_dbsc_registration_header_for(root)
     service = AuthenticationCookieService.new(cookies, request)
     options = service.auth_cookie_options
     cookies[AuthenticationCookieName.access] = options.merge(

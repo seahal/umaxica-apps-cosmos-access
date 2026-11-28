@@ -55,37 +55,4 @@ class WorkflowResultContractTest < ActiveSupport::TestCase
     assert_not_predicate blocked, :expired?
     assert_raises(FlowConfigurationError) { blocked.value! }
   end
-
-  test "sign-in participants require strict boolean lifecycle evidence" do
-    item = SignInParticipantItem.new(key: "mfa", blocking: true, cleared: true, message: "Complete MFA")
-
-    assert_predicate item, :blocking?
-    assert_predicate item, :cleared?
-    assert_equal :mfa, item.key
-    assert_equal "Complete MFA", item.message
-
-    malformed = SignInParticipantItem.new(key: "guardrail", blocking: "true", cleared: 1)
-
-    assert_not_predicate malformed, :blocking?
-    assert_not_predicate malformed, :cleared?
-  end
-
-  test "sign-up results classify outcomes and normalize cleanup requirements" do
-    ticket = Struct.new(:step).new("checkpoint")
-    success = SignUpResult.build(status: "advanced", ticket:, cleanup_required: "required", errors: "notice")
-
-    assert_predicate success, :success?
-    assert_not_predicate success, :failure?
-    assert_predicate success, :cleanup_required?
-    assert_equal :advanced, success.status
-    assert_equal "checkpoint", success.step
-    assert_equal ["notice"], success.errors
-
-    failure = SignUpResult.build(status: :blocked)
-
-    assert_not_predicate failure, :success?
-    assert_predicate failure, :failure?
-    assert_not_predicate failure, :cleanup_required?
-    assert_raises(ArgumentError) { SignUpResult.build(status: :unknown) }
-  end
 end

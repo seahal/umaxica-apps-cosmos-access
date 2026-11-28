@@ -19,7 +19,7 @@ class IdentityAuthorityInversionGuardTest < ActiveSupport::TestCase
     assert_source_excludes source, "resource :out, only: %i(new edit create destroy)"
   end
 
-  test "route sources use noun lifecycle resources for edge and preference routes" do
+  test "route sources use noun lifecycle resources for browser authority routes" do
     auth_routes = file_content("config/routes/auth.rb")
     visa_routes = Rails.root.join("config/routes/visa.rb").read.gsub(/\s+/, " ").strip
 
@@ -27,9 +27,8 @@ class IdentityAuthorityInversionGuardTest < ActiveSupport::TestCase
 
     assert_source_excludes auth_routes, 'path: "check", controller: :checks'
     # Root-cookie transport and token lifecycle belong to Visa as the OP authority.
-    assert_includes visa_routes, 'resource :status, only: :show, path: "check", controller: :checks'
-    assert_includes visa_routes, "resource :dbsc, only: :create"
-    assert_includes visa_routes, "resource :refresh, only: :create"
+    assert_not_includes visa_routes, "namespace :edge"
+    assert_includes visa_routes, "namespace :dbsc do resource :session, only: :create end"
     assert_source_includes auth_routes,
                            'resource :registration, only: :show, path: "up", ' \
                            "controller: :ups, as: :up"

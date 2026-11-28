@@ -9,16 +9,16 @@
   <%= javascript_include_tag "auth/webauthn/entry", type: "module", host: ->(_path) { nil }, nonce: false %>
 </head>
 <body>
+  <%= render "auth/app/sign/mark" %>
   <main class="auth-app-main">
     <div class="auth-app-page">
       <header>
-        <%= render "auth/app/sign/mark" %>
         <h1><%= t("sign.app.authentication.passkey.registration.title") %></h1>
         <p class="auth-app-description"><%= t("sign.app.authentication.passkey.registration.telephone_description") %></p>
       </header>
       <div class="auth-app-body"
            data-webauthn-mode="attestation"
-           data-webauthn-options-url="<%= auth_app_sign_up_check_telephone_passkey_path %>"
+           data-webauthn-options-url="<%= auth_app_sign_up_requirements_telephone_passkey_path %>"
            data-webauthn-message-already-registered="<%= t("sign.app.authentication.passkey.registration.already_registered") %>"
            data-webauthn-message-cancelled="<%= t("sign.app.authentication.passkey.registration.cancelled") %>"
            data-webauthn-message-checking="<%= t("sign.app.authentication.passkey.registration.checking") %>"
@@ -30,7 +30,7 @@
         <button id="begin-passkey" class="auth-app-primary" type="button"
                 data-webauthn-begin><%= t("sign.app.authentication.passkey.registration.begin") %></button>
         <p id="passkey-status" role="status" aria-live="polite" data-webauthn-status></p>
-        <form method="post" action="<%= auth_app_sign_up_check_telephone_passkey_path %>"
+        <form method="post" action="<%= auth_app_sign_up_requirements_telephone_passkey_path %>"
               data-webauthn-submit="form">
           <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
           <%= hidden_field_tag :_method, "patch" %>
@@ -40,7 +40,7 @@
             <%= t("sign.app.authentication.passkey.registration.submit") %>
           </button>
         </form>
-        <%= render "auth/app/sign/cancel", path: auth_app_sign_up_check_telephone_passkey_path, method: :delete %>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_up_requirements_telephone_passkey_path, method: :delete %>
       </div>
     </div>
   </main>

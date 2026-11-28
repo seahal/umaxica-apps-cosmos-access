@@ -62,7 +62,7 @@ STDOUT.write(["auth_sid", raw_sid, issuance.reference].join(9.chr) + 10.chr)
     },
   ]);
 
-  const entry = new URL("/ceremony_bindings", railsOrigin);
+  const entry = new URL("/ceremony", railsOrigin);
   entry.searchParams.set("entry_ref", entryRef!);
   entry.searchParams.set("ri", "jp");
   await page.goto(entry.href);
@@ -83,9 +83,12 @@ test("browser Back and Forward preserve the active App email OTP without resendi
   await expect(consent).toBeChecked();
   await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue("e2e-turnstile");
   const emailEntryUrl = page.url();
-  const otpStep = page.waitForURL((url) => url.pathname.includes("/sign/up/check/email/otp"), {
-    waitUntil: "domcontentloaded",
-  });
+  const otpStep = page.waitForURL(
+    (url) => url.pathname.includes("/sign/up/requirements/email/otp"),
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
   await page.getByRole("button", { name: "確認コードを送信" }).click();
   await otpStep;
   await expect(page.locator('input[name="otp_code"]')).toBeVisible();

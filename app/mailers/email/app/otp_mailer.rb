@@ -26,7 +26,7 @@ module Email::App
         to: params[:email_address],
         subject: otp_subject,
       )
-      OtpSmtpDelivery.wrap!(message)
+      OtpSmtpDelivery.wrap!(message, smtp_options: Rails.configuration.x.development_app_otp_smtp)
     end
 
     private

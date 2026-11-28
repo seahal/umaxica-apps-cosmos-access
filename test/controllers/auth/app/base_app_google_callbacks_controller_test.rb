@@ -13,7 +13,7 @@ class Auth::App::BaseAppGoogleCallbacksControllerTest < ActionController::TestCa
         get :show, params: { provider: }
 
         assert_response :see_other
-        assert_redirected_to "/sign/up/check/#{provider}/confirmation"
+        assert_redirected_to "/sign/up/requirements/#{provider}/confirmation"
         assert_nil session[key]
         registration = session.fetch(BaseAppEmailRegistrationSession::SESSION_KEY)
         candidate = IdentitySocialCeremonyCandidateStore.fetch!(registration.fetch("candidate_ref"))

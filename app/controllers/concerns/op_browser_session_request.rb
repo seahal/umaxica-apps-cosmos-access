@@ -34,14 +34,32 @@ module OpBrowserSessionRequest
   def current_session
     return @current_session if defined?(@current_session)
 
-    result = OpBrowserSessionResolver.call(
-      access_token: extract_access_token(AuthenticationCookieName.access), request_host: request.host,
+    result = resolve_op_browser_session(extract_access_token(AuthenticationCookieName.access))
+    if result.failure_reason == :missing_access_token && browser_refresh_cookie_present?
+      credentials = refresh_access_token(cookies[AuthenticationCookieName.refresh])
+      result =
+        if credentials
+          resolve_op_browser_session(credentials.fetch(:access_token))
+        else
+          OpBrowserSessionResolver::Result.new(root: nil, payload: nil, failure_reason: :invalid_refresh_token)
+        end
+    end
+    @op_browser_session_failure_reason = result.failure_reason
+    @current_session = result.root
+  end
+
+  def resolve_op_browser_session(access_token)
+    OpBrowserSessionResolver.call(
+      access_token: access_token, request_host: request.host,
       resource_type: resource_type, allow_expired: allow_expired_session_access?,
       authorization_scheme: request.authorization.to_s.split.first,
       dpop_proof: request.headers["DPoP"], request_method: request.request_method, request_uri: request.original_url,
     )
-    @op_browser_session_failure_reason = result.failure_reason
-    @current_session = result.root
+  end
+
+  def browser_refresh_cookie_present?
+    AuthAuthorizationHeader.access_token(request).blank? &&
+      cookies[AuthenticationCookieName.refresh].present?
   end
 
   def logged_in? = current_session.present?
@@ -75,26 +93,6 @@ module OpBrowserSessionRequest
     set_dbsc_cookie!(secret, expires_at: expires_at)
   end
 
-  def dbsc_payload_for(root)
-    return unless root
-
-    {
-      binding_method: root.binding_method_dbsc? ? "dbsc" : (root.binding_method_legacy? ? "legacy" : "nothing"),
-      status: root.dbsc_status_active? ? "active" : dbsc_unbound_status(root),
-      session_id: root.dbsc_session_id,
-      registration_url: token_dbsc_path,
-      verification_url: token_dbsc_path,
-    }
-  end
-
-  def dbsc_unbound_status(root)
-    return "pending" if root.dbsc_status_pending?
-    return "failed" if root.dbsc_status_failed?
-    return "revoke" if root.dbsc_status_revoke?
-
-    "nothing"
-  end
-
   def issue_dbsc_challenge_for!(root, purpose:)
     ActiveRecord::Base.connected_to(role: :writing) do
       root.with_lock do
@@ -109,16 +107,11 @@ module OpBrowserSessionRequest
     end
   end
 
-  def issue_dbsc_registration_header_for(root, issue_challenge: false)
+  def issue_dbsc_registration_header_for(root)
     return unless root
     return if root.binding_method_dbsc?
 
-    registration =
-      if issue_challenge
-        issue_dbsc_challenge_for!(root, purpose: "registration")
-      else
-        root.dbsc_challenges.find_by(purpose: "registration")
-      end
+    registration = issue_dbsc_challenge_for!(root, purpose: "registration")
     return unless registration && Time.current < registration.expires_at
 
     challenge = registration.challenge
@@ -154,8 +147,7 @@ module OpBrowserSessionRequest
       return nil
     end
     install_browser_refresh_cookies(result, credentials)
-    @current_session = result.token
-    issue_dbsc_registration_header_for(result.token, issue_challenge: true)
+    issue_dbsc_registration_header_for(result.token)
     credentials
   rescue RefreshRefused => e
     OpAuthorityStopCommitter.stop_root(
@@ -177,10 +169,6 @@ module OpBrowserSessionRequest
       value: result.refresh_token, expires: result.token.absolute_session_expiry,
     )
   end
-
-  def refresh_failure_status = :unauthorized
-
-  def refresh_failure_code = "invalid_refresh_token"
 
   def record_browser_refresh_effects(root, network:)
     payload = browser_risk_payload(root).merge(
@@ -257,6 +245,6 @@ module OpBrowserSessionRequest
     )
     raise RuntimeError, "browser access token signing failed" if token.blank?
 
-    { access_token: token, access_expires_at: expires_at, dbsc: dbsc_payload_for(root) }
+    { access_token: token, access_expires_at: expires_at }
   end
 end

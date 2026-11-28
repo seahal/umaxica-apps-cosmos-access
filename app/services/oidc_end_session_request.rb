@@ -64,8 +64,8 @@ class OidcEndSessionRequest < ApplicationService
       return invalid_request("post_logout_redirect_uri is invalid")
     end
 
-    # The verified sid identifies a grant; Visa must bind that grant to the current device before
-    # staging a request. Signature validation alone does not authorize a browser to stop it.
+    # The verified sid identifies a grant. Visa must bind it to the current device before stopping
+    # authority. Signature validation alone does not authorize a browser to stop it.
     success(
       source: SOURCE_ID_TOKEN_HINT,
       client: client,

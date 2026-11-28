@@ -9,7 +9,10 @@ class OpAuthorityStopPurgerTest < ActiveSupport::TestCase
   setup do
     @principal_public_id = PublicId.generate
     @device = ClientDeviceSession.create!(subject_public_id: @principal_public_id)
-    @root = ClientToken.create!(authentication_epoch: 0, device_session: @device, subject_public_id: @device.subject_public_id)
+    @root = ClientToken.create!(
+      authentication_epoch: 0, device_session: @device,
+      subject_public_id: @device.subject_public_id,
+    )
     @grant = OpAppGrant.create!(
       authentication_epoch: 0,
       client_token_id: @root.id, device_session_id: @root.device_session_id,

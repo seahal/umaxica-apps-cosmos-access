@@ -3,7 +3,7 @@
 require "test_helper"
 
 class Visa::App::Sign::In::ResolutionsControllerTest < ActionDispatch::IntegrationTest
-  Finalizer = Visa::App::OidcAuthorizationResultFinalizer
+  Finalizer = VisaAppOidcAuthorizationResultFinalizer
   TRANSACTION = "a" * 21
 
   setup do
@@ -125,7 +125,8 @@ class Visa::App::Sign::In::ResolutionsControllerTest < ActionDispatch::Integrati
     assert_select "input[type=checkbox][name='sessions[]']", 0
     assert_select "form[data-turbo]", 0
     assert_select "form input[name='_method'][value='delete']", 1
-    assert_select ".auth-app-actions.is-stacked > input[type=submit] + button[popovertarget]", 1
+    assert_select ".auth-app-submit > input[type=submit]", 1
+    assert_select ".auth-app-cancel > button[popovertarget=auth-app-cancel-confirm]", 1
     assert_select "script", 1
     assert_not_includes response.body, choice.public_id
   end

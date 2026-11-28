@@ -20,9 +20,9 @@ log or job payload.
 The RP redirects to Visa with the registered `client_id`, exact registered
 `post_logout_redirect_uri` and `state`; it does not need to persist or send an ID Token hint. This
 starts the independent OP-wide confirmation. If the browser has no usable Visa session, Visa changes
-no authority and returns through Jump to that registered RP completion. With an active Visa session,
-the user can confirm stopping the OP device or leave it active. Either outcome leaves the initiating
-RP locally signed out. Other RP sessions are not copied or stopped by the local logout.
+no authority and returns directly to that registered RP completion. With an active Visa session, the
+user can confirm stopping the OP device or leave it active. Either outcome leaves the initiating RP
+locally signed out. Other RP sessions are not copied or stopped by the local logout.
 
 The local RP logout controllers described in earlier implementation evidence were removed with the
 surface reset. This sequence remains the contract for external RP implementations; it does not
@@ -30,36 +30,40 @@ establish that an RP callback, logout launcher or shared-role authentication pat
 
 ## OP request and confirmation
 
-Visa accepts GET and POST end-session requests without changing authority. It verifies the hint's
-signature, issuer, audience, type and not-before time; expiration alone does not reject a hint. The
-client and return URI must match the realm's registration. The hint `sid` identifies an RP grant;
-Visa resolves that grant and requires its root to belong to the browser's current Visa device
-session. A verified hint without that session or with a foreign grant is refused with 403. Invalid
-requests show a localized generic message in HTML; JSON retains the protocol error details. Without
-a hint Visa may still validate a supplied `client_id` and exact registered return URI. If the
-browser has no usable OP session, Visa stages nothing and returns through Jump to that URI with the
-original `state`; without a usable return it renders an already-signed-out page. With a usable OP
-session, Visa stages the current device for its independent confirmation. An ID Token hint is not
-required to select or revoke the initiating RP session.
+Visa accepts GET and POST end-session requests without changing authority. Because Visa root cookies
+are `SameSite=Strict`, cross-site `GET` requests from external RPs do not carry the OP session
+cookie. At APP entry, Visa verifies the hint's signature, issuer, audience, type and not-before time
+(expiration alone does not reject a hint) and checks that the client and return URI match the
+realm's registration. Invalid requests show a localized generic message in HTML; JSON retains the
+protocol error details. Without a hint, Visa validates any supplied `client_id` and exact registered
+return URI. GET does not refresh credentials. ORG retains entry-time device and hint binding.
 
-A valid request stores the device and resolved grant in the Visa browser session and presents a
-confirmation. The session carries one pending request: a repeated request with the same resolved
-client, grant, return URI, OIDC `state`, `ui_locales` and legacy return-region claim can resume it,
-while a canonical GET with only `ri` and optional `lx` can render the stored confirmation after its
-redirect. A distinct protocol request in that browser session receives 403 and does not replace the
-pending request. This keeps a second tab from silently using the first tab's return context. The
-CSRF-protected confirmation POST rechecks the device. A changed device is refused; an
-already-revoked device is reported as already signed out. A valid confirmation stops every root row
-of that device's rotation lineage, writes one root stop per row, stops their grants and revokes the
-device. Other device sessions remain active.
+A valid APP request stores the validated request metadata (source, client, hint `sid`/`sub` when
+present, return URI, OIDC `state`, `ui_locales`, legacy return-region claim, and same-site device
+context when visible) in the encrypted Visa Rails session (`SameSite=Lax`) and presents a
+confirmation. The session carries one pending request: a repeated request with the same validated
+context can resume it, while a canonical GET with only `ri` and optional `lx` can render the stored
+confirmation after its redirect. A distinct protocol request in that browser session receives 403
+and does not replace the pending request. This keeps a second tab from silently using the first
+tab's return context.
+
+The same-origin, CSRF-protected confirmation POST receives the `SameSite=Strict` Visa root cookie,
+resolves the current Visa device session, and performs the authoritative checks. For a hinted
+request, Visa resolves the grant from the hint `sid` and requires it to belong to the browser's
+current Visa device session and subject; a missing OP session or a foreign grant is refused
+with 403. For a no-hint request without a usable OP session, Visa makes no authority change and
+returns directly to the validated return URI with the original `state` (or renders an
+already-signed-out page without a usable return). When a device was already bound at same-site
+entry, a changed device is refused and an already-revoked device is reported as already signed out.
+A valid confirmation stops every root row of that device's rotation lineage, writes one root stop
+per row, stops their grants and revokes the device. Other device sessions remain active.
 
 A rolled-back stop retains Visa cookies and the pending request and returns an error. An unknown
 commit returns 503 while preserving them; retry rechecks the same device. Once the stop is known
-committed, Visa clears its cookies and session. It redirects through Jump to the validated
-registered RP return with the original state, including a no-hint request, or to its own one-use
-completion page when there is no usable return. If notice storage or redirect construction fails
-after commit, Visa renders its signed-out page directly. The browser response does not wait for
-Back-Channel Logout delivery.
+committed, Visa clears its cookies and session. It redirects directly to the validated registered RP
+return with the original state, including a no-hint request, or to its own one-use completion page
+when there is no usable return. If notice storage fails after commit, Visa renders its signed-out
+page directly. The browser response does not wait for Back-Channel Logout delivery.
 
 ## Completion and Back-Channel Logout
 

@@ -3,6 +3,11 @@
 require "test_helper"
 
 class Auth::App::Sign::In::SecretsControllerTest < ActionController::TestCase
+  # Stands in for an unreachable Valkey: RedisCacheStore swallows the error and answers nil.
+  class UnreachableCounter
+    def increment(*, **) = nil
+  end
+
   ProofClient =
     Struct.new(:result, :requests) do
       def call(operation:, attributes:)
@@ -104,5 +109,36 @@ class Auth::App::Sign::In::SecretsControllerTest < ActionController::TestCase
         end
       end
     end
+  end
+
+  test "an unreachable rate-limit counter refuses the Secret with 503 before verification" do
+    @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
+    @request.env["HTTPS"] = "on"
+    binding, ceremony, = AuthAdmissionTestFactory.admit!
+    session[BaseFapiAuthAdmission::SESSION_KEY] = binding.entry_ref
+    Flipper.enable(:sign_in_available_app)
+    client = ProofClient.new(nil, [])
+    input = AppSignInPageBindingValue.parameters(session).merge(
+      "identifier_type" => "email", "email" => "fixture@example.test", "secret" => SecureRandom.base58(32),
+      "cf-turnstile-response" => "fixture-challenge",
+    )
+
+    @controller.stub(:registration_auth_session, ceremony) do
+      BaseAuthAdmissionCoordinator.stub(:find_admission_binding!, binding) do
+        BaseAuthAdmissionCoordinator.stub(:validate_switch_request!, nil) do
+          ClientAuthApiClient.stub(:new, -> { client }) do
+            TurnstileVerifierStub.stub(:verify_for_ceremony, { "success" => true }) do
+              Rails.configuration.x.rate_limit.fetch(:store).with(UnreachableCounter.new) do
+                post :create, params: input
+              end
+            end
+          end
+        end
+      end
+    end
+
+    assert_response :service_unavailable
+    assert_empty client.requests
+    assert_nil ceremony.reload.authentication_method
   end
 end

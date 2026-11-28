@@ -1,2 +1,2 @@
-<%# Service mark. An image, never a link: Access ceremonies have no home page. %>
-<div class="auth-app-mark" role="img" aria-label="<%= ENV.fetch("BRAND_NAME") %>"><%= ENV.fetch("BRAND_NAME").first %></div>
+<%# Text-only wordmark in a fixed-height bar above the ceremony column. Not a link: Access ceremonies have no home page. A graphic mark is not used because it broke the responsive layout (docs/backlog/2026-11-27-access-ceremony-design.md). %>
+<div class="auth-app-bar"><span class="auth-app-wordmark" role="img" aria-label="<%= ENV.fetch("BRAND_NAME") %>"><%= ENV.fetch("BRAND_NAME").upcase %></span></div>

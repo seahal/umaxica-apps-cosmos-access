@@ -2,7 +2,6 @@
 # frozen_string_literal: true
 
 class Visa::Org::Dbsc::SessionsController < Visa::Org::AuthorityController
-  include SignEdgeV0JsonApi
   include SignDbscRegistrationEndpoint
 
   AUTHENTICATION_MODE = :deny_all

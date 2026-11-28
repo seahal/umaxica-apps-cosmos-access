@@ -43,4 +43,4 @@ stage.
   popover holds the existing cancellation POST (`button_to`) and a "continue" action that closes it.
   No JavaScript is added; a browser without popover support falls back to today's direct POST. This
   is one shared cancel partial used by every screen that offers cancel.
-- [`2026-11-10-access-centered-ceremony-layout.md`](2026-11-10-access-centered-ceremony-layout.md)
+- [`2026-11-27-access-ceremony-design.md`](2026-11-27-access-ceremony-design.md)

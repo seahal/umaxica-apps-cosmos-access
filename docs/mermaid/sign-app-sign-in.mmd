@@ -16,27 +16,27 @@ stateDiagram-v2
   state primary_route <<choice>>
   primary_route --> MFA_PENDING: MFA required
   primary_route --> SESSION_LIMIT_PENDING: session limit must resolve
-  primary_route --> GUARDRAIL_PENDING: otherwise
+  primary_route --> ELIGIBILITY_PENDING: otherwise
 
   MFA_PENDING --> mfa_route: MFA accepted
   MFA_PENDING --> FAILED: unrecoverable MFA failure
 
   state mfa_route <<choice>>
   mfa_route --> SESSION_LIMIT_PENDING: session limit must resolve
-  mfa_route --> GUARDRAIL_PENDING: otherwise
+  mfa_route --> ELIGIBILITY_PENDING: otherwise
 
-  SESSION_LIMIT_PENDING --> GUARDRAIL_PENDING: session limit resolved
+  SESSION_LIMIT_PENDING --> ELIGIBILITY_PENDING: session limit resolved
   SESSION_LIMIT_PENDING --> FAILED: session limit rejected
 
-  GUARDRAIL_PENDING --> CHECKPOINT_PENDING: guardrail cleared
-  GUARDRAIL_PENDING --> FAILED: guardrail blocks continuation
+  ELIGIBILITY_PENDING --> REQUIREMENTS_PENDING: eligibility cleared
+  ELIGIBILITY_PENDING --> FAILED: eligibility blocks continuation
 
-  CHECKPOINT_PENDING --> checkpoint_route: checkpoint cleared
-  CHECKPOINT_PENDING --> FAILED: unrecoverable checkpoint failure
+  REQUIREMENTS_PENDING --> requirements_route: requirements cleared
+  REQUIREMENTS_PENDING --> FAILED: unrecoverable requirements failure
 
-  state checkpoint_route <<choice>>
-  checkpoint_route --> SELECTOR_PENDING: selector required
-  checkpoint_route --> SESSION_ISSUANCE_PENDING: selector not required
+  state requirements_route <<choice>>
+  requirements_route --> SELECTOR_PENDING: selector required
+  requirements_route --> SESSION_ISSUANCE_PENDING: selector not required
 
   SELECTOR_PENDING --> SESSION_ISSUANCE_PENDING: activation selected
   SELECTOR_PENDING --> FAILED: selector rejected
@@ -47,15 +47,15 @@ stateDiagram-v2
   PRIMARY_PENDING --> CANCELLED: user cancels
   MFA_PENDING --> CANCELLED: user cancels
   SESSION_LIMIT_PENDING --> CANCELLED: user cancels
-  GUARDRAIL_PENDING --> CANCELLED: user cancels
-  CHECKPOINT_PENDING --> CANCELLED: user cancels
+  ELIGIBILITY_PENDING --> CANCELLED: user cancels
+  REQUIREMENTS_PENDING --> CANCELLED: user cancels
   SELECTOR_PENDING --> CANCELLED: user cancels
 
   PRIMARY_PENDING --> EXPIRED: cycle TTL expires
   MFA_PENDING --> EXPIRED: cycle TTL expires
   SESSION_LIMIT_PENDING --> EXPIRED: cycle TTL expires
-  GUARDRAIL_PENDING --> EXPIRED: cycle TTL expires
-  CHECKPOINT_PENDING --> EXPIRED: cycle TTL expires
+  ELIGIBILITY_PENDING --> EXPIRED: cycle TTL expires
+  REQUIREMENTS_PENDING --> EXPIRED: cycle TTL expires
   SELECTOR_PENDING --> EXPIRED: cycle TTL expires
 
   note right of COMPLETED

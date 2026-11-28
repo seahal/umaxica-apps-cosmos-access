@@ -71,8 +71,8 @@ class AccessPersonalResponseCacheControlTest < ActionDispatch::IntegrationTest
   test "Rails rejects malformed ceremony parameters with no-store before the controller" do
     https!
     hosts = {
-      "PUBLIC_AUTH_SERVICE_URL" => %w(/sign/in /sign/up /ceremony_bindings),
-      "PUBLIC_AUTH_STAFF_URL" => %w(/sign/in /sign/up /ceremony_bindings),
+      "PUBLIC_AUTH_SERVICE_URL" => %w(/sign/in /sign/up /ceremony),
+      "PUBLIC_AUTH_STAFF_URL" => %w(/sign/in /sign/up /ceremony),
       "PUBLIC_VISA_SERVICE_URL" => %w(/oauth/authorize /oidc/result /sign/in/resolution),
       "PUBLIC_VISA_STAFF_URL" => %w(/oauth/authorize /oidc/result /sign/in/limitation),
     }

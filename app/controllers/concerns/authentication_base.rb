@@ -53,7 +53,7 @@ module AuthenticationBase
       %i(bare deny_all guest private open)
     end
 
-    # --- Skip guardrails ---
+    # --- Skip checks ---
     # Disallow removing enforce_op_boundary_mode! via skip_before_action.
     def skip_before_action(*filters, **options)
       # Note: In Ruby 4.0+/Rails 8+, some callers pass Hash as positional argument

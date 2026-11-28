@@ -8,10 +8,10 @@
   <%= auth_ceremony_history(:app) %>
 </head>
 <body>
+  <%= render "auth/app/sign/mark" %>
   <main class="auth-app-main">
     <div class="auth-app-page">
       <header>
-        <%= render "auth/app/sign/mark" %>
         <h1><%= t("sign.step_up_totp.title") %></h1>
         <p class="auth-app-description"><%= t("sign.step_up.description") %></p>
       </header>

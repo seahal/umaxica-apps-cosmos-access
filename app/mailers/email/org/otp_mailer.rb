@@ -20,7 +20,7 @@ module Email::Org
         to: params[:email_address],
         subject: I18n.t("mail.email.org.otp_mailer.create.subject"),
       )
-      OtpSmtpDelivery.wrap!(message)
+      OtpSmtpDelivery.wrap!(message, smtp_options: Rails.configuration.x.development_org_otp_smtp)
     end
 
     private

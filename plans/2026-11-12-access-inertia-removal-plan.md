@@ -23,9 +23,8 @@ its own evidence record. No commit unless the owner asks.
   the only allowed third-party script; any other third-party script fails the test.
 - Every ceremony response sends `Cache-Control: no-store`; nothing sensitive in URLs; back, forward
   and reload are verified per ceremony (ADR amendment of 2026-11-10).
-- Screens use the centered ceremony layout
-  (`docs/backlog/2026-11-10-access-centered-ceremony-layout.md`): build it once in batch 0 and use
-  it for every converted screen.
+- Screens use the centered ceremony layout (`docs/backlog/2026-11-27-access-ceremony-design.md`):
+  build it once in batch 0 and use it for every converted screen.
 - Deletion, not a compatibility layer: when a screen is converted, its Inertia page, props and tests
   are removed in the same batch.
 

@@ -7,10 +7,10 @@ user-facing view and screen.
 
 Every user-facing view and screen **MUST** be server-rendered ERB with Rails form helpers and
 ordinary requests. Inertia, React and Vite-rendered screens **MUST NOT** be added
-(`adr/cosmos-identity-without-inertia.md`). Turbo, Stimulus and other Hotwire
-libraries **MUST NOT** be added or extended (`adr/access-without-hotwire.md`); remaining uses are
-removal-only. Where a ceremony needs a browser API such as WebAuthn, use plain ES modules served by
-Propshaft as external files, with no inline scripts or inline event handlers.
+(`adr/cosmos-identity-without-inertia.md`). Turbo, Stimulus and other Hotwire libraries **MUST NOT**
+be added or extended (`adr/access-without-hotwire.md`); remaining uses are removal-only. Where a
+ceremony needs a browser API such as WebAuthn, use plain ES modules served by Propshaft as external
+files, with no inline scripts or inline event handlers.
 
 Why: ceremony data must not survive in browser history, and server-rendered requests keep
 authentication decisions and session changes on their owning Rails surfaces.
@@ -19,23 +19,23 @@ authentication decisions and session changes on their owning Rails surfaces.
 
 Every Access screen (Auth and Visa, App and Org) and every Cosmos RP ceremony page that copies it
 **MUST** follow one minimal, responsive layout (owner, 2026-11-20;
-`docs/backlog/2026-11-20-access-responsive-ceremony-design.md`). Each screen does one task: a
-service mark, one title, at most one sentence of description, one field group and one primary
-action. Secondary actions are muted text links (a `button_to` styled as a link when it must POST),
-never a second filled button. A cancel link asks for confirmation in an HTML `popover` before it
-posts.
+`docs/backlog/2026-11-27-access-ceremony-design.md`). Each screen does one task: a service mark, one
+title, at most one sentence of description, one field group and one primary action. Secondary
+actions are muted text links (a `button_to` styled as a link when it must POST), never a second
+filled button. A cancel link asks for confirmation in an HTML `popover` before it posts.
 
-The phone layout is the design (owner, 2026-11-20, revised the same day). The ceremony column is
+The phone layout is the design (owner, 2026-11-20, revised 2026-11-27). The ceremony column is
 designed once at phone width and **MUST** keep the same order, grouping and spacing on every screen
-size; tablet and desktop never regroup it into columns. Wider screens only gain free space around
-that column, and that space may hold supporting material that is not part of the task (content still
-to be decided). The same markup serves every width; only CSS changes, with no device detection:
+size; tablet and desktop never regroup it into columns. The column (wordmark bar, card, footer)
+**MUST** sit at a fixed top and left edge for each width and **MUST NOT** be centered vertically, so
+moving between screens never moves the eye line; differences in content only extend the card
+downward. The same markup serves every width; only CSS changes, with no device detection:
 
-| Width                         | Arrangement                                                                                                   |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Phone, below 600px            | The ceremony column fills the screen with a 16px side gutter and starts at the top.                           |
-| Tablet, 600px to below 1024px | The same column, about 28rem wide, centered; the space around it is background.                               |
-| Desktop, 1024px and above     | The same column, about 28rem wide, in one half of the screen; the other half is free for supporting material. |
+| Width                         | Arrangement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phone, below 600px            | The column fills the screen with a 16px side gutter; the footer sits at the bottom and follows tall content.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Tablet, 600px to below 1024px | The same column, 28rem wide, centered horizontally; the space around it is background.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Desktop, 1024px and above     | Split screen: the right pane has a fixed 40rem width on every desktop size (owner, 2026-11-29) and is a plain surface with the same column, 28rem wide, centered in it, without a card; it reads as a raised sheet, with its shadow falling on the panel along the seam. A full-height dark panel fills the rest of the width on the left and stays empty (owner, 2026-11-27). The footer sits at the end of the page in normal flow: at the bottom of the viewport on a short page, reached by scrolling on a tall one, never overlaying the content (owner, 2026-11-29). |
 
 Why: one arrangement on every device keeps the experience identical wherever people sign in, and
 lets the manual describe each screen once.
@@ -45,19 +45,28 @@ together (proximity): about 8px between a label, its field and its hint; about 2
 about 32px between groups (social buttons, the "or" divider, a form); about 48px between the title
 block and the task. Equal gaps everywhere are not allowed, because they hide the grouping.
 
-Inside the card, the action row puts the secondary text link on the left and the primary button on
-the right. Text fields use a floating label built with CSS only. Controls are at least 48px tall,
-input text is at least 16px, and the focus ring stays visible. The footer holds only the copyright
-line and the help, privacy and terms links; there is no language selector, site header or navigation
-(the locale comes from `Accept-Language` or the relying party's `ui_locales`), and the logo is not a
-link (`docs/backlog/2026-11-10-access-centered-ceremony-layout.md`).
+Inside the card, the primary button spans the column width, like the method rows, and a secondary
+text link (for example "resend") sits centered under it (owner, 2026-11-28). Choice lists (radio or
+checkbox) use filled rows like the method rows, without a fieldset frame. The cancel link is
+centered under the card content. Its confirmation follows the Jump splash panel
+(`umaxica-apps-edge-jump`): a square paper panel centered on a dark backdrop, a small spaced brand
+line, a left-aligned heading and body, and centered actions with "keep going" as a text link and the
+cancel action as an ink-filled square button. Text fields use a floating label built with CSS only.
+Controls are at least 48px tall, input text is at least 16px, and the focus ring stays visible. The
+footer holds only the copyright line on the left and the help, privacy and terms links on the right;
+there is no language selector, site header or navigation (the locale comes from `Accept-Language` or
+the relying party's `ui_locales`), and the logo is not a link
+(`docs/backlog/2026-11-27-access-ceremony-design.md`).
 
 Styles and repeated parts live in one shared stylesheet partial and shared ERB partials, reused by
 every screen (`docs/backlog/2026-11-20-access-shared-view-parts.md`): the stylesheet
-`app/views/auth/app/sign/_method_choice_style.html.erb`, and `_mark`, `_mode_switch`,
+`app/views/auth/app/sign/_method_choice_style.html.erb`, and `_mark`, `_sign_toggle`,
 `_social_method_buttons`, `_cancel` and `_footer` beside it. Every Auth HTML screen (App and Org)
-renders a card with a `header` (mark, title, description, switch) and an `.auth-app-body`; new
-screens use the same parts rather than adding styles of their own.
+renders `_mark` first in `body` (a text-only wordmark bar above the card; no graphic mark, which
+broke the responsive layout), then a card with a `header` and an `.auth-app-body`. The header has
+fixed slots: the first row holds the sign-in/sign-up tabs or the back control and keeps its height
+when empty, then the title, then a description of at least two lines' height. New screens use the
+same parts rather than adding styles of their own.
 
 The auth-app CSS class prefix names the shared Auth presentation used by both App and Org; it does
 not make those styles App-only.

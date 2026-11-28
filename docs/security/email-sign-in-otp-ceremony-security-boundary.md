@@ -182,7 +182,7 @@ existence. Brace notation denotes APP/COM alternatives.
 - `app/controllers/auth/{app,com}/sign/in/emails_controller.rb`
 - `app/services/sign_app_in_email_authentication_state.rb`, `sign_in_otp_resend_state.rb`,
   `sign_in_otp_resender.rb`
-- `app/controllers/auth/{app,com}/sign/up/check/{email,telephone}/otps_controller.rb`;
+- `app/controllers/auth/{app,com}/sign/up/requirements/{email,telephone}/otps_controller.rb`;
   `app/services/sign_otp_ceremony.rb`
 - `app/controllers/auth/{app,com}/verification/emails_controller.rb`;
   `app/operations/identity_step_up_email_code_issuer.rb`,

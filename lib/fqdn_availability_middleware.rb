@@ -6,6 +6,8 @@ class FqdnAvailabilityMiddleware
     @app = app
   end
 
+  public
+
   def call(env)
     request = ActionDispatch::Request.new(env)
     slot = FqdnAvailabilityRegistry.slot_for(request.host)
@@ -28,8 +30,8 @@ class FqdnAvailabilityMiddleware
     Rails.application.executor.wrap do
       FeatureFlags.enabled?(FqdnAvailabilityRegistry.flag_name_for(slot))
     end
-  rescue ActiveRecord::ActiveRecordError => error
-    Rails.logger.error("FQDN availability flag store unavailable (slot: #{slot}, error: #{error.class})")
+  rescue ActiveRecord::ActiveRecordError => e
+    Rails.logger.error("FQDN availability flag store unavailable (slot: #{slot}, error: #{e.class})")
     false
   end
 end

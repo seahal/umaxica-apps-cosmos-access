@@ -478,6 +478,14 @@ en:
             capacity_still_full: Session capacity is still full. Revoke another session to continue.
             invalid_or_expired: This sign-in limitation link is invalid or expired.
             revoke_failed: The session could not be revoked.
+    authorization_request:
+      invalid: The authorization request cannot be verified. Please start signing in again.
+      request_uri_invalid:
+        The authorization request cannot be verified because its request_uri is invalid, expired,
+        already used, or issued to another client. Please start signing in again.
+      unexpected_parameters:
+        "The authorization request cannot be verified because it carries parameters that are not in
+        the pushed authorization request: %{names}. Please start signing in again."
     session_resolution:
       cancel_description: Your other sessions will stay signed in.
       capacity_available: You can continue signing in without ending any sessions.
@@ -486,7 +494,8 @@ en:
       end_and_continue: End session and sign in
       invalid: This sign-in attempt is no longer available. Start again.
       select_prompt: Select a session
-      selection_unavailable: That session could not be ended. Review the available options and try again.
+      selection_unavailable:
+        That session could not be ended. Review the available options and try again.
       session_label: Session to end
       session_option: Session %{number}, signed in %{created_at}
       title: Session limit reached
@@ -669,7 +678,6 @@ en:
       sign_count_mismatch: Passkey security verification failed
       sign_in_unavailable: Sign-in is temporarily unavailable. Please try again later.
       sign_up_unavailable: Sign-up is temporarily unavailable. Please try again later.
-      stale_checkpoint: This page is out of date. Please reload it and try again.
       taken: has already been taken
       temporarily_unavailable: Temporarily unavailable. Please try again later.
       too_long:
@@ -983,7 +991,8 @@ en:
   sign:
     step_up:
       choose_method: Choose a verification method
-      description: For your security, verify your identity before continuing with the action you requested.
+      description:
+        For your security, verify your identity before continuing with the action you requested.
       title: Verify your identity
     step_up_email:
       title: "Use an email code"
@@ -1013,10 +1022,13 @@ en:
           email: Email address
           telephone: Telephone number
         operation_unavailable: This action is not available
-        sign_in_expired: Your sign-in session has expired. Return to the service you were using and start signing in again.
+        sign_in_expired:
+          Your sign-in session has expired. Return to the service you were using and start signing
+          in again.
         social_link_continue: Continue linking a sign-in account
         email:
           create:
+            turnstile_validation_failed: "Please complete the verification."
             cooldown: Please wait and try again.
             email_not_found: We couldn't find an account matching that email address.
             invalid_format: "Invalid email address format."
@@ -1024,6 +1036,7 @@ en:
             verification_code_sent: Verification code has been sent to your email address.
             you_have_already_logged_in: You are already signed in.
           edit:
+            code_instructions: "Enter the verification code sent to your email."
             code_label: "Verification code"
             code_placeholder: "Enter the 6-digit code"
             delivery_unavailable:
@@ -1073,6 +1086,7 @@ en:
             pii_placeholder: user@example.com or +81 90 1234 5678
             submit: Sign in using passkey
             submit_assertion: Continue
+            turnstile_failed: "Security verification failed. Wait a moment and try again."
             unsupported: "This browser does not support passkeys."
             verified: "Passkey checked. Press the submit button."
           registration:
@@ -1084,7 +1098,8 @@ en:
             failed: "Could not create a passkey. Try again."
             input_error: "The passkey request could not be processed. Refresh and try again."
             submit: Submit registration
-            telephone_description: Create a passkey to finish registering with your telephone number.
+            telephone_description:
+              Create a passkey to finish registering with your telephone number.
             title: Register a passkey
             unavailable: Passkey registration is unavailable. Start again from the beginning.
             unsupported: "This browser does not support passkeys."
@@ -1141,13 +1156,9 @@ en:
               update: Update
             body: Please enable MFA. Important terms have changed. Do you accept?
             title: Bulletin
-          timeout: The checkpoint timed out.
           welcome:
             body: Your account has been created. Thank you for using the service.
             title: Welcome
-        checkpoints:
-          show:
-            title: Sign-in check
         mfa:
           description: "Choose an authentication method."
           methods:
@@ -1175,7 +1186,7 @@ en:
           success: You have been signed out.
       registration:
         cancelled_retry_later: Registration cancelled. Please wait a while before registering again.
-        checkpoint:
+        requirements:
           show:
             birthdate:
               description: Enter your birthdate to continue registration.
@@ -1225,6 +1236,7 @@ en:
             turnstile_validation_failed: Security verification failed. Please try again.
             verification_code_sent: Verification code has been sent to your email address.
           edit:
+            page_title: "Check your email"
             code_instructions:
               Enter the code from your email. If it does not arrive, wait a moment and request
               another code.
@@ -1281,6 +1293,7 @@ en:
             turnstile_validation_failed: Security verification failed. Please try again.
             verification_code_sent: Verification code has been sent via SMS.
           edit:
+            code_instructions: "Enter the verification code sent by SMS."
             code_label: "Verification code"
             code_placeholder: "Enter the 6-digit code"
             delivery_help:
@@ -1801,12 +1814,8 @@ en:
               update: Update
             body: Please enable MFA. Important terms have changed. Do you accept?
             title: Bulletin
-          timeout: The checkpoint timed out.
           welcome:
             title: Welcome
-        checkpoints:
-          show:
-            title: Sign-in check
         session:
           cancelled: Session cancelled. Please sign in again.
           cannot_revoke_current: The current session cannot be revoked.
@@ -2223,9 +2232,10 @@ en:
           You have signed out. This service could not finish removing its own sign-in data; it will
           be cleared the next time you use it.
         completed_description:
-          You have signed out. Sessions on the other services are no longer valid. Screens that are
-          already open will ask you to sign in the next time they communicate.
-        completed_title: You are signed out
+          Sign-out has been scheduled. Sessions on other services will be invalidated as they
+          process the request. Screens that are already open will ask you to sign in the next time
+          they communicate.
+        completed_title: Sign-out scheduled
         confirm_description: Once you log out, you will need to log in again.
         forbidden_description: This action is not allowed.
         home_link: Go to home
@@ -2248,11 +2258,6 @@ en:
         completed_title: Verification complete
     telephone_verification:
       sms_message: "Verification code: %{code}"
-    token_refresh:
-      errors:
-        invalid_refresh_token: "The refresh token is invalid or expired."
-        missing_refresh_token: "A refresh token is required."
-        withdrawal_required: "The account withdrawal process has not been completed."
     unknown_authenticator: Unknown authenticator
     withdrawal:
       errors:

@@ -56,7 +56,7 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
     )
     binding = ClientAuthAdmissionBinding.find_by!(entry_ref: handoff.reference)
 
-    get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: navigation
+    get "/ceremony", params: { entry_ref: handoff.reference }, headers: navigation
 
     assert_response :see_other
     binding.reload.confirm_base!(
@@ -66,7 +66,7 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
       ),
     )
 
-    get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: navigation
+    get "/ceremony", params: { entry_ref: handoff.reference }, headers: navigation
 
     assert_response :see_other
     follow_redirect!(headers: navigation.dup)
@@ -74,9 +74,19 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
     assert_response :ok
     ceremony_param = Digest::SHA256.hexdigest(handoff.reference)
 
-    post "/sign/in/passkey/options",
-         params: { ceremony: ceremony_param, identifier_type: "email", email: "user@example.com" },
-         headers: { "Accept" => "application/json" }
+    TurnstileVerifierStub.stub(:verify_for_ceremony, { "success" => true }) do
+      # Account resolution reaches Governance; this test covers toggling, not lookup.
+      PasskeySignInIdentityResolverQuery.stub(:new, -> { ->(**) { } }) do
+        post "/sign/in/passkey/options",
+             params: {
+               :ceremony => ceremony_param,
+               :identifier_type => "email",
+               :email => "user@example.com",
+               "cf-turnstile-response" => "fixture-token",
+             },
+             headers: { "Accept" => "application/json" }
+      end
+    end
 
     assert_response :ok
 
@@ -122,7 +132,7 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
         transaction:, base_browser_nonce: browser_nonce, base_token: nil, entry_intent: intent,
       )
       binding = ClientAuthAdmissionBinding.includes(:authorization_transaction).find_by!(entry_ref: handoff.reference)
-      get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: navigation
+      get "/ceremony", params: { entry_ref: handoff.reference }, headers: navigation
 
       assert_response :see_other
       binding.reload.confirm_base!(
@@ -132,7 +142,7 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
           nonce: browser_nonce,
         ),
       )
-      get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: navigation
+      get "/ceremony", params: { entry_ref: handoff.reference }, headers: navigation
 
       own_path, other_path = (intent == "sign_in") ? %w(/sign/in /sign/up) : %w(/sign/up /sign/in)
       other_intent = (intent == "sign_in") ? "sign_up" : "sign_in"
@@ -365,11 +375,35 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
 
   private
 
-  def admit_sign_in_for_toggle!(intent: "sign_in")
+  # Any registered App client may toggle; Base was once the only RP and is not special here.
+  test "a registered App client other than Base can toggle from sign-in to sign-up" do
+    previous_alias = ENV["OIDC_CONFORMANCE_SUITE_ALIAS"]
+    ENV["OIDC_CONFORMANCE_SUITE_ALIAS"] = "umaxica-visa-app"
+    navigation = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
+    binding, ceremony_ref, browser_nonce = admit_sign_in_for_toggle!(client_id: "oidf-conformance-1")
+
+    post("/sign/toggle", params: { to: "sign_up", ceremony: ceremony_ref }, headers: toggle_headers)
+
+    assert_response :see_other
+    switch_url = URI(response.location)
+
+    assert_equal "/oidc/toggle", switch_url.path
+    host!(switch_url.host)
+    with_visa_browser_nonce(browser_nonce) { get(switch_url.request_uri, headers: navigation) }
+
+    assert_response :see_other
+    assert_equal "/ceremony", URI(response.location).path
+    assert_predicate binding.reload, :switched?
+  ensure
+    previous_alias.nil? ? ENV.delete("OIDC_CONFORMANCE_SUITE_ALIAS") : ENV["OIDC_CONFORMANCE_SUITE_ALIAS"] =
+                                                                         previous_alias
+  end
+
+  def admit_sign_in_for_toggle!(intent: "sign_in", client_id: "base-app-ww")
     https!
     host!(ENV.fetch("PUBLIC_AUTH_SERVICE_URL"))
     navigation = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
-    client = OidcClientRegistry.find!("base-app-ww")
+    client = OidcClientRegistry.find!(client_id)
     transaction = OidcAuthorizationTransactionCoordinator.issue!(
       surface: "app", intent: "authentication", params: {
         client_id: client.client_id,
@@ -392,14 +426,14 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
       transaction:, base_browser_nonce: browser_nonce, base_token: nil, entry_intent: intent,
     )
     binding = ClientAuthAdmissionBinding.includes(:authorization_transaction).find_by!(entry_ref: handoff.reference)
-    get("/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: navigation)
+    get("/ceremony", params: { entry_ref: handoff.reference }, headers: navigation)
     binding.reload.confirm_base!(
       base_token: nil,
       browser_digest: AuthAdmissionBinding.browser_digest(
         surface: "app", entry_ref: binding.entry_ref, nonce: browser_nonce,
       ),
     )
-    get("/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: navigation)
+    get("/ceremony", params: { entry_ref: handoff.reference }, headers: navigation)
 
     path = (intent == "sign_in") ? "/sign/in" : "/sign/up"
 
@@ -459,7 +493,7 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
       assert_response :see_other
       successor_url = response.location
 
-      assert_equal "/ceremony_bindings", URI(successor_url).path
+      assert_equal "/ceremony", URI(successor_url).path
       assert_successor_keeps_curfew!(successor_url, original_curfew)
 
       assert_predicate ceremony.reload, :cancelled_before_authentication_progress?

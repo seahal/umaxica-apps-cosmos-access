@@ -80,29 +80,6 @@ class BranchCoverageBatch27ValuesLibEasyArmsTest < ActiveSupport::TestCase
     assert_nil SecurityJwtAuthAccessTokenCodec.extract_resource_type({})
   end
 
-  test "SignInSequence valid_for and actor_matches false arms" do
-    seq = SignInSequence.new(
-      id: "1",
-      surface: "app",
-      participant: "guardrail",
-      state: "STARTED",
-      actor_type: "ClientToken",
-      actor_id: "1",
-      expires_at: 1.hour.from_now.iso8601,
-    )
-
-    assert_not seq.valid_for?(
-      surface: "com", actor: Object.new,
-      participant: "guardrail",
-    )
-    assert_not seq.valid_for?(
-      surface: "app", actor: Object.new,
-      participant: "checkpoint",
-    )
-    assert_not seq.actor_matches?(nil)
-    assert_not seq.actor_matches?(Object.new)
-  end
-
   test "SignUpPolicyContext refuses unknown surface" do
     assert_raises(ArgumentError) do
       SignUpPolicyContext.build(surface: :nope, actor_authentication: Object.new, ticket: Object.new)

@@ -2,8 +2,8 @@
 
 ## Status
 
-**Accepted (2026-10-21).** Owner decision in conversation on the same day. Decision only: no
-code, registration, route or deployment is changed by this ADR, and no conformity is claimed.
+**Accepted (2026-10-21).** Owner decision in conversation on the same day. Decision only: no code,
+registration, route or deployment is changed by this ADR, and no conformity is claimed.
 
 ## Context
 
@@ -41,17 +41,24 @@ counts as a UMAXICA surface versus an external RP.
    direct protocol redirects, not through Jump or Away. Away remains a separately designed gateway
    for user-initiated external navigation.
 
-6. **Amendment (2026-11-25): the OpenID Foundation Conformance Suite is admitted as an external
-   RP outside production only.** Owner decision in conversation on 2026-11-25. The suite
+6. **Amendment (2026-11-25): the OpenID Foundation Conformance Suite is admitted as an external RP
+   outside production only.** Owner decision in conversation on 2026-11-25. The suite
    (`https://www.certification.openid.net`) acts as the RP in OIDC and FAPI 2.0 conformance plans,
-   so those plans cannot run without a registered client. The registration is limited to two
-   clients (`oidf-conformance-1`, `oidf-conformance-2`), Visa App realm, `private_key_jwt`, PAR and
-   DPoP as for every client, with exact redirect and post-logout URIs under the configured suite
-   alias. The second client's redirect URI carries the fixed query `?dummy1=lorem&dummy2=ipsum`,
-   because FAPI 2.0 plans use it to check that a registered query survives the redirect; it is still
-   matched exactly. It exists only while `OIDC_CONFORMANCE_SUITE_ALIAS` is set, and setting it in production
+   so those plans cannot run without a registered client. The registration is limited to two clients
+   (`oidf-conformance-1`, `oidf-conformance-2`), Visa App realm, `private_key_jwt`, PAR and DPoP as
+   for every client, with exact redirect and post-logout URIs under the configured suite alias. The
+   second client's redirect URI carries the fixed query `?dummy1=lorem&dummy2=ipsum`, because FAPI
+   2.0 plans use it to check that a registered query survives the redirect; it is still matched
+   exactly. It exists only while `OIDC_CONFORMANCE_SUITE_ALIAS` is set, and setting it in production
    stops the boot. This does not admit any other external RP and does not change decisions 1-5 for
    production.
+7. **Amendment (2026-11-28): OIDC sign-out (`post_logout_redirect_uri`) returns are an exception to
+   Jump navigation.** Owner decision in conversation on 2026-11-28. Returning from RP-Initiated
+   Logout to an exactly matched, registered `post_logout_redirect_uri` redirects directly without
+   routing through Jump for both first-party and external RPs. Jump is an internal UMAXICA gateway
+   and cannot route to external RP origins; unifying sign-out returns on direct protocol redirects
+   avoids branching between internal and external RPs and matches authorization returns. Other
+   cross-surface navigation between UMAXICA surfaces on the three TLDs continues to use Jump.
 
 ## Consequences
 

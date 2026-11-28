@@ -16,7 +16,7 @@ module Visa
         private
 
         def redirect_completed_base_authorization(transaction, finalized)
-          if finalized.is_a?(Visa::App::OidcAuthorizationResultFinalizer::PendingResolution)
+          if finalized.is_a?(VisaAppOidcAuthorizationResultFinalizer::PendingResolution)
             return redirect_to(
               visa_app_sign_in_resolution_path(transaction_ref: transaction.transaction_id),
               status: :see_other,

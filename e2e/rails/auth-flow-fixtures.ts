@@ -51,7 +51,7 @@ function isPasskeyHandoffStop(
     !target.password &&
     target.pathname === "/sign/oidc/handoff" &&
     (query.length === 0 ||
-      (query.length === 1 && query[0]?.[0] === "ri" && query[0]?.[1] === "jp")) &&
+      (query.length === 1 && query[0]?.[0] === "ri" && query[0][1] === "jp")) &&
     fetchMode === "navigate" &&
     fetchDestination === "document"
   );

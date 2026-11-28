@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Retained APP command evidence read by Visa::App::OidcAuthorizationResultFinalizer.
+# Retained APP command evidence read by VisaAppOidcAuthorizationResultFinalizer.
 class OpAppGovernanceRevocationReceipt < OpBaseAppRecord
   self.implicit_order_column = "committed_at"
   UUID_PATTERN = /\A[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/

@@ -51,7 +51,7 @@ puts [name, sid, issuance.reference].join(9.chr)
       sameSite: "Lax",
     },
   ]);
-  const admission = new URL("/ceremony_bindings", railsOrigin);
+  const admission = new URL("/ceremony", railsOrigin);
   admission.searchParams.set("entry_ref", reference);
   admission.searchParams.set("ri", "jp");
   await page.goto(admission.href);
@@ -86,12 +86,16 @@ puts transaction.reissue_telephone_otp!
   }
   await page.locator('input[name="otp_code"]').fill(otp);
   await expect(page.locator('input[name="cf-turnstile-response"]')).toHaveValue("e2e-turnstile");
-  await page.locator('form[action="/sign/up/check/telephone/otp"] button[value="patch"]').click();
+  await page
+    .locator('form[action="/sign/up/requirements/telephone/otp"] button[value="patch"]')
+    .click();
   await expect(page).toHaveURL(/\/sign\/up\/check\/telephone\/birthdate(?:\?|$)/u);
 
   await page.locator('input[name="birthdate"]').fill("1990-01-01");
   await page
-    .locator('form.auth-app-fields[action="/sign/up/check/telephone/birthdate"] [type="submit"]')
+    .locator(
+      'form.auth-app-fields[action="/sign/up/requirements/telephone/birthdate"] [type="submit"]',
+    )
     .click();
   await expect(page).toHaveURL(/\/sign\/up\/check\/telephone\/passkey(?:\?|$)/u);
 
@@ -110,7 +114,7 @@ puts transaction.reissue_telephone_otp!
   });
 
   try {
-    const path = "/sign/up/check/telephone/passkey";
+    const path = "/sign/up/requirements/telephone/passkey";
     const options = page.waitForResponse((response) => new URL(response.url()).pathname === path);
     await page.locator("[data-webauthn-begin]").click();
     expect((await options).status()).toBe(200);

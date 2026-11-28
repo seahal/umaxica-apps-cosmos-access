@@ -11,9 +11,8 @@ recorded in a backlog item.
 
 On 2026-11-20 that proposal could not be found. Searched: `docs/backlog`, `docs/`, `plans/` and
 `adr/` of Access, and `docs/backlog` of Governance, Sphere, Press and the Edge repositories. The
-nearest item,
-[`2026-11-10-access-centered-ceremony-layout.md`](2026-11-10-access-centered-ceremony-layout.md),
-covers the layout, not how the entry screen offers sign-in methods.
+nearest item, [`2026-11-27-access-ceremony-design.md`](2026-11-27-access-ceremony-design.md), covers
+the layout, not how the entry screen offers sign-in methods.
 
 ## Constraint: Google and Apple stay split into sign-up and sign-in
 
@@ -38,9 +37,9 @@ lock risk, and the split prevents unintended account creation.
 Merging the screens needs a large implementation change, so the current structure stays for now:
 separate sign-in (`auth/app/sign/ins/show`) and sign-up (`auth/app/sign/ups/show`) screens with
 their current method lists. The redesign in
-[`2026-11-20-access-responsive-ceremony-design.md`](2026-11-20-access-responsive-ceremony-design.md)
-applies the new appearance to these existing screens without changing flows, routes or controllers.
-The email single-entry decision above remains the intended direction and is taken up later.
+[`2026-11-27-access-ceremony-design.md`](2026-11-27-access-ceremony-design.md) applies the new
+appearance to these existing screens without changing flows, routes or controllers. The email
+single-entry decision above remains the intended direction and is taken up later.
 
 ## Next step
 

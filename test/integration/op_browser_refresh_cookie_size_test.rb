@@ -20,7 +20,7 @@ class OpBrowserRefreshCookieSizeTest < ActionDispatch::IntegrationTest
     )
 
     assert_difference -> { events.count }, 1 do
-      post "/edge/v0/token/refresh", headers: { "Accept" => "application/json" }
+      get "/oidc/logout", params: { ri: "jp" }
     end
     assert_equal root.subject_public_id, events.order(id: :desc).first!.actor_public_id
 
@@ -46,7 +46,7 @@ class OpBrowserRefreshCookieSizeTest < ActionDispatch::IntegrationTest
     )
 
     assert_difference -> { events.count }, 1 do
-      post "/edge/v0/token/refresh", headers: { "Accept" => "application/json" }
+      get "/oidc/logout", params: { ri: "jp" }
     end
     assert_equal root.subject_public_id, events.order(id: :desc).first!.actor_public_id
 

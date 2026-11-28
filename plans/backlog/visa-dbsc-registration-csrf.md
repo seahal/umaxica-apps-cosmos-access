@@ -2,18 +2,20 @@
 
 Status (2026-11-22): implemented and request-tested locally for Visa App and Org under the
 [Visa DBSC completion spec](../../specs/visa-dbsc-completion/spec.md). The canonical endpoint is
-`POST /dbsc/session`. Same-origin registration and renewal rely on Rails' Origin and
-Fetch Metadata checks and validate the DBSC proof before issuing a cookie. Windows TPM verification
-and RP-local DBSC remain open. U-2 retains the existing CSRF requirement on `/edge/v0/token/refresh`.
-See the [architecture](../../docs/architecture/dbsc.md) and
+`POST /dbsc/session`. Same-origin registration and renewal rely on Rails' Origin and Fetch Metadata
+checks and validate the DBSC proof before issuing a cookie. Windows TPM verification and RP-local
+DBSC remain open. U-2 was resolved separately by retiring the explicit browser refresh endpoint. See
+[DBSC architecture](../../docs/architecture/dbsc.md). See the
+[architecture](../../docs/architecture/dbsc.md) and
 [approved decision](../../adr/dbsc-scope-authentication-refresh-tokens.md).
 
-The [Chromium request header mismatch](../../docs/backlog/2026-11-10-dbsc-verification-experiments.md#pending-chromium-request-header-format)
+The
+[Chromium request header mismatch](../../docs/backlog/2026-11-10-dbsc-verification-experiments.md#pending-chromium-request-header-format)
 is pending owner approval as a separate browser interoperability issue.
 
-The sections below record the original observations and decisions. The owner approved replacing
-the old route directly in development on 2026-11-22. The temporary renewal route is removed.
-A browser that cached the old URL must register again through a fresh sign-in.
+The sections below record the original observations and decisions. The owner approved replacing the
+old route directly in development on 2026-11-22. The temporary renewal route is removed. A browser
+that cached the old URL must register again through a fresh sign-in.
 [Current DBSC endpoint contract](../../docs/architecture/dbsc.md#development-cutover)
 
 ## Problem

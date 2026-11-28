@@ -117,8 +117,9 @@ module ObservabilityRedactor
     return nil if path.nil?
 
     path_only = path.to_s.split(/[?#]/, 2).first || ""
+    # Stale confirmation URLs can still reach diagnostics after the route is retired.
     path_only.sub(
-      %r{\A(/ceremony_bindings/)[^/?#]+(/confirmation)(?=\z|[/?#])},
+      %r{\A(/(?:ceremony|ceremony_bindings)/)[^/?#]+(/confirmation)(?=\z|[/?#])},
       '\\1[FILTERED]\\2',
     )
   end

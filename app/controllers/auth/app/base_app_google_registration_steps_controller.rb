@@ -67,7 +67,7 @@ module Auth
       def confirmation_action = "signup_#{provider}_confirm"
 
       def step_path(step)
-        public_send("auth_app_sign_up_check_#{provider}_#{step}_path")
+        public_send("auth_app_sign_up_requirements_#{provider}_#{step}_path")
       end
 
       def load_bound_candidate
@@ -115,7 +115,7 @@ module Auth
           provider:,
           principal: @candidate.callback_result.principal, birthdate:, ceremony:,
         )
-        target = URI.join(base_origin, "/ceremony_bindings/#{ceremony.byteslice(0, 22)}/confirmation")
+        target = URI.join(base_origin, "/ceremony/#{ceremony.byteslice(0, 22)}/confirmation")
         target.query = URI.encode_www_form(fields)
         with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, auth_session, _now|
           IdentitySocialCeremonyCandidateStore.consume!(@candidate.ref)

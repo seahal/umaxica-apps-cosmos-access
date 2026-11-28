@@ -227,17 +227,46 @@ Rails.application.configure do
   # config.hosts has no such entry, so mail links built here were unreachable. Production
   # uses the configured Auth app host. Puma serves on 3000.
   config.action_mailer.default_url_options = { host: "auth.app.localhost", port: DevelopmentPort.value }
-  config.action_mailer.smtp_settings = {
-    address: "email-smtp.#{ENV.fetch("AWS_SES_REGION")}.amazonaws.com",
-    user_name: Rails.app.creds.option(:AWS_SES_SMTP_USERNAME),
-    password: Rails.app.creds.option(:AWS_SES_SMTP_PASSWORD),
-    port: 465,
-    tls: true,
-    authentication: :login,
-    openssl_verify_mode: "peer",
-    open_timeout: 5,
-    read_timeout: 10,
-  }
+  if config.action_mailer.delivery_method == :smtp
+    config.action_mailer.smtp_settings = {
+      address: "email-smtp.#{ENV.fetch("AWS_SES_REGION")}.amazonaws.com",
+      user_name: Rails.app.creds.option(:AWS_SES_SMTP_USERNAME),
+      password: Rails.app.creds.option(:AWS_SES_SMTP_PASSWORD),
+      port: 465,
+      tls: true,
+      authentication: :login,
+      openssl_verify_mode: "peer",
+      open_timeout: 5,
+      read_timeout: 10,
+    }
+
+    case ENV["ACCESS_DEVELOPMENT_EMAIL_SURFACE_SMTP"]
+    when nil
+      # Keep the development SES transport when no experiment is configured.
+    when "1"
+      %w(APP ORG).each do |surface|
+        keys = {
+          address: "ACCESS_DEVELOPMENT_#{surface}_SMTP_HOST",
+          user_name: "ACCESS_DEVELOPMENT_#{surface}_SMTP_USERNAME",
+          password: "ACCESS_DEVELOPMENT_#{surface}_SMTP_PASSWORD",
+        }
+        connection =
+          keys.transform_values do |key|
+            value = ENV.fetch(key)
+            raise ArgumentError, "#{key} must not be blank" if value.blank?
+
+            value
+          end
+        if surface == "APP"
+          config.x.development_app_otp_smtp = connection
+        else
+          config.x.development_org_otp_smtp = connection
+        end
+      end
+    else
+      raise ArgumentError, "ACCESS_DEVELOPMENT_EMAIL_SURFACE_SMTP must be unset or 1"
+    end
+  end
 
   config.public_file_server.enabled = true
 

@@ -10,15 +10,16 @@
 
 All 16 runs that passed on 2026-11-25 passed again with the same success counts: Config OP
 (aCotMyM6dDTYRcP, 36), FAPI2 discovery on both plans (3FnHNkY3MiA7rjB, mO9UlcOwXC2Xnp1, 27),
-RP-Initiated Logout discovery (PVDwQazJC8pr2Aa, 9), Back-Channel Logout discovery
-(PUc2syiCypAoWHw, 11), and eleven PAR-level FAPI2 modules (for example
-ensure-invalid-client-assertions-fail, bnxQ8oxOSDZkuAu, 127).
+RP-Initiated Logout discovery (PVDwQazJC8pr2Aa, 9), Back-Channel Logout discovery (PUc2syiCypAoWHw,
+11), and eleven PAR-level FAPI2 modules (for example ensure-invalid-client-assertions-fail,
+bnxQ8oxOSDZkuAu, 127).
 
 ## F4 confirmed in the suite
 
-`happy-flow` (6eXF7myGtMV3sB3): the authorize request with `client_id, redirect_uri, request_uri,
-response_type, scope` reached the Auth sign-in page; client 1 passed through token, userinfo and
-resource checks (170 success). The run then failed at client 2's PAR (`400 invalid_request`).
+`happy-flow` (6eXF7myGtMV3sB3): the authorize request with
+`client_id, redirect_uri, request_uri, response_type, scope` reached the Auth sign-in page; client 1
+passed through token, userinfo and resource checks (170 success). The run then failed at client 2's
+PAR (`400 invalid_request`).
 
 ## F8: client 2 redirect URI
 
@@ -34,22 +35,22 @@ resource checks (170 success). The run then failed at client 2's PAR (`400 inval
 
 ## F7: session-limit resolution refused when a hidden root becomes visible
 
-- Symptom: `POST /sign/in/resolution` returned 400 ("このログインは終了しました") when the browser still held a
-  Visa root from an earlier run and the actor was at the session limit (runs P1sQcq7TH6NSsEc,
-  mHNeDPwHQddmiwo). Clearing the `umaxica.app` cookies avoided it.
+- Symptom: `POST /sign/in/resolution` returned 400 ("このログインは終了しました") when the browser
+  still held a Visa root from an earlier run and the actor was at the session limit (runs
+  P1sQcq7TH6NSsEc, mHNeDPwHQddmiwo). Clearing the `umaxica.app` cookies avoided it.
 - Cause: the Visa root cookie is `SameSite=Strict`. The authorization (from the suite) and the
   result return (from Google) arrive through cross-site redirects, so admission recorded
-  `base_token_id = nil` and the resolution GET saw no root; the same-origin POST presented the
-  root, `result_root_context_matches?` failed, and the finalizer refused `browser_session_present`.
+  `base_token_id = nil` and the resolution GET saw no root; the same-origin POST presented the root,
+  `result_root_context_matches?` failed, and the finalizer refused `browser_session_present`.
 - Change (owner decision, recorded in `adr/root-login-establishment-boundary.md`, hidden-root
   amendment): a root of the authenticated actor that was hidden at admission is accepted and
-  replaced; another actor's root is still refused (`browser_identity_changed`).
-  Files: `app/services/base_auth_admission_coordinator.rb`,
+  replaced; another actor's root is still refused (`browser_identity_changed`). Files:
+  `app/services/base_auth_admission_coordinator.rb`,
   `app/operations/visa_app_oidc_authorization_result_finalizer.rb`.
-- Tests: `test/services/base_result_root_visibility_test.rb` (no root, same actor, other actor,
-  no actor yet, other browser) and three finalizer cases (same actor replaced, other actor refused,
-  cancellation). Finalizer, resolution and visibility tests: 66 runs, 0 failures. Related suites
-  (39 files): 264 runs, 7 errors; the same 7 errors occur with the change removed (OIDC handoff and
+- Tests: `test/services/base_result_root_visibility_test.rb` (no root, same actor, other actor, no
+  actor yet, other browser) and three finalizer cases (same actor replaced, other actor refused,
+  cancellation). Finalizer, resolution and visibility tests: 66 runs, 0 failures. Related suites (39
+  files): 264 runs, 7 errors; the same 7 errors occur with the change removed (OIDC handoff and
   session reset, email registration, passkey CSP tests), so they are pre-existing.
 - Suite result: `happy-flow` Elvp3JonL8Otrv5 FINISHED with WARNING, 247 success, 0 failure. In
   client 2's sign-in the browser held client 1's root; the resolution POST returned 303 and one root
@@ -57,8 +58,8 @@ resource checks (170 success). The run then failed at client 2's PAR (`400 inval
 
 ## Remaining warnings
 
-`EnsureIdTokenDoesNotContainNonRequestedClaims`: the ID Token carries `authentication_epoch`,
-`typ` and `act`, which were not requested. Owner decision 2026-11-27: record only.
+`EnsureIdTokenDoesNotContainNonRequestedClaims`: the ID Token carries `authentication_epoch`, `typ`
+and `act`, which were not requested. Owner decision 2026-11-27: record only.
 
 - `typ` (`"id-token+jwt"`, duplicating the JOSE header) and `act` (realm string, conflicting with
   the RFC 8693 actor object) are added in `SecurityJwtOidcIdTokenCodec.build_payload` and are
@@ -80,22 +81,23 @@ All 53 modules of plan `5o1eJAUG8qbaV` finished with no FAILED result: 43 PASSED
 (happy-flow, the ID Token claims above), 2 SKIPPED (claims parameter and mTLS alias, not
 applicable), 7 REVIEW. The owner signed in by Google for each browser step.
 
-REVIEW modules ended on a Visa error page ("認証要求を確認できません。ログインを最初からやり直してください"), and
-the agent uploaded that screenshot: #18 different nonce inside and outside the request object,
-#19 different state, #22 state only outside the request object, #25 authorization without PAR,
-#44 reused request_uri, #45 expired request_uri, #46 request_uri of another client. #22 prefers
-successful authentication that ignores the outside `state`; the error page is permitted but may be
-questioned in review. The error text does not name the mismatched parameter.
+REVIEW modules ended on a Visa error page
+("認証要求を確認できません。ログインを最初からやり直してください"), and the agent uploaded that
+screenshot: #18 different nonce inside and outside the request object, #19 different state, #22
+state only outside the request object, #25 authorization without PAR, #44 reused request_uri, #45
+expired request_uri, #46 request_uri of another client. #22 prefers successful authentication that
+ignores the outside `state`; the error page is permitted but may be questioned in review. The error
+text does not name the mismatched parameter.
 
 ### F9: cancel from Auth blocked by form-action
 
 - Symptom: #3 user-rejects-authentication; cancelling on the Auth sign-in page stayed on Auth and a
   second submission returned 410 "この操作はできません".
-- Cause: Auth pages named Visa in CSP `form-action` but not the relying party callback that ends
-  the cancel redirect chain (`POST /sign/cancellation` -> Visa `/oidc/cancellation` -> RP).
+- Cause: Auth pages named Visa in CSP `form-action` but not the relying party callback that ends the
+  cancel redirect chain (`POST /sign/cancellation` -> Visa `/oidc/cancellation` -> RP).
 - Change: `RegisteredRpFormTargets#oidc_cancellation_form_origins` adds the registered callback
-  origins of the realm; the nine Auth controllers with a cancel form use it.
-  Test: `test/integration/auth_cancellation_form_action_test.rb` (12 pages, unset alias).
+  origins of the realm; the nine Auth controllers with a cancel form use it. Test:
+  `test/integration/auth_cancellation_form_action_test.rb` (12 pages, unset alias).
 - Result: #3 PASSED (oInF0aZsVHLFg8Q, 80 success).
 
 ### F10: DPoP proof checks stricter than RFC 9449
@@ -138,3 +140,16 @@ related suites were compared with the change removed; every remaining failure al
 the change (OIDC handoff and session reset, email/Apple/Google registration answers, step-up codes,
 Passkey CSP and callback, Org code redemption, userinfo availability, security header initializer
 scan).
+
+## Manual RP-Initiated Logout check (2026-11-29)
+
+After another agent's logout changes (uncommitted working tree on `6a891335b`), a fresh sign-in
+through FAPI 2.0 module #4 (nWCk7JEquNukYP8, PASSED) issued an ID Token for `oidf-conformance-1`.
+From `www.certification.openid.net`, `GET /oidc/logout` with that `id_token_hint`, the registered
+`post_logout_redirect_uri` and `state=manual-logout-4` gave: `GET /oidc/logout` 302 then 200
+(confirmation page), `POST /oidc/logout/confirmation` 303, and the browser arrived directly at
+`.../post_logout_redirect?state=manual-logout-4`. Earlier the same request returned 403
+(`missing_access_token`), and before the direct-return change the return stopped at Jump ("無効な
+Jump リクエスト"). The suite page there answered "Illegal test state change: FINISHED -> RUNNING"
+only because module #4 had already finished; it is not a Visa error. The OIDF logout plans
+themselves remain blocked by F1-F2.

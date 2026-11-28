@@ -15,8 +15,11 @@ module Auth
           include ::DefaultNoStore
           include ::FqdnAvailabilityGate
           include ::RateLimit
+          include ::TurnstilePageProps
 
           AUTHENTICATION_MODE = :open
+          PASSKEY_TURNSTILE_ACTION = "signin_passkey"
+          TURNSTILE_SCRIPT_ORIGIN = "https://challenges.cloudflare.com"
           MAX_ASSERTION_JSON_BYTES = ClientAuthPasskeyAuthenticator::MAX_ASSERTION_BYTES
 
           before_action :apply_passkey_security_headers
@@ -56,6 +59,8 @@ module Auth
               presenter = PasskeyPresenter.new(
                 view_context:, ceremony: AppSignInPageBindingValue.parameters(session),
                 identifier: "", identifier_error: false,
+                turnstile_site_key: turnstile_stealth_props.fetch(:site_key),
+                turnstile_action: PASSKEY_TURNSTILE_ACTION, turnstile_cdata: passkey_turnstile_cdata(admission),
               )
               render "auth/app/sign/in/passkeys/new", locals: { presenter: }
             end
@@ -75,6 +80,11 @@ module Auth
 
             ClientAuthCeremonySession.find(binding.admitted_auth_ceremony_session_id).status_id ==
               AuthCeremonySession::STATUS_ADMITTED
+          end
+
+          # Binds the stealth token to the admitted authorization transaction, as the Secret form does.
+          def passkey_turnstile_cdata(binding)
+            Digest::SHA256.hexdigest(binding.authorization_transaction.transaction_id)
           end
 
           def passkey_realm = controller_path.start_with?("auth/org/") ? :org : :app
@@ -102,7 +112,9 @@ module Auth
             response.headers["Cache-Control"] = "private, no-store"
             response.headers["Referrer-Policy"] = "no-referrer"
             policy = request.content_security_policy.clone
-            if passkey_script?
+            if passkey_script? && passkey_realm == :app
+              policy.script_src(:self, TURNSTILE_SCRIPT_ORIGIN)
+            elsif passkey_script?
               policy.script_src(:self)
             else
               policy.script_src(:none)

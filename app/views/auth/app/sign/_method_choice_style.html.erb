@@ -1,29 +1,47 @@
 <%# Shared Access ceremony stylesheet (DESIGN.md: Visual Baseline, Color Theme, Contrast). %>
-<%# Phone (<600px): full-width column, 16px gutter. Tablet (600px-1023px): centered 28rem column. Desktop (>=1024px): 28rem column in one half, free space in the other. %>
+<%# Phone (<600px): full-width column, 16px gutter, footer at the page bottom. Tablet (600px-1023px): centered 28rem column. Desktop (>=1024px): 28rem column centered in a fixed 40rem right pane; the dark left panel takes the rest. The column never moves between screens (docs/backlog/2026-11-27-access-ceremony-design.md). %>
 <style nonce="<%= content_security_policy_nonce %>">
+  html { scrollbar-gutter: stable; }
   @view-transition {
     navigation: auto;
   }
   :root {
     color-scheme: light;
-    --auth-canvas: #f5f5f7;
+    --auth-canvas: #f7f8fa;
     --auth-surface: #ffffff;
-    --auth-grouped: #f5f5f7;
-    --auth-text: #111113;
-    --auth-muted: #595960;
-    --auth-line: rgb(24 24 27 / 16%);
-    --auth-line-strong: rgb(24 24 27 / 28%);
-    --auth-fill: rgb(24 24 27 / 6%);
-    --auth-fill-hover: rgb(24 24 27 / 12%);
+    --auth-grouped: #f3f4f7;
+    --auth-text: #2b303a;
+    --auth-muted: #646b78;
+    --auth-line: #e7e9ee;
+    --auth-line-strong: #d3d7de;
+    --auth-fill: #f3f4f7;
+    --auth-fill-hover: #e9ebf0;
     --auth-thumb: #ffffff;
-    --auth-press: rgb(24 24 27 / 4%);
-    --auth-accent: #005fcc;
-    --auth-accent-hover: #004ea8;
+    --auth-press: #eceef2;
+    --auth-accent: #2f62d6;
+    --auth-accent-hover: #2853b8;
     --auth-on-accent: #ffffff;
-    --auth-danger: #c41020;
-    --auth-danger-bg: #fef2f2;
-    --auth-danger-border: rgb(196 16 32 / 24%);
-    --auth-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px rgb(0 0 0 / 4%);
+    --auth-danger: #c53030;
+    --auth-danger-hover: #a82828;
+    --auth-danger-bg: #fdf3f3;
+    --auth-danger-border: rgb(197 48 48 / 24%);
+    --auth-scrim: rgb(30 34 44 / 20%);
+    /* Confirmation panel, shared with the Jump splash page. */
+    --auth-backdrop: rgb(28 25 23 / 88%);
+    --auth-paper: #f6f4ef;
+    --auth-ink: #1c1917;
+    --auth-paper-muted: #57534e;
+    /* Desktop side panel. */
+    --auth-side: #2a2623;
+    --auth-sheet-edge: rgb(255 255 255 / 0%);
+    --auth-sheet-shadow: rgb(0 0 0 / 40%);
+    --auth-shadow: 0 1px 2px rgb(0 0 0 / 3%);
+    --auth-radius: 10px;
+    /* Ceremony column geometry: one source for the wordmark bar, the card, the footer and the cancel dialog. */
+    --auth-bar-h: 56px;
+    --auth-col-w: calc(100vw - 2 * max(1rem, env(safe-area-inset-left, 0px)));
+    --auth-col-left: max(1rem, env(safe-area-inset-left, 0px));
+    --auth-col-top: .5rem;
     --space-tight: .5rem;
     --space-field: 1.5rem;
     --space-group: 2rem;
@@ -47,7 +65,16 @@
       --auth-accent-hover: #93c5fd;
       --auth-on-accent: #091529;
       --auth-danger: #ff7b72;
+      --auth-danger-hover: #ffa198;
       --auth-danger-bg: rgb(255 123 114 / 12%);
+      --auth-scrim: rgb(0 0 0 / 55%);
+      --auth-backdrop: rgb(12 10 9 / 90%);
+      --auth-paper: #1c1917;
+      --auth-ink: #f6f4ef;
+      --auth-paper-muted: #d6d3d1;
+      --auth-side: #1a1817;
+      --auth-sheet-edge: rgb(255 255 255 / 14%);
+      --auth-sheet-shadow: rgb(0 0 0 / 55%);
       --auth-danger-border: rgb(255 123 114 / 32%);
       --auth-shadow: 0 1px 2px rgb(0 0 0 / 24%), 0 12px 32px rgb(0 0 0 / 28%);
     }
@@ -76,41 +103,50 @@
   }
 
   *, *::before, *::after { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--auth-surface); color: var(--auth-text);
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--auth-surface); color: var(--auth-text);
     font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 
-  .auth-app-main { flex: 1; display: flex; flex-direction: column; padding: 1.5rem max(1rem, env(safe-area-inset-right, 0px)) 1.5rem max(1rem, env(safe-area-inset-left, 0px)); }
-  .auth-app-page { display: grid; gap: var(--space-section); align-content: start; width: 100%; }
-  .auth-app-page header { display: flex; flex-direction: column; gap: var(--space-tight); }
+  /* The column (bar, card, footer) sits at a fixed top and left on every screen and is never centered vertically, so the eye line does not move between screens. */
+  .auth-app-bar, .auth-app-main, .auth-app-footer { width: var(--auth-col-w); margin-left: var(--auth-col-left); }
+  .auth-app-bar { height: var(--auth-bar-h); flex: none; display: flex; align-items: center; }
+  .auth-app-wordmark { font-size: .9375rem; font-weight: 700; letter-spacing: .16em; color: var(--auth-text); }
+  .auth-app-main { padding-top: var(--auth-col-top); }
+  .auth-app-page { display: grid; gap: var(--space-group); align-content: start; width: 100%; }
+  /* Fixed header slots: row 1 holds the sign-in/sign-up tabs or the back control (kept even when empty), then the title and a description of at least two lines. */
+  .auth-app-page header { display: grid; grid-template-rows: 48px auto minmax(3rem, auto); align-content: start; row-gap: var(--space-tight); }
+  .auth-app-page header > :is(.auth-app-toggle, .auth-app-back, .auth-app-link, p:has(> .auth-app-link)) { grid-row: 1; }
+  .auth-app-page header > h1 { grid-row: 2; margin-top: var(--space-tight); }
+  .auth-app-page header > .auth-app-description { grid-row: 3; }
   .auth-app-body { display: grid; gap: var(--space-group); align-content: start; }
-  /* A back link or icon button sits above the mark, flush with the column edge. */
-  .auth-app-page header .auth-app-link, .auth-app-page header p:has(> .auth-app-link) { order: -1; align-self: flex-start; padding-inline: 0; margin-bottom: var(--space-tight); }
-  .auth-app-page header .auth-app-back { order: -1; align-self: flex-start; margin-bottom: var(--space-tight); }
+  /* A back link or icon button takes the first header slot, flush with the column edge. */
+  .auth-app-page header .auth-app-link, .auth-app-page header p:has(> .auth-app-link) { justify-self: start; padding-inline: 0; }
+  .auth-app-page header .auth-app-back { justify-self: start; }
   .auth-app-back { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%;
     color: var(--auth-text); background: var(--auth-fill); text-decoration: none; }
   .auth-app-back:hover { background: var(--auth-fill-hover); }
   .auth-app-back:active { background: var(--auth-fill-hover); }
   .auth-app-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .auth-app-page :is(h1, p, ul) { margin: 0; }
-  .auth-app-mark { width: 2.5rem; height: 2.5rem; margin-bottom: var(--space-tight); border-radius: .75rem; display: grid; place-items: center;
-    background: var(--auth-accent); color: var(--auth-on-accent); font-weight: 700; font-size: 1.125rem; letter-spacing: -.02em; }
-  .auth-app-page h1 { font-size: 1.875rem; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+  .auth-app-page h1 { font-size: 1.375rem; line-height: 1.3; font-weight: 600; letter-spacing: .01em; text-wrap: balance; }
   .auth-app-description { color: var(--auth-muted); font-size: .9375rem; line-height: 1.6; text-wrap: pretty; }
 
-  /* Sign-up and sign-in segmented toggle. */
-  .auth-app-toggle { display: grid; grid-template-columns: 1fr 1fr; margin-top: var(--space-field); padding: 3px; border-radius: 12px; background: var(--auth-fill); }
-  .auth-app-toggle button, .auth-app-toggle span { display: grid; place-items: center; min-height: 48px; border-radius: 9px; color: var(--auth-text); text-decoration: none; font-size: .9375rem; font-weight: 500; }
-  .auth-app-toggle button { width: 100%; border: 0; background: transparent; font-family: inherit; cursor: pointer; }
-  .auth-app-toggle [aria-current="page"] { background: var(--auth-thumb); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 1px 1px rgb(0 0 0 / 4%); }
+  /* Sign-up and sign-in switch as underline tabs. */
+  .auth-app-toggle { display: flex; gap: 1.5rem; border-bottom: 1px solid var(--auth-line); }
+  .auth-app-toggle form { margin: 0; }
+  .auth-app-toggle button, .auth-app-toggle span { position: relative; display: flex; align-items: center; min-height: 47px; padding: 0;
+    color: var(--auth-muted); font-size: .9375rem; font-weight: 600; }
+  .auth-app-toggle button { border: 0; background: none; font-family: inherit; cursor: pointer; }
+  .auth-app-toggle button:hover { color: var(--auth-text); }
+  .auth-app-toggle [aria-current="page"] { color: var(--auth-text); }
+  .auth-app-toggle [aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--auth-accent); }
 
-  /* Method choices as one inset grouped list. */
-  .registration-methods { list-style: none; padding: 0; border-radius: 14px; overflow: hidden; background: var(--auth-grouped); border: 1px solid var(--auth-line); }
-  .registration-methods li + li { border-top: 1px solid var(--auth-line); }
-  .registration-method { display: flex; align-items: center; width: 100%; min-height: 52px; padding: 0 1rem; border: 0; background: none;
-    color: var(--auth-text); font: inherit; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
-  .registration-method::after { content: "›"; margin-left: auto; padding-left: .75rem; color: var(--auth-muted); font-size: 1.25rem; line-height: 1; }
-  .registration-method:hover { background: var(--auth-press); }
+  /* Method choices as quiet filled rows. */
+  .registration-methods { list-style: none; padding: 0; display: grid; gap: var(--space-tight); }
+  .registration-method { display: flex; align-items: center; width: 100%; min-height: 52px; padding: 0 1rem; border: 1px solid transparent; border-radius: var(--auth-radius);
+    background: var(--auth-fill); color: var(--auth-text); font: inherit; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
+  .registration-method::after { content: "→"; margin-left: auto; padding-left: .75rem; color: var(--auth-muted); }
+  .registration-method:hover { background: var(--auth-fill-hover); }
 
   .auth-app-or { display: flex; align-items: center; gap: .75rem; color: var(--auth-muted); font-size: .8125rem; font-weight: 500; }
   .auth-app-or::before, .auth-app-or::after { content: ""; flex: 1; border-top: 1px solid var(--auth-line); }
@@ -118,7 +154,7 @@
   /* Third-party buttons: docs/reference/third-party-sign-in-button-requirements.md. Same size, stacked. */
   .auth-app-social { list-style: none; padding: 0; display: grid; gap: .75rem; }
   .auth-app-social form { margin: 0; }
-  .auth-app-social button { width: 100%; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center;
+  .auth-app-social button { width: 100%; height: 48px; border-radius: var(--auth-radius); display: flex; align-items: center; justify-content: center;
     cursor: pointer; font-size: 20px; font-weight: 500; line-height: 24px; white-space: nowrap; }
   .social-google { gap: 10px; padding: 0 12px; border: 1px solid #747775; background: #ffffff; color: #1f1f1f;
     font-family: "Google Sans", Roboto, Arial, sans-serif; }
@@ -134,10 +170,22 @@
   }
 
   /* Alert banner for errors. */
-  .auth-app-page [role="alert"] { padding: .875rem 1rem; border-radius: 12px; border: 1px solid var(--auth-danger-border);
+  .auth-app-page [role="alert"] { padding: .875rem 1rem; border-radius: var(--auth-radius); border: 1px solid var(--auth-danger-border);
     background: var(--auth-danger-bg); color: var(--auth-danger); font-size: .9375rem; font-weight: 500; line-height: 1.45; }
 
   .auth-app-actions { display: flex; align-items: center; justify-content: center; gap: .75rem; }
+  /* Choice list (radio or checkbox) styled like the method rows: no fieldset frame, each option a filled row. */
+  .auth-app-choices { display: grid; gap: var(--space-tight); margin: 0; padding: 0; min-inline-size: 0; border: 0; }
+  .auth-app-choices legend { padding: 0; margin-bottom: var(--space-tight); font-size: .875rem; font-weight: 500; color: var(--auth-muted); }
+  .auth-app-choice { display: flex; align-items: center; gap: .75rem; min-height: 52px; padding: .75rem 1rem; border: 1px solid transparent;
+    border-radius: var(--auth-radius); background: var(--auth-fill); color: var(--auth-text); font-size: .9375rem; font-weight: 500; line-height: 1.4; cursor: pointer; }
+  .auth-app-choice:hover { background: var(--auth-fill-hover); }
+  .auth-app-choice:has(> input:checked) { border-color: var(--auth-accent); }
+  .auth-app-choice > input { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--auth-accent); }
+  .auth-app-choice small { display: block; color: var(--auth-muted); font-size: .8125rem; font-weight: 400; }
+  .auth-app-submit { display: grid; }
+  /* A secondary text link inside a form (for example "resend") sits centered under the full-width primary button. */
+  .auth-app-fields > .auth-app-link, .auth-app-body > form > .auth-app-link { justify-self: center; }
   .auth-app-actions.is-stacked { flex-direction: column; align-items: center; gap: var(--space-tight); }
   .auth-app-actions.is-split { justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
   .auth-app-page .auth-app-link { display: inline-flex; align-items: center; color: var(--auth-accent); font: inherit; font-size: .9375rem; font-weight: 500;
@@ -163,8 +211,9 @@
   .auth-app-body > form input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: .125rem 0 0; flex: none; accent-color: var(--auth-accent); cursor: pointer; }
   .auth-app-fields :is(select, input:not([type="submit"], [type="checkbox"], [type="radio"], [type="hidden"])),
   .auth-app-body > form :is(select, input:not([type="submit"], [type="checkbox"], [type="radio"], [type="hidden"])) {
-    width: 100%; min-height: 48px; padding: .625rem .875rem; border: 1px solid var(--auth-line-strong); border-radius: 12px;
+    width: 100%; min-height: 48px; padding: .625rem .875rem; border: 1px solid var(--auth-line-strong); border-radius: var(--auth-radius);
     color: var(--auth-text); background: var(--auth-surface); font: inherit; font-size: max(1rem, 16px); }
+  .auth-app-page input[type="date"] { min-inline-size: 0; max-inline-size: 100%; }
   .auth-app-fields :is(select, input:not([type="submit"], [type="checkbox"], [type="radio"], [type="hidden"])):hover,
   .auth-app-body > form :is(select, input:not([type="submit"], [type="checkbox"], [type="radio"], [type="hidden"])):hover { border-color: var(--auth-muted); }
   .auth-app-fields :is(select, input:not([type="submit"], [type="checkbox"], [type="radio"], [type="hidden"])):focus,
@@ -178,41 +227,67 @@
   .auth-app-float:focus-within label,
   .auth-app-float input:not(:placeholder-shown) + label { top: .375rem; transform: translateY(0) scale(.78); color: var(--auth-accent); font-weight: 500; }
 
-  .auth-app-primary { justify-self: end; display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
-    min-height: 48px; padding: 0 1.5rem; border: 0; border-radius: 24px;
+  /* Phone first: the one primary button spans the column, like the method rows. */
+  .auth-app-primary { justify-self: stretch; width: 100%; display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+    min-height: 48px; padding: 0 1.5rem; border: 0; border-radius: var(--auth-radius);
     color: var(--auth-on-accent); background: var(--auth-accent); font: inherit; font-weight: 600; cursor: pointer; }
   .auth-app-primary:hover { background: var(--auth-accent-hover); }
   .auth-app-page #passkey-status:empty { display: none; }
   .auth-app-primary:disabled { opacity: .5; cursor: not-allowed; }
   :is(a, button, input, select):focus-visible { outline: 3px solid var(--auth-accent); outline-offset: 2px; }
 
-  /* Cancel confirmation (HTML popover, no script). */
-  .auth-app-confirm { width: min(19rem, calc(100vw - 2rem)); padding: 0; border: 1px solid var(--auth-line); border-radius: 16px; text-align: center;
-    background: var(--auth-surface); color: var(--auth-text); box-shadow: 0 16px 48px rgb(0 0 0 / 28%); }
-  .auth-app-confirm::backdrop { background: rgb(0 0 0 / 45%); }
-  .auth-app-confirm-body { padding: 1.5rem 1.25rem 1.25rem; }
-  .auth-app-confirm h2 { margin: 0 0 .375rem; font-size: 1.0625rem; font-weight: 600; }
-  .auth-app-confirm p { margin: 0; font-size: .875rem; color: var(--auth-muted); line-height: 1.45; }
-  .auth-app-confirm-actions { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--auth-line); }
-  .auth-app-confirm-actions form { margin: 0; display: grid; border-left: 1px solid var(--auth-line); }
-  .auth-app-confirm-actions button { min-height: 48px; border: 0; background: none; font: inherit; font-weight: 500; color: var(--auth-accent); cursor: pointer; }
-  .auth-app-confirm-actions form button { font-weight: 600; color: var(--auth-danger); }
-  .auth-app-confirm-actions button:hover { background: var(--auth-press); }
+  /* Cancel link centered. Its confirmation follows the Jump splash panel (umaxica-apps-edge-jump): a square paper panel
+     centered on a dark backdrop, a small spaced brand line, a left-aligned heading and body, and centered actions with an
+     ink-filled button (HTML popover, no script). */
+  .auth-app-cancel { justify-content: center; }
+  .auth-app-page .auth-app-cancel .auth-app-link { text-decoration: underline; text-underline-offset: .25rem; }
+  .auth-app-confirm { position: fixed; inset: 0; margin: auto; width: min(26rem, calc(100vw - 2.5rem)); height: fit-content;
+    padding: 1.25rem 1.5rem 1.75rem; border: 0; border-radius: 0; background: var(--auth-paper); color: var(--auth-ink); text-align: left; }
+  .auth-app-confirm::backdrop { background: var(--auth-backdrop); }
+  .auth-app-confirm-body::before { content: "UMAXICA"; display: block; margin: 0 0 1.25rem; text-align: center;
+    font-size: .75rem; font-weight: 700; letter-spacing: .14em; color: var(--auth-paper-muted); }
+  .auth-app-confirm h2 { margin: 0 0 .75rem; font-size: 1.25rem; line-height: 1.3; font-weight: 700; }
+  .auth-app-confirm p { margin: 0 0 1.25rem; font-size: .9375rem; color: var(--auth-paper-muted); line-height: 1.65; }
+  .auth-app-confirm-actions { display: flex; align-items: center; justify-content: center; gap: 1.5rem; }
+  .auth-app-confirm-actions form { margin: 0; }
+  .auth-app-confirm-actions > button { min-height: 48px; padding: 0; border: 0; background: none; font: inherit; font-size: .9375rem;
+    color: var(--auth-paper-muted); text-decoration: underline; text-underline-offset: .3em; cursor: pointer; }
+  .auth-app-confirm-actions > button:hover { color: var(--auth-ink); }
+  .auth-app-confirm-actions form button { min-height: 48px; padding: .7rem 1.25rem; border: 0; border-radius: 0;
+    background: var(--auth-ink); color: var(--auth-paper); font: inherit; font-weight: 600; cursor: pointer; }
+  .auth-app-confirm-actions form button:hover { background: var(--auth-paper-muted); }
+  .auth-app-confirm :is(button):focus-visible { outline: 2px solid var(--auth-ink); outline-offset: 3px; }
 
-  .auth-app-footer { display: flex; justify-content: flex-start; gap: 1rem; padding: 1rem max(1rem, env(safe-area-inset-right, 0px)) 1.5rem max(1rem, env(safe-area-inset-left, 0px));
+  /* Footer: copyright left, help/privacy/terms right. On phones it sits at the page bottom and follows tall content. */
+  .auth-app-footer { display: flex; align-items: center; gap: 1rem; margin-top: auto; padding: 1rem 0 max(2rem, env(safe-area-inset-bottom, 0px));
     font-size: .75rem; color: var(--auth-muted); }
+  .auth-app-footer small { margin-right: auto; }
+  .auth-app-footer a { color: inherit; }
 
-  /* Tablet: centered 28rem column on canvas background. */
+  /* Tablet: the same column, 28rem, centered horizontally on the canvas. */
   @media (min-width: 600px) {
-    body { background: var(--auth-canvas); justify-content: center; }
-    .auth-app-main { flex: none; align-items: center; padding: 2rem 1.5rem 0; }
-    .auth-app-page { width: 28rem; max-width: 100%; padding: 2.25rem 2rem 2rem; border-radius: 24px; background: var(--auth-surface);
-      box-shadow: 0 0 0 1px var(--auth-line), var(--auth-shadow); }
-    .auth-app-footer { width: 28rem; max-width: 100%; margin: 0 auto; padding: 1rem .5rem 2rem; }
+    :root { --auth-col-w: 28rem; --auth-col-left: calc(50vw - 14rem); --auth-col-top: 2.5rem; }
+    body { background: var(--auth-canvas); }
+    .auth-app-page { padding: 2rem; border-radius: 14px; background: var(--auth-surface); box-shadow: 0 0 0 1px var(--auth-line), var(--auth-shadow); }
+    .auth-app-footer { margin-top: 0; }
   }
-  /* Desktop: keep the same 28rem single column in the right half; leave the left half free for supporting material. */
+  /* Desktop: split screen. The left half is a full-height dark panel left free for supporting material; the right half is
+     a plain surface (no card) holding the same column, centered in that half at a fixed top. */
   @media (min-width: 1024px) {
-    body { padding-left: 50%; }
+    /* The right pane has a fixed width (--auth-pane-w) on every desktop size; the dark left panel takes whatever remains,
+       so a wider screen only widens the left panel. The column is centered in the pane. */
+    :root { --auth-pane-w: 40rem; --auth-col-top: 4rem; }
+    body { background: var(--auth-surface); }
+    .auth-app-bar, .auth-app-main, .auth-app-footer { margin-left: auto; margin-right: calc((var(--auth-pane-w) - var(--auth-col-w)) / 2); }
+    /* The footer sits at the end of the page, in normal flow: a short page pushes it to the bottom of the viewport, a tall page
+       scrolls down to it. It never overlays the content. */
+    body { display: flex; flex-direction: column; min-height: 100dvh; }
+    .auth-app-footer { margin-top: auto; }
+    /* The right half reads as a sheet lying on top of the left panel: the panel takes the sheet's shadow along the seam,
+       and the sheet's edge carries a thin highlight. */
+    body::before { content: ""; position: fixed; top: 0; bottom: 0; left: 0; right: var(--auth-pane-w); background: var(--auth-side);
+      box-shadow: inset -1px 0 0 var(--auth-sheet-edge), inset -40px 0 48px -28px var(--auth-sheet-shadow); }
+    .auth-app-page { padding: 0; border-radius: 0; background: none; box-shadow: none; }
   }
   @media (prefers-reduced-motion: no-preference) {
     .registration-method, .auth-app-toggle button, .auth-app-toggle span, .auth-app-primary, .auth-app-back, .auth-app-confirm-actions button { transition: background-color .15s, border-color .15s; }

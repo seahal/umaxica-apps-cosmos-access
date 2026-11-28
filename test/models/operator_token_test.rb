@@ -112,6 +112,7 @@ class OperatorTokenTest < ActiveSupport::TestCase
 
     assert_equal :rotated, result.fetch(:status)
     replacement = result.fetch(:token)
+
     assert_equal deadline, replacement.discard_at
     assert replacement.active_status?(deadline - 1.second)
     assert_not replacement.active_status?(deadline)

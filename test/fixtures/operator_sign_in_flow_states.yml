@@ -9,11 +9,11 @@ mfa_pending:
   id: 20
 session_limit_pending:
   id: 30
-guardrail_pending:
+eligibility_pending:
   id: 40
 session_issuance_pending:
   id: 50
-checkpoint_pending:
+requirements_pending:
   id: 60
 selector_pending:
   id: 65

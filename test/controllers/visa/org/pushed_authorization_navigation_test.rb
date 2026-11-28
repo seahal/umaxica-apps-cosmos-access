@@ -25,7 +25,7 @@ class Visa::Org::PushedAuthorizationNavigationTest < ActionController::TestCase
     handoff = URI(response.location)
 
     assert_equal ENV.fetch("PUBLIC_AUTH_STAFF_URL"), handoff.host
-    assert_equal "/ceremony_bindings", handoff.path
+    assert_equal "/ceremony", handoff.path
     ref = URI.decode_www_form(handoff.query).to_h.fetch("entry_ref")
     binding = OperatorAuthAdmissionBinding.find_by!(entry_ref: ref)
     receipt = OperatorOidcParReceipt.find(pending.id)

@@ -17,7 +17,6 @@ class FlowSignUpTest < ActiveSupport::TestCase
     assert_predicate @record, :sign_up_started?
     assert_not @record.sign_up_contact_pending?
     assert_not @record.sign_up_credential_pending?
-    assert_not @record.sign_up_checkpoint_pending?
     assert_not @record.sign_up_completed?
     assert_predicate @record, :sign_up_in_progress?
     assert_predicate @record, :sign_up_cancelable?
@@ -47,8 +46,6 @@ class FlowSignUpTest < ActiveSupport::TestCase
       -> { @record.advance_sign_up_to_credential! },
       -> { @record.verify_sign_up_contact! },
       -> { @record.start_sign_up_social_callback! },
-      -> { @record.advance_sign_up_to_guardrail! },
-      -> { @record.advance_sign_up_to_checkpoint! },
       -> { @record.begin_sign_up_finalization! },
       -> { @record.complete_sign_up! },
     ].each do |advance|

@@ -1,3 +1,16 @@
+Status (2026-11-27): mostly done. Routes moved to `/sign/up/requirements/*`, `/sign/in/requirements`
+and Org `/sign/up/ingress`; unused code that used the old terms was deleted at the owner's request
+instead of renamed; sign-in states are `ELIGIBILITY_PENDING` and `REQUIREMENTS_PENDING`; a static
+guard (`test/security/invariants/sign_flow_terminology_invariant_test.rb`) blocks new uses. Stopped
+items, still open:
+
+- `/sign/up/guard/*` keeps its path: Governance `ClientRegistrationPeerValue` names those return
+  URLs, so the rename needs a coordinated Governance change.
+- Sign-up flows keep `GUARDRAIL_PENDING`, `CHECKPOINT_PENDING`, the `guardrail` and `checkpoint`
+  steps, and the `checkpoint_version` column, because `state`, `step` and that column store them.
+  Renaming needs a data migration and a deploy plan.
+- Governance keeps its own `AuthIoKeys::Session::CHECKPOINT`; Access removed its unused copy.
+
 Task (umaxica-apps-cosmos-access only): apply `adr/sign-flow-terminology.md` to the current tree.
 Rename sentry, guard, guardrail and checkpoint to availability, ingress, eligibility and
 requirements. Naming only: behaviour, security order and stored values stay as they are. No commit.

@@ -7,7 +7,7 @@ class RefreshTokenConcurrencyTest < ActiveSupport::TestCase
   self.fixture_table_names = []
 
   test "concurrent refresh attempts cannot both rotate the same client token" do
-    user_id = 1_000_000_000_000 + SecureRandom.random_number(1_000_000_000)
+    SecureRandom.random_number(1_000_000_000)
     device_session = ClientDeviceSession.create!(
       subject_public_id: PublicId.generate,
       public_id: PublicId.generate,

@@ -50,12 +50,6 @@ module SignUpFlowTicket
     requirement_state.is_a?(Hash) && requirement_state["cleared"] == true
   end
 
-  def checkpoint_version
-    return self[:checkpoint_version] if has_attribute?(:checkpoint_version)
-
-    0
-  end
-
   delegate :cleanup_status_id_for, to: :class
 
   def cleanup_idle?

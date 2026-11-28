@@ -38,7 +38,7 @@ been retired; only APP and ORG Auth ceremony routes remain in Access.
   requires the current host-only `auth_sid` to resolve to its exact active Auth continuity row
   before Auth redirects to Visa confirmation or redeems the reference. A mismatch returns the shared
   409 phase refusal before mutation; the final response boundary strips session/Auth cookies and
-  DBSC headers. The same check protects direct `/ceremony_bindings` requests.
+  DBSC headers. The same check protects direct `/ceremony` requests.
 - Auth-state Valkey clients use a 250ms connect, read, and write timeout with zero reconnect
   attempts. The adapter issues one command attempt and does not add an application retry. The three
   socket budgets provide a configured 750ms upper bound for a Valkey operation while a PostgreSQL

@@ -19,15 +19,15 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
     https!
 
     %w(prefetch prerender prefetch;prerender).each do |purpose|
-      get "/ceremony_bindings", params: { entry_ref: handoff.reference },
-                                headers: NAVIGATION.merge("Sec-Purpose" => purpose)
+      get "/ceremony", params: { entry_ref: handoff.reference },
+                       headers: NAVIGATION.merge("Sec-Purpose" => purpose)
 
       assert_response :bad_request
       assert_predicate binding.reload, :issued?
       assert_nil response.headers["Set-Cookie"]
     end
 
-    get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: NAVIGATION
+    get "/ceremony", params: { entry_ref: handoff.reference }, headers: NAVIGATION
 
     assert_response :see_other
     assert_predicate binding.reload, :attached?
@@ -35,7 +35,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
     location = URI(response.location)
 
     assert_equal ENV.fetch("PUBLIC_VISA_STAFF_URL"), location.host
-    assert_equal "/ceremony_bindings/#{binding.confirmation_ref}/confirmation", location.path
+    assert_equal "/ceremony/#{binding.confirmation_ref}/confirmation", location.path
     follow_redirect!(headers: NAVIGATION.dup)
 
     assert_response :found
@@ -51,7 +51,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
         nonce: browser_nonce,
       ),
     )
-    get "https://#{auth_host}/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: NAVIGATION
+    get "https://#{auth_host}/ceremony", params: { entry_ref: handoff.reference }, headers: NAVIGATION
 
     assert_response :see_other
     assert_equal "/sign/in", URI(response.location).path
@@ -111,7 +111,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
       host! ENV.fetch("PUBLIC_AUTH_STAFF_URL")
       https!
 
-      get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: NAVIGATION
+      get "/ceremony", params: { entry_ref: handoff.reference }, headers: NAVIGATION
 
       assert_response :see_other
       binding.reload.confirm_base!(
@@ -120,7 +120,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
           surface: "org", entry_ref: binding.entry_ref, nonce: browser_nonce,
         ),
       )
-      get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: NAVIGATION
+      get "/ceremony", params: { entry_ref: handoff.reference }, headers: NAVIGATION
 
       assert_response :see_other
       ceremony = OperatorAuthCeremonySession.find(binding.reload.admitted_auth_ceremony_session_id)
@@ -152,7 +152,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
     host! auth_host
     https!
 
-    get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: NAVIGATION
+    get "/ceremony", params: { entry_ref: handoff.reference }, headers: NAVIGATION
 
     assert_response :see_other
     binding.reload.confirm_base!(
@@ -162,7 +162,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
       ),
     )
 
-    get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: NAVIGATION
+    get "/ceremony", params: { entry_ref: handoff.reference }, headers: NAVIGATION
 
     assert_response :see_other
     follow_redirect!(headers: NAVIGATION.dup)
@@ -182,7 +182,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
     )
     second_binding = OperatorAuthAdmissionBinding.find_by!(entry_ref: second_handoff.reference)
 
-    get "/ceremony_bindings", params: { entry_ref: second_handoff.reference }, headers: NAVIGATION
+    get "/ceremony", params: { entry_ref: second_handoff.reference }, headers: NAVIGATION
 
     assert_response :see_other
     second_binding.reload.confirm_base!(
@@ -192,7 +192,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
       ),
     )
 
-    get "/ceremony_bindings", params: { entry_ref: second_handoff.reference }, headers: NAVIGATION
+    get "/ceremony", params: { entry_ref: second_handoff.reference }, headers: NAVIGATION
 
     assert_response :see_other
     assert_equal second_binding.entry_ref, session[BaseFapiAuthAdmission::SESSION_KEY]
@@ -209,7 +209,7 @@ class OrgBaseFapiAdmissionsControllerTest < ActionDispatch::IntegrationTest
     )
     finalization =
       SecurityJwtAuthAccessTokenCodec.stub(:encode, "signed-org-browser-token") do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction:, binding: binding.reload, result_payload:, current_root: nil,
         )
       end

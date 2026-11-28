@@ -167,7 +167,10 @@ class ClientTokenTest < ActiveSupport::TestCase
       subject_public_id: @device.subject_public_id,
       public_id: PublicId.generate, status_id: DeviceSessionable::STATUS_ACTIVE,
     )
-    other_token = ClientToken.create!(authentication_epoch: 0, device_session: other_device, subject_public_id: @device.subject_public_id)
+    other_token = ClientToken.create!(
+      authentication_epoch: 0, device_session: other_device,
+      subject_public_id: @device.subject_public_id,
+    )
     session = @token.device_session
 
     error =
@@ -393,7 +396,10 @@ class ClientTokenTest < ActiveSupport::TestCase
 
   test "refresh token digest updates and authenticates" do
     @token.destroy
-    token = ClientToken.create!(authentication_epoch: 0, device_session: @device, subject_public_id: @device.subject_public_id)
+    token = ClientToken.create!(
+      authentication_epoch: 0, device_session: @device,
+      subject_public_id: @device.subject_public_id,
+    )
 
     token.refresh_token = "verifier-value"
     token.save!
@@ -405,7 +411,10 @@ class ClientTokenTest < ActiveSupport::TestCase
 
   test "active state reflects revoked and expired refresh tokens" do
     freeze_time do
-      token = ClientToken.create!(authentication_epoch: 0, device_session: @device, subject_public_id: @device.subject_public_id)
+      token = ClientToken.create!(
+        authentication_epoch: 0, device_session: @device,
+        subject_public_id: @device.subject_public_id,
+      )
 
       assert_predicate token, :active?
 
@@ -423,7 +432,10 @@ class ClientTokenTest < ActiveSupport::TestCase
   end
 
   test "revoke! marks token expired and revoked" do
-    token = ClientToken.create!(authentication_epoch: 0, device_session: @device, subject_public_id: @device.subject_public_id)
+    token = ClientToken.create!(
+      authentication_epoch: 0, device_session: @device,
+      subject_public_id: @device.subject_public_id,
+    )
 
     token.revoke!
 
@@ -434,7 +446,10 @@ class ClientTokenTest < ActiveSupport::TestCase
 
   test "rotate_refresh_token! updates digest and timestamps" do
     @token.destroy
-    token = ClientToken.create!(authentication_epoch: 0, device_session: @device, subject_public_id: @device.subject_public_id)
+    token = ClientToken.create!(
+      authentication_epoch: 0, device_session: @device,
+      subject_public_id: @device.subject_public_id,
+    )
     old_digest = token.refresh_token_digest
 
     new_token = token.rotate_refresh_token!
@@ -446,7 +461,10 @@ class ClientTokenTest < ActiveSupport::TestCase
 
   test "rotate_refresh_token! generates token that authenticates" do
     @token.destroy
-    token = ClientToken.create!(authentication_epoch: 0, device_session: @device, subject_public_id: @device.subject_public_id)
+    token = ClientToken.create!(
+      authentication_epoch: 0, device_session: @device,
+      subject_public_id: @device.subject_public_id,
+    )
     raw = token.rotate_refresh_token!
 
     public_id, verifier = ClientToken.parse_refresh_token(raw)
@@ -483,7 +501,10 @@ class ClientTokenTest < ActiveSupport::TestCase
 
   test "parse_refresh_token splits public_id and verifier" do
     @token.destroy
-    token = ClientToken.create!(authentication_epoch: 0, device_session: @device, subject_public_id: @device.subject_public_id)
+    token = ClientToken.create!(
+      authentication_epoch: 0, device_session: @device,
+      subject_public_id: @device.subject_public_id,
+    )
     raw = token.rotate_refresh_token!
 
     public_id, verifier = ClientToken.parse_refresh_token(raw)
@@ -501,7 +522,10 @@ class ClientTokenTest < ActiveSupport::TestCase
       subject_public_id: PublicId.generate,
       public_id: PublicId.generate, status_id: DeviceSessionable::STATUS_ACTIVE,
     )
-    token = ClientToken.create!(authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id)
+    token = ClientToken.create!(
+      authentication_epoch: 0, device_session: device,
+      subject_public_id: device.subject_public_id,
+    )
 
     assert_predicate token.oidc_sid, :present?
     assert_predicate token.oidc_jti, :present?
@@ -514,8 +538,14 @@ class ClientTokenTest < ActiveSupport::TestCase
       subject_public_id: PublicId.generate,
       public_id: PublicId.generate, status_id: DeviceSessionable::STATUS_ACTIVE,
     )
-    token1 = ClientToken.create!(authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id)
-    token2 = ClientToken.create!(authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id)
+    token1 = ClientToken.create!(
+      authentication_epoch: 0, device_session: device,
+      subject_public_id: device.subject_public_id,
+    )
+    token2 = ClientToken.create!(
+      authentication_epoch: 0, device_session: device,
+      subject_public_id: device.subject_public_id,
+    )
 
     assert_not_equal token1.public_id, token2.public_id
   end

@@ -3,13 +3,10 @@
 
 # Widens the response's form-action to the registered relying-party origins of one realm.
 #
-# A Visa page whose form answers with a redirect through Jump to a relying party (the authorization
-# continuation, the logout confirmation) needs every hop of that redirect allowed: browsers apply
-# form-action to the redirect chain, and the global policy names only the first-party gateway
-# hosts. Without the RP origin the browser stops on the submitting page after the server has
-# already acted, and a second submission then fails. The including controller calls
-# `allow_registered_rp_form_targets!` explicitly on the one page that needs it; no other response
-# is widened.
+# Browsers apply form-action to redirects after a form submission. Visa authorization may return
+# through Jump, while OIDC logout returns directly. Both need the registered RP origin allowed.
+# The including controller calls `allow_registered_rp_form_targets!` explicitly on the page that
+# needs it.
 #
 # Requires nothing from the includer beyond an ActionController request.
 module RegisteredRpFormTargets

@@ -72,7 +72,7 @@ STDOUT.write([cookie_name, raw_sid, issuance.reference].join(9.chr) + 10.chr)
     },
   ]);
 
-  const entry = new URL("/ceremony_bindings", origin);
+  const entry = new URL("/ceremony", origin);
   entry.searchParams.set("entry_ref", entryRef!);
   entry.searchParams.set("ri", "jp");
   const response = await page.goto(entry.href);

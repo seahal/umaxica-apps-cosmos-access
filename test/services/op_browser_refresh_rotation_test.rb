@@ -128,7 +128,7 @@ class OpBrowserRefreshReplayIntegrationTest < ActionDispatch::IntegrationTest
         devices: ClientDeviceSession,
         grants: OpAppGrant,
         host_key: "PRIVATE_VISA_SERVICE_URL",
-        route: :visa_app_edge_v0_token_refresh_path,
+        route: :visa_app_oidc_logout_path,
         binding_key: :user_token_binding_method_id,
         binding: ClientTokenBindingMethod::DBSC,
         status_key: :user_token_dbsc_status_id,
@@ -140,7 +140,7 @@ class OpBrowserRefreshReplayIntegrationTest < ActionDispatch::IntegrationTest
         devices: OperatorDeviceSession,
         grants: OpOrgGrant,
         host_key: "PRIVATE_VISA_STAFF_URL",
-        route: :visa_org_edge_v0_token_refresh_path,
+        route: :visa_org_oidc_logout_path,
         binding_key: :staff_token_binding_method_id,
         binding: OperatorTokenBindingMethod::DBSC,
         status_key: :staff_token_dbsc_status_id,
@@ -167,12 +167,10 @@ class OpBrowserRefreshReplayIntegrationTest < ActionDispatch::IntegrationTest
       host = ENV.fetch(config.fetch(:host_key))
       host! host
       get "/"
-      session[:refresh_replay_marker] = "preexisting"
-      cookies[AuthenticationCookieName.access] = "old-access-cookie"
       install_browser_cookie(AuthenticationCookieName.refresh, original_refresh, host)
       install_browser_cookie(AuthenticationCookieName.dbsc, browser_secret, host)
 
-      post public_send(config.fetch(:route), as: :json)
+      get public_send(config.fetch(:route)), params: { ri: "jp" }
 
       assert_response :ok
       replacement = config.fetch(:roots).find(root.device_session.reload.current_refresh_token_id)
@@ -181,13 +179,15 @@ class OpBrowserRefreshReplayIntegrationTest < ActionDispatch::IntegrationTest
       assert_predicate replacement, :active_status?
       assert_equal replacement.id, replacement.dbsc_credential.reload.token_id
 
+      cookies.delete(AuthenticationCookieName.access)
       install_browser_cookie(AuthenticationCookieName.refresh, original_refresh, host)
-      session[:refresh_replay_marker] = "preexisting"
 
-      post public_send(config.fetch(:route), as: :json)
+      assert_nil cookies[AuthenticationCookieName.access]
+      assert session.key?(:oidc_logout_request)
 
-      assert_response :unauthorized
-      assert_equal "invalid_refresh_token", response.parsed_body.fetch("error_code")
+      get public_send(config.fetch(:route)), params: { ri: "jp" }
+
+      assert_response :forbidden
       assert_predicate root.reload, :revoked?
       assert_predicate replacement.reload, :revoked?
       assert_not root.device_session.reload.usable?
@@ -195,7 +195,7 @@ class OpBrowserRefreshReplayIntegrationTest < ActionDispatch::IntegrationTest
       assert_predicate sibling_root.reload, :active_status?
       assert_predicate sibling_device.reload, :usable?
       assert_not_predicate sibling_grant.reload, :revoked?
-      assert_nil session[:refresh_replay_marker]
+      assert_not session.key?(:oidc_logout_request)
       [AuthenticationCookieName.access, AuthenticationCookieName.refresh, AuthenticationCookieName.dbsc].each do |name|
         assert_predicate cookies[name], :blank?, "#{name} should be cleared after replay"
       end

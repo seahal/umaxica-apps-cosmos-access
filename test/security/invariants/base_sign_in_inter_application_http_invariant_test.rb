@@ -34,22 +34,26 @@ module Security
         /\b(?:OutboundHttp::Connection|Faraday::Connection|Faraday\.new|Net::HTTP|URI\.open|OpenURI|HTTParty|RestClient|Excon|Typhoeus|HTTPX)\b/
 
       test "sign-in orchestration has no direct inter-application HTTP client outside Base JWKS" do
-        controller_files = AUTH_CONTROLLER_ROOTS.flat_map do |root|
-          Rails.root.glob("#{root}/**/*.rb").map { |path| path.relative_path_from(Rails.root).to_s }
-        end
+        controller_files =
+          AUTH_CONTROLLER_ROOTS.flat_map do |root|
+            Rails.root.glob("#{root}/**/*.rb").map { |path| path.relative_path_from(Rails.root).to_s }
+          end
         scanned_paths = (controller_files + AUTH_FLOW_FILES + [BASE_JWKS_CLIENT]).uniq
         missing = scanned_paths.reject { |path| Rails.root.join(path).file? }
+
         assert_empty missing, "Sign-in HTTP boundary source inventory is stale: #{missing.join(", ")}"
 
-        http_call_sites = scanned_paths.filter_map do |relative_path|
-          matches = Rails.root.join(relative_path).readlines.each_with_index.filter_map do |line, index|
-            next if line.lstrip.start_with?("#")
-            next unless line.match?(DIRECT_HTTP_CLIENT)
+        http_call_sites =
+          scanned_paths.filter_map do |relative_path|
+            matches =
+              Rails.root.join(relative_path).readlines.each_with_index.filter_map do |line, index|
+                next if line.lstrip.start_with?("#")
+                next unless line.match?(DIRECT_HTTP_CLIENT)
 
-            "#{relative_path}:#{index + 1}"
+                "#{relative_path}:#{index + 1}"
+              end
+            [relative_path, matches] if matches.present?
           end
-          [relative_path, matches] if matches.present?
-        end
 
         assert_equal [BASE_JWKS_CLIENT], http_call_sites.map(&:first),
                      "Inter-application handoffs may read Base JWKS only; found #{http_call_sites.inspect}"

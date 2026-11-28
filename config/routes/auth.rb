@@ -39,9 +39,9 @@ scope(module: :auth, as: :auth) do
       resource(:csp_violation_report, only: :create, path: "csp-violation-report")
       get("service-worker", to: "service_worker_retirements#show", as: :pwa_service_worker)
       resource(
-        :ceremony_binding,
-        only: :show, path: "ceremony_bindings",
-        controller: "/auth/app/base_fapi_admissions", as: :ceremony_bindings,
+        :ceremony,
+        only: :show,
+        controller: "/auth/app/base_fapi_admissions",
       )
 
       namespace :apple do
@@ -71,7 +71,7 @@ scope(module: :auth, as: :auth) do
             resource(:email, only: :show, controller: "/auth/app/base_app_email_registration_answers")
           end
 
-          namespace(:check) do
+          namespace(:requirements) do
             namespace(:apple) do
               resource(
                 :confirmation, only: %i(show update destroy),
@@ -135,7 +135,7 @@ scope(module: :auth, as: :auth) do
             resource :verification, only: :create
           end
 
-          resource :check, only: :show, controller: "/auth/app/unavailable_ceremonies"
+          resource :requirements, only: :show, controller: "/auth/app/unavailable_ceremonies"
 
           # `destroy` cancels the pending second-factor ceremony.
           resource :challenge, only: %i(show destroy), controller: "/auth/app/unavailable_ceremonies"
@@ -256,9 +256,9 @@ scope(module: :auth, as: :auth) do
       resource(:csp_violation_report, only: :create, path: "csp-violation-report")
       get("service-worker", to: "service_worker_retirements#show", as: :pwa_service_worker)
       resource(
-        :ceremony_binding,
-        only: :show, path: "ceremony_bindings",
-        controller: "/auth/org/base_fapi_admissions", as: :ceremony_bindings,
+        :ceremony,
+        only: :show,
+        controller: "/auth/org/base_fapi_admissions",
       )
 
       # Staff management areas.
@@ -271,7 +271,7 @@ scope(module: :auth, as: :auth) do
         # First-page cancellation. Org has no public sign-up, so it has no switch action.
         resource :cancellation, only: :create, controller: "/auth/org/unavailable_ceremonies"
         namespace :up do
-          resource :sentry, only: :show, controller: "/auth/org/unavailable_ceremonies"
+          resource :ingress, only: :show, controller: "/auth/org/unavailable_ceremonies"
         end
       end
 
@@ -303,7 +303,7 @@ scope(module: :auth, as: :auth) do
             end
           end
 
-          resource :check, only: :show, controller: "/auth/org/unavailable_ceremonies"
+          resource :requirements, only: :show, controller: "/auth/org/unavailable_ceremonies"
           # No second-factor challenge: every org sign-in completes as a passkey sign-in, which
           # bypasses MFA, so no org state reaches MFA_PENDING.
         end

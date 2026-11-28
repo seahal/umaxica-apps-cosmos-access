@@ -141,12 +141,12 @@ class ModelOnlyLineCoverageTest < ActiveSupport::TestCase
     assert_not_respond_to flow, :sign_in_return_pending?
     now = ClientSignInFlow.database_now
     flow = ClientSignInFlow.create!(
-      state_id: ClientSignInFlowState::CHECKPOINT_PENDING, issued_at: now, expires_at: now + 5.minutes,
+      state_id: ClientSignInFlowState::REQUIREMENTS_PENDING, issued_at: now, expires_at: now + 5.minutes,
       nonce_digest: ClientSignInFlow.digest_nonce(SecureRandom.urlsafe_base64(32)),
     )
     assert_raises(GovernanceLookupUnavailableError) { flow.advance_sign_in_to_selector! }
 
-    assert_equal ClientSignInFlowState::CHECKPOINT_PENDING, flow.reload.state_id
+    assert_equal ClientSignInFlowState::REQUIREMENTS_PENDING, flow.reload.state_id
   end
 
   test "step up purge scope and connection owners cover every store" do

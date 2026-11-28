@@ -5,6 +5,11 @@ require "test_helper"
 class Auth::App::BaseAppEmailSignInsControllerTest < ActionController::TestCase
   include ActiveJob::TestHelper
 
+  # Stands in for an unreachable Valkey: RedisCacheStore swallows the error and answers nil.
+  class UnreachableCounter
+    def increment(*, **) = nil
+  end
+
   test "queue failure and an unknown email both redirect to the OTP form without authenticating" do
     @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
     @request.env["HTTPS"] = "on"
@@ -108,5 +113,37 @@ class Auth::App::BaseAppEmailSignInsControllerTest < ActionController::TestCase
         end
       end
     end
+  end
+
+  test "an unreachable rate-limit counter refuses OTP issuance with 503 before any lookup" do
+    @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
+    @request.env["HTTPS"] = "on"
+    Flipper.enable(:sign_in_available_app)
+    binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_in")
+    session[BaseFapiAuthAdmission::SESSION_KEY] = binding.entry_ref
+    operations = []
+    api = Object.new
+    api.define_singleton_method(:call) { |operation:, **| operations << operation }
+    input = AppSignInPageBindingValue.parameters(session).merge(
+      "email" => "fixture-#{SecureRandom.hex(8)}@example.test", "cf-turnstile-response" => "fixture-challenge",
+    )
+
+    @controller.stub(:registration_auth_session, ceremony) do
+      BaseAuthAdmissionCoordinator.stub(:find_admission_binding!, binding) do
+        BaseAuthAdmissionCoordinator.stub(:validate_switch_request!, nil) do
+          ClientAuthApiClient.stub(:new, -> { api }) do
+            TurnstileVerifierStub.stub(:verify_for_ceremony, { "success" => true }) do
+              Rails.configuration.x.rate_limit.fetch(:store).with(UnreachableCounter.new) do
+                assert_no_enqueued_jobs { post :create, params: input }
+              end
+            end
+          end
+        end
+      end
+    end
+
+    assert_response :service_unavailable
+    assert_empty operations
+    assert_nil session[Auth::App::BaseAppEmailSignInsController::SIGN_IN_KEY]
   end
 end

@@ -29,13 +29,6 @@ class BranchCoverageBatch29ServiceEasyArmsTest < ActiveSupport::TestCase
     assert_equal "missing_proof", missing_proof[:error_code]
   end
 
-  test "SignUpStateMachine blank transition guards" do
-    result = SignUpStateMachine.call(ticket: nil, event: :nope, actor_context: {}, payload: {})
-
-    assert_equal :invalid_transition, result.status
-    assert_includes result.errors, "unknown event"
-  end
-
   test "SignRiskEnforcer and SignRiskEmitter blank context arms" do
     assert_raises(ArgumentError) { SignRiskEnforcer.call(nil) }
     assert_nil SignRiskEmitter.emit("test")

@@ -10,23 +10,6 @@ require "test_helper"
 class ResultShapeAndHostComparisonTest < ActiveSupport::TestCase
   self.fixture_table_names = []
 
-  test "only the declared terminal sign-in statuses map to an HTTP status" do
-    {
-      session_limit_conflict: :service_unavailable,
-      guardrail_blocked: :forbidden,
-      login_forbidden: :forbidden,
-      credential_failed: :unauthorized,
-      invalid_request: :bad_request,
-    }.each do |status, http_status|
-      assert SignInStateMachine.terminal_status?(status), "#{status} must be terminal"
-      assert_equal http_status, SignInStateMachine.http_status_for(status), status.to_s
-      assert SignInStateMachine.terminal_status?(status.to_s), "#{status} must be terminal as a string too"
-    end
-
-    assert_not SignInStateMachine.terminal_status?(:advanced)
-    assert_raises(KeyError) { SignInStateMachine.http_status_for(:advanced) }
-  end
-
   # The result is read both by attribute and by key, and #fetch is the strict
   # form: a key that resolved to nothing is a caller error rather than a nil that
   # travels on into a token payload.

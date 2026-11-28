@@ -40,6 +40,14 @@ module SignOidcLogout
       return render_oidc_end_session_failure
     end
 
+    if app_oidc_protocol_logout?(pending_request.source) && pending_request.root_public_id.nil?
+      return confirm_unbound_app_oidc_logout(pending_request)
+    end
+
+    confirm_bound_oidc_logout(pending_request)
+  end
+
+  def confirm_bound_oidc_logout(pending_request)
     device_class = oidc_logout_realm.fetch(:device)
     device =
       device_class.connection_class_for_self.connected_to(role: :writing) do
@@ -53,18 +61,71 @@ module SignOidcLogout
     current_device = current_root&.device_session_record
     return render_oidc_end_session_forbidden if current_device && current_device.id != device.id
 
-    if device.revoked? || (current_root.nil? && persisted_oidc_root_state(
-      token_class,
-      pending_request.root_public_id,
-    ) == :revoked)
+    if bound_oidc_logout_revoked?(pending_request, current_root, device)
       clear_oidc_logout_browser!
       return render_oidc_already_signed_out
     end
+    if pending_request.source == "no_hint" && !current_device&.usable?
+      return finish_app_oidc_logout_without_session(pending_request)
+    end
     return render_oidc_end_session_forbidden unless current_device && current_device.id == device.id
+
+    if pending_request.source == "id_token_hint" &&
+        (!current_device.usable? || !pending_oidc_logout_hint_grant(pending_request, current_device))
+      return refuse_pending_app_oidc_logout!
+    end
 
     return cancel_oidc_logout!(pending_request, device:, root: current_root) if params[:decision] == "cancel"
 
     perform_oidc_end_session_logout(pending_request, device: device, root: current_root)
+  end
+
+  def bound_oidc_logout_revoked?(pending, root, device)
+    device.revoked? || (root.nil? && persisted_oidc_root_state(token_class, pending.root_public_id) == :revoked)
+  end
+
+  def confirm_unbound_app_oidc_logout(pending)
+    root = current_session
+    device = root&.device_session_record
+    unless device&.usable?
+      return refuse_pending_app_oidc_logout! if pending.source == "id_token_hint"
+
+      return finish_app_oidc_logout_without_session(pending)
+    end
+    return render_oidc_end_session_forbidden if params[:decision] == "cancel"
+
+    if pending.source == "id_token_hint"
+      grant = pending_oidc_logout_hint_grant(pending, device)
+      return refuse_pending_app_oidc_logout! unless grant
+    end
+
+    pending.root_public_id = root.public_id
+    pending.device_session_public_id = device.public_id
+    pending.grant_public_id = grant&.public_id
+    store_oidc_logout_operation!(pending, root:, grant:, expires_at: pending.expires_at)
+    payload = pending.to_h.stringify_keys.compact
+    session[OIDC_LOGOUT_REQUEST_SESSION_KEY] = payload
+    perform_oidc_end_session_logout(pending, device:, root:)
+  end
+
+  def pending_oidc_logout_hint_grant(pending, device)
+    oidc_logout_hint_grant(client_id: pending.client_id, sid: pending.hint_sid, subject: pending.hint_sub, device:)
+  end
+
+  def refuse_pending_app_oidc_logout!
+    session.delete(OIDC_LOGOUT_REQUEST_SESSION_KEY)
+    render_oidc_end_session_forbidden
+  end
+
+  def finish_app_oidc_logout_without_session(result)
+    session.delete(OIDC_LOGOUT_REQUEST_SESSION_KEY)
+    return render_oidc_already_signed_out if result.post_logout_redirect_uri.blank?
+
+    redirect_to_registered_logout_return(result)
+  end
+
+  def app_oidc_protocol_logout?(source)
+    sign_surface_name == "app" && %w(id_token_hint no_hint).include?(source.to_s)
   end
 
   def handle_oidc_end_session_request
@@ -74,33 +135,46 @@ module SignOidcLogout
     @oidc_end_session_request = OidcEndSessionRequest.call(params: params, request: request)
     return render_oidc_end_session_error(@oidc_end_session_request) if @oidc_end_session_request.error?
 
-    root = current_session
+    root = oidc_logout_entry_root
     device = root&.device_session_record
-    hinted = @oidc_end_session_request.source == OidcEndSessionRequest::SOURCE_ID_TOKEN_HINT
-    if hinted && !device&.usable?
-      return refuse_oidc_logout_entry!(@op_browser_session_failure_reason || :unusable_device)
-    end
-    unless device&.usable?
-      return complete_no_hint_logout_without_op_session!(@oidc_end_session_request)
+    result = @oidc_end_session_request
+    grant = resolve_oidc_logout_entry_grant(result, device)
+    unless app_oidc_protocol_logout?(result.source)
+      if result.source == OidcEndSessionRequest::SOURCE_ID_TOKEN_HINT
+        return refuse_oidc_logout_entry!(@op_browser_session_failure_reason || :unusable_device) unless device&.usable?
+        return refuse_oidc_logout_entry!(:grant_mismatch) unless grant
+      elsif !device&.usable?
+        return complete_no_hint_logout_without_op_session!(result)
+      end
     end
 
-    grant = oidc_logout_hint_grant(@oidc_end_session_request, device) if hinted
-    return refuse_oidc_logout_entry!(:grant_mismatch) if hinted && !grant
+    stage_oidc_logout_request(result, root:, device:, grant:)
+  end
 
-    if oidc_logout_operation_model(
-      @oidc_end_session_request.client_id, grant&.public_id,
-      @oidc_end_session_request.state,
-    ) && !(grant[oidc_logout_realm.fetch(:root_key)] == root.id)
+  def oidc_logout_entry_root
+    return current_session unless sign_surface_name == "app" && (request.get? || request.head?)
+
+    # Refresh can revoke authority or clear cookies. Only the confirmation POST may do that.
+    resolve_op_browser_session(extract_access_token(AuthenticationCookieName.access)).root
+  end
+
+  def resolve_oidc_logout_entry_grant(result, device)
+    return unless result.source == OidcEndSessionRequest::SOURCE_ID_TOKEN_HINT && device&.usable?
+
+    oidc_logout_hint_grant(client_id: result.client_id, sid: result.sid, subject: result.subject, device:)
+  end
+
+  def stage_oidc_logout_request(result, root:, device:, grant:)
+    if oidc_logout_operation_model(result.client_id, grant&.public_id, result.state) &&
+        !oidc_logout_root_matches_grant?(grant, root)
       return refuse_oidc_logout_entry!(:root_mismatch)
     end
 
     pending = oidc_logout_pending_request
     return render_pending_oidc_logout_request(pending, root:, device:, grant:) if pending
 
-    store_oidc_logout_request!(@oidc_end_session_request, root: root, device: device, grant: grant)
-    if @oidc_end_session_request.post_logout_redirect_uri.present?
-      return redirect_to(sign_out_edit_path, status: :see_other)
-    end
+    store_oidc_logout_request!(result, root:, device:, grant:)
+    return redirect_to(sign_out_edit_path, status: :see_other) if root && result.post_logout_redirect_uri.present?
 
     render_oidc_confirmation_page!
   end
@@ -169,8 +243,8 @@ module SignOidcLogout
     return render_oidc_end_session_forbidden unless cancelled
 
     session.delete(OIDC_LOGOUT_REQUEST_SESSION_KEY)
-    redirect_to_jump_url(post_logout_redirect_uri_with_state(result), strict: true, status: :see_other)
-  rescue ActiveRecord::ActiveRecordError, PG::Error, CommonRedirect::JumpRedirectFailure, JumpRtConfigurationError => e
+    redirect_to_registered_logout_return(result)
+  rescue ActiveRecord::ActiveRecordError, PG::Error => e
     log_oidc_logout_failure("cancel_outcome_unknown", e)
     render_sign_out_indeterminate!
   end
@@ -199,6 +273,10 @@ module SignOidcLogout
 
     operation.update!(outcome:)
     true
+  end
+
+  def oidc_logout_root_matches_grant?(grant, root)
+    grant[oidc_logout_realm.fetch(:root_key)] == root.id || grant.device_session_id == root.device_session_id
   end
 
   def oidc_logout_operation_model(client_id, sid, state)
@@ -264,13 +342,12 @@ module SignOidcLogout
 
     clear_oidc_logout_browser!
     if result.post_logout_redirect_uri.present?
-      redirect_to_jump_url(post_logout_redirect_uri_with_state(result), strict: true, status: :see_other)
+      redirect_to_registered_logout_return(result)
     else
       issue_sign_out_notice!
       redirect_to(oidc_logout_completed_path(ri: result.legacy_ri || params[:ri]), status: :see_other)
     end
-  rescue ActiveRecord::ActiveRecordError, PG::Error, Umaxica::Valkey::Error,
-         CommonRedirect::JumpRedirectFailure, JumpRtConfigurationError => e
+  rescue ActiveRecord::ActiveRecordError, PG::Error, Umaxica::Valkey::Error => e
     log_oidc_logout_failure("committed_presentation_failed", e)
     render_oidc_signed_out
   end
@@ -290,12 +367,7 @@ module SignOidcLogout
     # Never clear OP auth cookies or reset the Rails session on a GET request that presented no
     # usable OP session: cross-site navigations omit SameSite=Strict auth cookies, so emitting
     # cookie deletions or resetting session here would allow cross-site Logout CSRF.
-    redirect_to_jump_url(
-      post_logout_redirect_uri_with_state(result), strict: true, status: :see_other,
-    )
-  rescue CommonRedirect::JumpRedirectFailure, JumpRtConfigurationError => e
-    log_oidc_logout_failure("no_hint_return_unavailable", e)
-    refuse_oidc_logout_entry!(:no_hint_return_unavailable)
+    redirect_to_registered_logout_return(result)
   end
 
   def oidc_logout_invalid_get_navigation?
@@ -424,7 +496,7 @@ module SignOidcLogout
 
   OidcLogoutPendingRequest = Struct.new(
     :client_id, :device_session_public_id, :grant_public_id, :post_logout_redirect_uri, :state, :ui_locales, :legacy_ri,
-    :expires_at, :root_public_id,
+    :expires_at, :root_public_id, :source, :hint_sid, :hint_sub,
     keyword_init: true,
   )
 
@@ -439,13 +511,28 @@ module SignOidcLogout
   end
 
   def pending_oidc_logout_request_matches?(pending, result, root:, device:, grant:)
-    return false unless pending.root_public_id == root.public_id
+    if app_oidc_protocol_logout?(pending.source)
+      return false if root && pending.root_public_id &&
+        (pending.root_public_id != root.public_id || pending.device_session_public_id != device&.public_id)
+      if pending.root_public_id && oidc_logout_confirmation_continuation?(result, grant)
+        return true
+      end
 
-    return false unless pending.device_session_public_id == device.public_id
+      return pending.source == result.source.to_s &&
+          pending.hint_sid == result.sid && pending.hint_sub == result.subject &&
+          pending_oidc_logout_protocol_parameters_match?(pending, result)
+    end
+
+    return false unless pending.root_public_id == root&.public_id
+
+    return false unless pending.device_session_public_id == device&.public_id
     return true if oidc_logout_confirmation_continuation?(result, grant)
 
+    pending.grant_public_id == grant&.public_id && pending_oidc_logout_protocol_parameters_match?(pending, result)
+  end
+
+  def pending_oidc_logout_protocol_parameters_match?(pending, result)
     pending.client_id == result.client_id &&
-      pending.grant_public_id == grant&.public_id &&
       pending.post_logout_redirect_uri == result.post_logout_redirect_uri &&
       pending.state == result.state &&
       pending.ui_locales == result.ui_locales &&
@@ -461,27 +548,35 @@ module SignOidcLogout
   def store_oidc_logout_request!(result, root:, device:, grant:)
     session.delete(OIDC_LOGOUT_COMPLETED_SESSION_KEY)
     payload = oidc_logout_request_payload(result, root: root, device: device, grant: grant)
+    expires_at = parse_oidc_logout_request_time(payload.fetch("expires_at"))
+    store_oidc_logout_operation!(result, root:, grant:, expires_at:)
+    session[OIDC_LOGOUT_REQUEST_SESSION_KEY] = payload
+  end
+
+  def store_oidc_logout_operation!(result, root:, grant:, expires_at:)
     model = oidc_logout_operation_model(result.client_id, grant&.public_id, result.state)
-    if model
-      evidence = OidcLogoutOperation.evidence_ref(
-        realm: sign_surface_name, client_id: result.client_id, sid: grant.public_id, state: result.state,
-      )
-      model.connection_class_for_self.connected_to(role: :writing) do
-        model.create_or_find_by!(operation_digest: evidence.delete_prefix("oidc_logout:")) do |operation|
-          operation.root_public_id = root.public_id
-          operation.outcome = "pending"
-          operation.expires_at = parse_oidc_logout_request_time(payload.fetch("expires_at"))
-        end
+    return unless model
+
+    evidence = OidcLogoutOperation.evidence_ref(
+      realm: sign_surface_name, client_id: result.client_id, sid: grant.public_id, state: result.state,
+    )
+    model.connection_class_for_self.connected_to(role: :writing) do
+      model.create_or_find_by!(operation_digest: evidence.delete_prefix("oidc_logout:")) do |operation|
+        operation.root_public_id = root.public_id
+        operation.outcome = "pending"
+        operation.expires_at = expires_at
       end
     end
-    session[OIDC_LOGOUT_REQUEST_SESSION_KEY] = payload
   end
 
   def oidc_logout_request_payload(result, root:, device:, grant:)
     {
+      "source" => (result.source.to_s if app_oidc_protocol_logout?(result.source)),
+      "hint_sid" => (result.sid if app_oidc_protocol_logout?(result.source)),
+      "hint_sub" => (result.subject if app_oidc_protocol_logout?(result.source)),
       "client_id" => result.client_id,
-      "device_session_public_id" => device.public_id,
-      "root_public_id" => root.public_id,
+      "device_session_public_id" => device&.public_id,
+      "root_public_id" => root&.public_id,
       "grant_public_id" => grant&.public_id,
       "post_logout_redirect_uri" => result.post_logout_redirect_uri,
       "state" => result.state,
@@ -501,18 +596,22 @@ module SignOidcLogout
     OIDC_LOGOUT_REALMS.fetch(sign_surface_name)
   end
 
-  def oidc_logout_hint_grant(result, device)
+  def oidc_logout_hint_grant(client_id:, sid:, subject:, device:)
     realm = oidc_logout_realm
     grant_class = realm.fetch(:grant)
     grant_class.connection_class_for_self.connected_to(role: :writing) do
-      grant = grant_class.find_by(public_id: result.sid, oidc_client_id: result.client_id)
+      grant = grant_class.find_by(public_id: sid, oidc_client_id: client_id)
       return unless grant && grant.device_session_id == device.id
 
-      subject = device.subject_public_id.to_s
-      return unless result.subject == subject
+      return unless subject == device.subject_public_id.to_s
 
       grant
     end
+  end
+
+  def redirect_to_registered_logout_return(result)
+    # Only validated end-session results or their browser-bound pending copies reach this return.
+    redirect_to(post_logout_redirect_uri_with_state(result), allow_other_host: true, status: :see_other)
   end
 
   def post_logout_redirect_uri_with_state(result)

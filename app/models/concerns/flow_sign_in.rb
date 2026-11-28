@@ -16,16 +16,8 @@ module FlowSignIn
     cycle_status?(state_id_for("MFA_PENDING"))
   end
 
-  def sign_in_guardrail_pending?
-    cycle_status?(state_id_for("GUARDRAIL_PENDING"))
-  end
-
   def sign_in_session_issuance_pending?
     cycle_status?(state_id_for("SESSION_ISSUANCE_PENDING"))
-  end
-
-  def sign_in_checkpoint_pending?
-    cycle_status?(state_id_for("CHECKPOINT_PENDING"))
   end
 
   def sign_in_selector_pending?
@@ -56,16 +48,8 @@ module FlowSignIn
     transition_sign_in_to!("MFA_PENDING")
   end
 
-  def advance_sign_in_to_guardrail!
-    transition_sign_in_to!("GUARDRAIL_PENDING")
-  end
-
   def advance_sign_in_to_session_issuance!(changes: {})
     transition_sign_in_to!("SESSION_ISSUANCE_PENDING", changes: changes)
-  end
-
-  def advance_sign_in_to_checkpoint!
-    transition_sign_in_to!("CHECKPOINT_PENDING")
   end
 
   def advance_sign_in_to_selector!

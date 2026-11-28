@@ -52,6 +52,8 @@ gem "argon2", "~> 2.3"
 gem "sha3", require: false
 # AWS SNS client for SMS delivery.
 gem "aws-sdk-sns", require: false
+# AWS KMS client for asymmetric signing and decryption.
+gem "aws-sdk-kms", require: false
 # HTML metadata helpers.
 gem "meta-tags"
 # OpenTelemetry SDK.

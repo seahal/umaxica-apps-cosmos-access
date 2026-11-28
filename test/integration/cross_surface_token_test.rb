@@ -7,14 +7,14 @@ require "test_helper"
 
 # Surface boundary: an access token minted for one surface (app/org) must
 # never authenticate on another surface's endpoint, even though every surface
-# exposes the same `/edge/v0/token/check` path. The binding is enforced by the
+# exposes the same `/oidc/logout` path. The binding is enforced by the
 # per-surface JWT issuer/audience, not by sharing a DB. These tests pin that
 # boundary symmetrically: each token is proven valid on its own surface
 # (control) and rejected on the foreign surface.
 class CrossSurfaceTokenTest < ActionDispatch::IntegrationTest
   self.fixture_table_names = %w(client_tokens operator_tokens client_device_sessions operator_device_sessions)
 
-  CHECK_PATH = "/edge/v0/token/check"
+  LOGOUT_PATH = "/oidc/logout"
 
   setup do
     @app_host = ENV.fetch("PUBLIC_VISA_SERVICE_URL")
@@ -24,49 +24,40 @@ class CrossSurfaceTokenTest < ActionDispatch::IntegrationTest
   test "app client access token authenticates on the app surface (control)" do
     token = bearer_for_client
 
-    get CHECK_PATH, headers: json_headers(@app_host, token), as: :json
+    get LOGOUT_PATH, params: { ri: "jp" }, headers: logout_headers(@app_host, token)
 
     assert_response :ok
-    assert response.parsed_body["authenticated"], "app token must authenticate on the app surface"
-    assert_equal "client", response.parsed_body["type"]
   end
 
-  test "app client access token is rejected by the org surface check endpoint" do
+  test "app client access token is rejected by the org surface logout endpoint" do
     token = bearer_for_client
 
-    get CHECK_PATH, headers: json_headers(@org_host, token), as: :json
+    get LOGOUT_PATH, params: { ri: "jp" }, headers: logout_headers(@org_host, token)
 
-    assert_response :unauthorized
-    assert_not response.parsed_body["authenticated"],
-               "app-issued token must not authenticate on the org surface"
+    assert_response :forbidden
   end
 
   test "org operator access token authenticates on the org surface (control)" do
     token = bearer_for_operator
 
-    get CHECK_PATH, headers: json_headers(@org_host, token), as: :json
+    get LOGOUT_PATH, params: { ri: "jp" }, headers: logout_headers(@org_host, token)
 
     assert_response :ok
-    assert response.parsed_body["authenticated"], "org token must authenticate on the org surface"
-    assert_equal "operator", response.parsed_body["type"]
   end
 
-  test "org operator access token is rejected by the app surface check endpoint" do
+  test "org operator access token is rejected by the app surface logout endpoint" do
     token = bearer_for_operator
 
-    get CHECK_PATH, headers: json_headers(@app_host, token), as: :json
+    get LOGOUT_PATH, params: { ri: "jp" }, headers: logout_headers(@app_host, token)
 
-    assert_response :unauthorized
-    assert_not response.parsed_body["authenticated"],
-               "org-issued token must not authenticate on the app surface"
+    assert_response :forbidden
   end
 
   private
 
-  def json_headers(host, bearer_token)
+  def logout_headers(host, bearer_token)
     {
       "Host" => host,
-      "Accept" => "application/json",
       "Authorization" => "Bearer #{bearer_token}",
     }
   end
@@ -88,7 +79,7 @@ class CrossSurfaceTokenTest < ActionDispatch::IntegrationTest
   def bearer_for_root(root, host:, resource_type:)
     payload = AuthorizationTokenClaims.build(
       resource: nil,
-      subject: root.public_send((resource_type == "client") ? :subject_public_id : :subject_public_id).to_s,
+      subject: root.subject_public_id.to_s,
       resource_type: resource_type,
       issued_at: Time.current,
       access_token_ttl: 60.seconds,

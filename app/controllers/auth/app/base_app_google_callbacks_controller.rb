@@ -80,8 +80,8 @@ module Auth
 
       def registration_confirmation_path(provider)
         case provider
-        when "google" then auth_app_sign_up_check_google_confirmation_path
-        when "apple" then auth_app_sign_up_check_apple_confirmation_path
+        when "google" then auth_app_sign_up_requirements_google_confirmation_path
+        when "apple" then auth_app_sign_up_requirements_apple_confirmation_path
         else raise ArgumentError, "unsupported registration provider"
         end
       end

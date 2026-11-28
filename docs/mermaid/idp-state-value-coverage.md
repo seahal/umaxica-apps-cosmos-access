@@ -206,8 +206,8 @@ lifecycle status. Diagram: `idp-credential-registration-otp-challenge.mmd`.
 
 Legacy Source checks and immutable-proof triggers remain until remaining callers are retired. The
 Email series uses bounded keyed receipts and an original bootstrap FK bound into proof; Source
-binding/audit commit before Ticket receipts. APP Email HTTP and encrypted Notifier journeys
-passed targeted tests. `EmailCredentialRegistrationOtpDeliveryGuard` checks original
+binding/audit commit before Ticket receipts. APP Email HTTP and encrypted Notifier journeys passed
+targeted tests. `EmailCredentialRegistrationOtpDeliveryGuard` checks original
 owner/device/Root/candidate/generation and bootstrap Parent/Session/admission under locks through
 transport without a state transition. Resend and verification reject cancelled or invalid original
 bootstrap authority rather than adopting a later permission. Whole-suite checks, HTTP receipt-fault
@@ -216,17 +216,17 @@ production queue or secret was changed.
 
 ## idp-sign-up-otp-challenge
 
-Storage: APP typed Email/Telephone Ticket ceremonies' OTP verifier, generation, expiry,
-consumption and bounded receipt columns. This is a derived issued/verified proof axis, not a new
-signup flow status. Sources are the independently implemented `EmailSignUpOtpIssuer`,
+Storage: APP typed Email/Telephone Ticket ceremonies' OTP verifier, generation, expiry, consumption
+and bounded receipt columns. This is a derived issued/verified proof axis, not a new signup flow
+status. Sources are the independently implemented `EmailSignUpOtpIssuer`,
 `EmailSignUpOtpVerificationCommitter`, `EmailSignUpOtpDeliveryGuard` and corresponding Telephone
 operations. The old Source context/HOTP implementation is superseded for these wired signup paths;
 remaining legacy callers and column removal are separately tracked implementation work.
 
-The service requires the original browser nonce from the explicit APP locator session, compares
-its digest with the original Ticket and repeats admission after taking its row lock. The public
-Ticket ID is not a browser credential. Missing, mistyped, malformed, foreign or rotated nonces
-refuse without proof consumption; Rails CSRF and the separate HTTP phase gate remain intact.
+The service requires the original browser nonce from the explicit APP locator session, compares its
+digest with the original Ticket and repeats admission after taking its row lock. The public Ticket
+ID is not a browser credential. Missing, mistyped, malformed, foreign or rotated nonces refuse
+without proof consumption; Rails CSRF and the separate HTTP phase gate remain intact.
 
 | Transition ID                  | From               | Event                      | To                    | Guard and effect                                                                                                                             |
 | ------------------------------ | ------------------ | -------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -265,7 +265,7 @@ refuses transport without advancing this axis.
 | idp-auth-email-otp-challenge:T003 | issued               | wrong code                  | issued            | Atomic shared failure count and real candidate failures; stale scope refuses before comparison                                                                                             |
 | idp-auth-email-otp-challenge:T004 | verified             | verification retry          | verified          | Original result deadline remains live; original proof unchanged; already_verified receipt, not a second successful OTP consumption; controllers explicitly continue from verified evidence |
 | idp-auth-email-otp-challenge:T005 | issued or verified   | deadline elapsed            | expired predicate | No state write; parent and Auth expiry cap both deadlines                                                                                                                                  |
-| idp-auth-email-otp-challenge:T006 | issued               | cancel_email_otp_challenge! | cancelled         | App DELETE under pending parent and ceremony locks; retained cancellation time refuses verification and delivery; the browser's temporary email state is removed                       |
+| idp-auth-email-otp-challenge:T006 | issued               | cancel_email_otp_challenge! | cancelled         | App DELETE under pending parent and ceremony locks; retained cancellation time refuses verification and delivery; the browser's temporary email state is removed                           |
 | idp-auth-email-otp-challenge:T007 | cancelled            | issue_email_otp!            | issued            | A new generation may start on the still-pending parent; the cancelled generation does not regain authority                                                                                 |
 
 Verified proof reissue is refused. Source Contact OTP generations and root/RP authority remain
@@ -282,8 +282,9 @@ transport return explicit refusals. OIDC expiry/cancellation adds no invented tr
 
 ## idp-contact-audit-outbox
 
-Storage: `client_contact_audit_outboxes` in app Zenith. Sources: `ContactAuditOutbox`, `ContactBindingAuditRecorder`, `ContactAuditDeliveryJob`.
-Tests: `contact_audit_delivery_job_test.rb`, `contact_ceremony_source_audit_test.rb`.
+Storage: `client_contact_audit_outboxes` in app Zenith. Sources: `ContactAuditOutbox`,
+`ContactBindingAuditRecorder`, `ContactAuditDeliveryJob`. Tests:
+`contact_audit_delivery_job_test.rb`, `contact_ceremony_source_audit_test.rb`.
 
 | Transition ID                 | From                            | Event              | To                              | Guard and effect                                                                                        |
 | ----------------------------- | ------------------------------- | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -569,9 +570,9 @@ their concrete authority until their own slice is completed.
 
 ## idp-client-sign-up
 
-APP contact entry is fail-closed (D-177): a second entry submit while the browser's attempt
-is not terminal-and-cleaned is refused and writes nothing; no entry path halts or cleans an earlier
-Flow. The former `superseded_by_restart` HALTED writer is removed. The birthdate checkpoint halts an
+APP contact entry is fail-closed (D-177): a second entry submit while the browser's attempt is not
+terminal-and-cleaned is refused and writes nothing; no entry path halts or cleans an earlier Flow.
+The former `superseded_by_restart` HALTED writer is removed. The birthdate checkpoint halts an
 attempt below the minimum age through `SignUpTermination` (HALTED with same-request cleanup) without
 writing the birthdate (D-178). The lifecycle edges and terminal absorption remain unchanged.
 
@@ -587,10 +588,10 @@ owner and the exact Ticket deadline refuse. This adds no state edge and does not
 complete fault/concurrency matrix.
 
 Signup policies compare expiry with the owning Ticket database clock; authorization is refused at
-and after the deadline. Real app Ticket policy tests cover the microsecond before, exact
-deadline and microsecond after. The controller rebuilds context and revalidates finalization policy
-after acquiring the Ticket lock, before Source mutation. Email HTTP deadline-crossing tests verify
-that refusal creates neither binding nor Source intent. Email and telephone Source finalizers
+and after the deadline. Real app Ticket policy tests cover the microsecond before, exact deadline
+and microsecond after. The controller rebuilds context and revalidates finalization policy after
+acquiring the Ticket lock, before Source mutation. Email HTTP deadline-crossing tests verify that
+refusal creates neither binding nor Source intent. Email and telephone Source finalizers
 additionally require an active owner under its lock; suspended-owner public tests preserve the
 candidate proof and create no intent. The complete fault/concurrency and exact recovery matrix
 remains unfinished.
@@ -1055,8 +1056,8 @@ same resolver. Re-verification retains its separate purpose check.
 
 WU-24c/d store one immutable `curfew_at` at OP database issuance time + 30 minutes; Switch copies
 the original deadline and refuses inconsistent history. `entry_intent` is NOT NULL and immutable:
-APP binding collection also locks every owned sign-up Flow in ID order and retains the whole set
-if any child is in progress, not physically purgeable, or awaiting artifact cleanup. A completed
+APP binding collection also locks every owned sign-up Flow in ID order and retains the whole set if
+any child is in progress, not physically purgeable, or awaiting artifact cleanup. A completed
 registration does not require artifact cleanup, but still obeys its own physical-retention boundary;
 the default infinite retention is not shortened here. Eligible Flow rows are deleted before their
 restrictive Binding. An expired Auth session is deleted only after status-specific retention and its
@@ -2615,13 +2616,13 @@ Sources: `app/models/client_otp_verification_failure_budget.rb` (sole writer),
 `test/concurrency/client_otp_verification_failure_budget_concurrency_test.rb`,
 `test/jobs/security_consumed_jti_purge_job_test.rb`.
 
-| Transition ID                           | From          | Trigger                 | To        | Guard and effect                                                                                                  |
-| --------------------------------------- | ------------- | ----------------------- | --------- | ----------------------------------------------------------------------------------------------------------------- |
-| idp-shared-otp-verification-budget:T001 | absent        | admissible wrong OTP    | 1         | `INSERT ... ON CONFLICT DO UPDATE`; window_expires_at = database now + 15 minutes                                 |
-| idp-shared-otp-verification-budget:T002 | 1–3           | admissible wrong OTP    | 2–4       | Same statement increments under the row lock; deadline preserved                                                  |
-| idp-shared-otp-verification-budget:T003 | 4             | admissible wrong OTP    | 5         | Same statement; refusal starts at fifth failure                                                                   |
-| idp-shared-otp-verification-budget:T004 | 5             | any comparison          | 5         | Refuse; count capped by the statement and the check constraint; deadline unchanged                                |
-| idp-shared-otp-verification-budget:T005 | absent or 1–4 | correct OTP             | unchanged | Allow comparison without resetting destination budget; proof consumption remains under its original ceremony lock |
+| Transition ID                           | From          | Trigger                  | To        | Guard and effect                                                                                                  |
+| --------------------------------------- | ------------- | ------------------------ | --------- | ----------------------------------------------------------------------------------------------------------------- |
+| idp-shared-otp-verification-budget:T001 | absent        | admissible wrong OTP     | 1         | `INSERT ... ON CONFLICT DO UPDATE`; window_expires_at = database now + 15 minutes                                 |
+| idp-shared-otp-verification-budget:T002 | 1–3           | admissible wrong OTP     | 2–4       | Same statement increments under the row lock; deadline preserved                                                  |
+| idp-shared-otp-verification-budget:T003 | 4             | admissible wrong OTP     | 5         | Same statement; refusal starts at fifth failure                                                                   |
+| idp-shared-otp-verification-budget:T004 | 5             | any comparison           | 5         | Refuse; count capped by the statement and the check constraint; deadline unchanged                                |
+| idp-shared-otp-verification-budget:T005 | absent or 1–4 | correct OTP              | unchanged | Allow comparison without resetting destination budget; proof consumption remains under its original ceremony lock |
 | idp-shared-otp-verification-budget:T006 | 1–5           | window_expires_at passes | absent    | Row no longer limits; next failure restarts at 1; purge job deletes it                                            |
 
 The count is written in the same database transaction as the calling ceremony lock, so a ceremony
@@ -3219,14 +3220,14 @@ later terminal-flow reconciliation. Credential claim reconciliation and collecti
 lifecycle continuation phase so unresolved claims or held credentials do not block later source
 rows. Each continuation rechecks the purge suspension flag and existing operation guards.
 
-| Transition ID                   | Mutation kind         | From                                      | Event / Trigger                                    | To                                          | Guard                                                                                                                                                                          | Side effect                                                                                                                                                                                | Source file                                                                                                                         | Confidence |
-| ------------------------------- | --------------------- | ----------------------------------------- | -------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| idp-client-secret-issuance:T008 | DOCUMENTED_TRANSITION | signup batch; activation absent           | signup cancel, expiry or failure                   | signup batch discarded                      | Source Client lock then durable terminal Ticket flow lock; no signup completion; no candidate claim                                                                            | Retire all candidates and issuance, clear payload, persist reason-bearing discarded outboxes in source transaction; reservation count excludes discarded issuance                          | app/operations/client_secret_passkey_reservation_issuer.rb                                                                          | CONFIRMED  |
-| idp-client-secret-issuance:T007 | DOCUMENTED_TRANSITION | confirmed signup batch; activation absent | completed signup reconciliation                    | confirmed signup batch; activation recorded | Locked durable completed app signup flow; same Client; saved batch; source Client lock; source status ACTIVE or VERIFIED_WITH_SIGN_UP and login allowed                        | Source completion fact and secret.signup_completed outbox commit together; retries preserve original fact                                                                                  | app/operations/client_secret_passkey_reservation_issuer.rb                                                                          | CONFIRMED  |
-| idp-client-secret-issuance:T001 | DOCUMENTED_TRANSITION | pending_confirmation                      | storage confirmation                               | confirmed                                   | Bound Base actor/session; scoped step-up; matching audited presentation set; owner lock                                                                                        | Confirm issuance and candidates; erase encrypted payload                                                                                                                                   | app/operations/client_secret_storage_confirmation_committer.rb                                                                      | CONFIRMED  |
-| idp-client-secret-issuance:T002 | DOCUMENTED_TRANSITION | pending_presentation                      | manual cancel                                      | canceled                                    | Owner lock; context binding; manual issuance; terminal refusal; audit written first                                                                                            | Cancel timestamp; discard candidates and erase payload                                                                                                                                     | app/operations/client_secret_manual_issuance_invalidator.rb                                                                         | CONFIRMED  |
-| idp-client-secret-issuance:T014 | DOCUMENTED_TRANSITION | pending_presentation                      | protected presentation rejects unavailable payload | canceled                                    | Existing owner, session and scoped Step-Up checks repeated by invalidator; unconfirmed candidate set only; source audit in same transaction                                    | Cancel and discard with existing payload_unavailable reason; erase payload and release reservation; no replacement generation                                                              | app/controllers/base/app/secret_presentations_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb            | CONFIRMED  |
-| idp-client-secret-issuance:T015 | DOCUMENTED_TRANSITION | pending_presentation                      | signup presentation rejects unavailable payload    | canceled                                    | Original signup flow, browser nonce, pending Client and saved Passkey verified through existing delivery boundary; unpresented unconfirmed set only; explicit finite retention | Audited payload_unavailable cancellation and candidate discard in Source transaction; reserve count zero; saved Passkey retained and requirement uncleared; subsequent confirmation denied | app/controllers/auth/app/sign/up/check/telephone/secrets_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb | CONFIRMED  |
+| Transition ID                   | Mutation kind         | From                                      | Event / Trigger                                    | To                                          | Guard                                                                                                                                                                          | Side effect                                                                                                                                                                                | Source file                                                                                                                                | Confidence |
+| ------------------------------- | --------------------- | ----------------------------------------- | -------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| idp-client-secret-issuance:T008 | DOCUMENTED_TRANSITION | signup batch; activation absent           | signup cancel, expiry or failure                   | signup batch discarded                      | Source Client lock then durable terminal Ticket flow lock; no signup completion; no candidate claim                                                                            | Retire all candidates and issuance, clear payload, persist reason-bearing discarded outboxes in source transaction; reservation count excludes discarded issuance                          | app/operations/client_secret_passkey_reservation_issuer.rb                                                                                 | CONFIRMED  |
+| idp-client-secret-issuance:T007 | DOCUMENTED_TRANSITION | confirmed signup batch; activation absent | completed signup reconciliation                    | confirmed signup batch; activation recorded | Locked durable completed app signup flow; same Client; saved batch; source Client lock; source status ACTIVE or VERIFIED_WITH_SIGN_UP and login allowed                        | Source completion fact and secret.signup_completed outbox commit together; retries preserve original fact                                                                                  | app/operations/client_secret_passkey_reservation_issuer.rb                                                                                 | CONFIRMED  |
+| idp-client-secret-issuance:T001 | DOCUMENTED_TRANSITION | pending_confirmation                      | storage confirmation                               | confirmed                                   | Bound Base actor/session; scoped step-up; matching audited presentation set; owner lock                                                                                        | Confirm issuance and candidates; erase encrypted payload                                                                                                                                   | app/operations/client_secret_storage_confirmation_committer.rb                                                                             | CONFIRMED  |
+| idp-client-secret-issuance:T002 | DOCUMENTED_TRANSITION | pending_presentation                      | manual cancel                                      | canceled                                    | Owner lock; context binding; manual issuance; terminal refusal; audit written first                                                                                            | Cancel timestamp; discard candidates and erase payload                                                                                                                                     | app/operations/client_secret_manual_issuance_invalidator.rb                                                                                | CONFIRMED  |
+| idp-client-secret-issuance:T014 | DOCUMENTED_TRANSITION | pending_presentation                      | protected presentation rejects unavailable payload | canceled                                    | Existing owner, session and scoped Step-Up checks repeated by invalidator; unconfirmed candidate set only; source audit in same transaction                                    | Cancel and discard with existing payload_unavailable reason; erase payload and release reservation; no replacement generation                                                              | app/controllers/base/app/secret_presentations_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb                   | CONFIRMED  |
+| idp-client-secret-issuance:T015 | DOCUMENTED_TRANSITION | pending_presentation                      | signup presentation rejects unavailable payload    | canceled                                    | Original signup flow, browser nonce, pending Client and saved Passkey verified through existing delivery boundary; unpresented unconfirmed set only; explicit finite retention | Audited payload_unavailable cancellation and candidate discard in Source transaction; reserve count zero; saved Passkey retained and requirement uncleared; subsequent confirmation denied | app/controllers/auth/app/sign/up/requirements/telephone/secrets_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb | CONFIRMED  |
 
 T013 also accepts T015's original `payload_unavailable` audit after the Ticket flow is terminal. The
 immutable cancellation must equal the Source discard time, and allocation/candidate events must
@@ -3296,8 +3297,8 @@ Sources: `app/models/concerns/session_limit_resolution_transactionable.rb`,
 
 The browser gate carries an opaque raw challenge; its lookup uses the model's digest primitive and
 the persisted `challenge_digest`, never a nonexistent raw `challenge` column. Actor, browser
-binding, original parent and expiry checks still precede selection or revocation. APP
-session-limit promotion and APP controller/gate checks passed the 18-test selection recorded in
+binding, original parent and expiry checks still precede selection or revocation. APP session-limit
+promotion and APP controller/gate checks passed the 18-test selection recorded in
 `evidence/2026-10-08-email-login-capacity-query-3Q7M.md`.
 
 Tests executed: `test/models/session_limit_resolution_transactionable_test.rb`.
@@ -3997,8 +3998,8 @@ result/grant/operation/browser/actor/candidate/digest provenance and an identity
 intent; released bindings and consumed Tickets without a committed Source fact remain refused.
 Initial consumption requires the same Ticket candidate reference and digest; final binding mutation
 rechecks the digest under the Source lock, rejecting same-owner candidate substitution. Base app
-settings confirmation commits finalization and its Source intent under the owner lock. App
-telephone signup OTP success retains the original signed flow binding when redirecting to the guard
+settings confirmation commits finalization and its Source intent under the owner lock. App telephone
+signup OTP success retains the original signed flow binding when redirecting to the guard
 checkpoint; the next endpoint does not infer another Ticket from destination or browser input.
 Replacement releases the old effective binding without overwriting its status, clears its old OTP
 and finalizes the new candidate with both Source intents in that transaction. Wrong OTP leaves the
@@ -4727,11 +4728,11 @@ Implementation: `app/controllers/concerns/sign_email_registrable.rb`. Storage: R
 
 Sources: `app/controllers/concerns/sign_email_registrable.rb`,
 `app/controllers/auth/app/sign/up/emails_controller.rb`,
-`app/controllers/auth/app/sign/up/check/email/otps_controller.rb`.
+`app/controllers/auth/app/sign/up/requirements/email/otps_controller.rb`.
 
 Tests read: `test/controllers/concerns/sign/email_registrable_included_do_test.rb`,
 `test/controllers/concerns/sign/email_registration_flow_test.rb`,
-`test/controllers/auth/app/sign/up/check/email/otps_controller_test.rb`.
+`test/controllers/auth/app/sign/up/requirements/email/otps_controller_test.rb`.
 
 | Transition ID                              | Mutation kind         | From           | Event / Trigger                                | To             | Guard                                                                                           | Side effect                                                   | Source file                                        | Confidence |
 | ------------------------------------------ | --------------------- | -------------- | ---------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------- | ---------- |
@@ -4770,11 +4771,11 @@ Implementation: `app/controllers/auth/com/sign/up/emails_controller.rb`. Storage
 `auth_com_up_email_flow_state`; no SQL table, PK, FK, default or CHECK.
 
 Sources: `app/controllers/auth/com/sign/up/emails_controller.rb`,
-`app/controllers/auth/com/sign/up/check/email/otps_controller.rb`.
+`app/controllers/auth/com/sign/up/requirements/email/otps_controller.rb`.
 
 Tests read: `test/controllers/concerns/sign/email_registrable_included_do_test.rb`,
 `test/controllers/concerns/sign/email_registration_flow_test.rb`,
-`test/controllers/auth/com/sign/up/check/email/otps_controller_test.rb`.
+`test/controllers/auth/com/sign/up/requirements/email/otps_controller_test.rb`.
 
 | Transition ID                               | Mutation kind         | From           | Event / Trigger               | To             | Guard                                                                                           | Side effect                                                   | Source file                                           | Confidence |
 | ------------------------------------------- | --------------------- | -------------- | ----------------------------- | -------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------- | ---------- |

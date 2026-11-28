@@ -7,8 +7,13 @@ change. Implementation is in the backlog:
 `plans/backlog/2026-11-14-sign-flow-terminology-rename-work-order.md`.
 
 The Access resolver, state value, and enforcement use Availability. This rename keeps existing
-Flipper keys and routes. The later owner requirement to preserve pre-split URLs takes precedence
-over the proposed ingress and requirements paths for Base App.
+Flipper keys.
+
+Owner, 2026-11-25: the ingress and requirements paths replace the old Auth paths without aliases or
+redirects. `/sign/up/check/*` and `/sign/in/check` are now `/sign/up/requirements/*` and
+`/sign/in/requirements`; Org `/sign/up/sentry` is now `/sign/up/ingress`. `/sign/up/guard/*` keeps
+its path until Governance changes `ClientRegistrationPeerValue`, which names those return URLs. This
+supersedes the earlier note that preserved pre-split URLs for Base App.
 
 ## Context
 

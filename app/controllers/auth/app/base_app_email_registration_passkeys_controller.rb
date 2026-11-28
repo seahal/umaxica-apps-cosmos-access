@@ -47,7 +47,7 @@ module Auth
         fields = BaseAppEmailH1Message.issue(
           email: state.fetch("email"), birthdate:, proved_at: state.fetch("proved_at"), ceremony:,
         )
-        target = URI.join(base_origin, "/ceremony_bindings/#{ceremony.byteslice(0, 22)}/confirmation")
+        target = URI.join(base_origin, "/ceremony/#{ceremony.byteslice(0, 22)}/confirmation")
         target.query = URI.encode_www_form(fields)
         with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, auth_session, _now|
           redirect_to_jump_url(target.to_s, strict: true, status: :see_other)

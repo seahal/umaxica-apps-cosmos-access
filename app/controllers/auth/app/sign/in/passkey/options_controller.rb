@@ -58,6 +58,11 @@ module Auth
                                 status: :unprocessable_content
                 end
 
+                unless passkey_turnstile_verified?(admission)
+                  return render plain: t("sign.app.authentication.passkey.new.turnstile_failed"),
+                                status: :unprocessable_content
+                end
+
                 identity = PasskeySignInIdentityResolverQuery.new.call(
                   identifier:,
                   identifier_type: identifier_type.to_sym,
@@ -70,6 +75,22 @@ module Auth
             rescue AuthCeremonySession::InvalidTransition, BaseAuthAdmissionCoordinator::Denied,
                    ActiveRecord::RecordNotFound, ArgumentError
               render_passkey_refusal
+            end
+
+            private
+
+            # Stealth Turnstile runs before the account lookup and the challenge issue, so a refused
+            # token leaves the ceremony unchanged and issues no WebAuthn challenge.
+            def passkey_turnstile_verified?(binding)
+              token = request.request_parameters["cf-turnstile-response"]
+              return false unless token.is_a?(String) && token.bytesize.between?(1, 2_048)
+
+              Turnstile::VerifierFactory.current.verify_for_ceremony(
+                token:, remote_ip: request.remote_ip, mode: :stealth,
+                ceremony_id: binding.admitted_auth_ceremony_session_id.to_s,
+                expected_action: PASSKEY_TURNSTILE_ACTION, expected_hostname: request.host,
+                expected_cdata: passkey_turnstile_cdata(binding),
+              )["success"] == true
             end
           end
         end

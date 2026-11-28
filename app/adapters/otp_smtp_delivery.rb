@@ -10,11 +10,13 @@ class OtpSmtpDelivery < Mail::SMTP
   class << self
     public
 
-    def wrap!(message)
+    def wrap!(message, smtp_options: nil)
       transport = message.delivery_method
       return message unless transport.instance_of?(Mail::SMTP)
 
-      message.delivery_method(self, transport.settings.merge(otp_transport_timeout: TRANSPORT_TIMEOUT))
+      settings = transport.settings.merge(otp_transport_timeout: TRANSPORT_TIMEOUT)
+      settings.merge!(smtp_options) if smtp_options
+      message.delivery_method(self, settings)
       message
     end
   end

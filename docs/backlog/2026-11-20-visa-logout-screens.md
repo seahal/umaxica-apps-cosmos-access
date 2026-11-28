@@ -4,7 +4,7 @@ Owner: Access (`visa`). Codex handoff and go criteria:
 [`plans/2026-11-20-visa-sign-out-handoff.md`](../../plans/2026-11-20-visa-sign-out-handoff.md).
 Status: open; direction decided 2026-11-20, back-channel work deferred, result pages decided.
 Related: [`2026-11-19-remove-inertia-rails.md`](2026-11-19-remove-inertia-rails.md) (NI-001),
-[`2026-11-20-access-responsive-ceremony-design.md`](2026-11-20-access-responsive-ceremony-design.md).
+[`2026-11-27-access-ceremony-design.md`](2026-11-27-access-ceremony-design.md).
 
 ## Screens at 2026-11-20
 

@@ -43,15 +43,15 @@ class AuthCeremonyUnavailableTest < ActionDispatch::IntegrationTest
         delete: %w(/sign/in/email),
       },
       bad_request: {
-        get: %w(/sign/in /sign/up /sign/up/telephone/new /sign/up/check/email/birthdate
+        get: %w(/sign/in /sign/up /sign/up/telephone/new /sign/up/requirements/email/birthdate
                 /sign/up/guard/email /sign/oidc/handoff),
-        patch: %w(/sign/up/check/email/birthdate),
-        delete: %w(/sign/up/check/email/otp /sign/up/check/email/birthdate),
+        patch: %w(/sign/up/requirements/email/birthdate),
+        delete: %w(/sign/up/requirements/email/otp /sign/up/requirements/email/birthdate),
       },
       unprocessable_content: {
-        get: %w(/sign/up/email/new /sign/up/check/email/otp),
-        post: %w(/sign/up/email /sign/up/check/email/otp),
-        patch: %w(/sign/up/check/email/otp),
+        get: %w(/sign/up/email/new /sign/up/requirements/email/otp),
+        post: %w(/sign/up/email /sign/up/requirements/email/otp),
+        patch: %w(/sign/up/requirements/email/otp),
       },
     }
 
@@ -80,7 +80,7 @@ class AuthCeremonyUnavailableTest < ActionDispatch::IntegrationTest
     ["PUBLIC_AUTH_SERVICE_URL", "PUBLIC_AUTH_STAFF_URL"].each do |host_key|
       host! ENV.fetch(host_key)
       https!
-      get "/ceremony_bindings", headers: { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
+      get "/ceremony", headers: { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
 
       assert_response :bad_request
       assert_nil response.location
@@ -118,7 +118,7 @@ class AuthCeremonyUnavailableTest < ActionDispatch::IntegrationTest
         [:get, "/sign/in/email/new"], [:post, "/sign/in/email"],
         [:get, "/sign/in/email/edit"], [:patch, "/sign/in/email"], [:delete, "/sign/in/email"],
         [:get, "/sign/in/secret/new"],
-        [:post, "/sign/in/secret"], [:get, "/sign/in/check"],
+        [:post, "/sign/in/secret"], [:get, "/sign/in/requirements"],
         [:get, "/sign/in/challenge"], [:delete, "/sign/in/challenge"],
         [:get, "/sign/in/challenge/passkey/new"], [:post, "/sign/in/challenge/passkey"],
         [:post, "/social/google/session"], [:post, "/social/google/registration"],
@@ -138,7 +138,7 @@ class AuthCeremonyUnavailableTest < ActionDispatch::IntegrationTest
       ],],
       ["PUBLIC_AUTH_STAFF_URL", [
         [:get, "/sign/in/passkey/new"], [:post, "/sign/in/passkey/options"],
-        [:post, "/sign/in/passkey/verification"], [:get, "/sign/in/check"],
+        [:post, "/sign/in/passkey/verification"], [:get, "/sign/in/requirements"],
         [:get, "/sign/in/emergency/passkey/new"], [:post, "/sign/in/emergency/passkey/options"],
         [:post, "/sign/in/emergency/passkey/verification"],
         [:get, "/social/entra/session/new"], [:post, "/social/entra/session"],
@@ -172,13 +172,23 @@ class AuthCeremonyUnavailableTest < ActionDispatch::IntegrationTest
     assert_nil response.location
   end
 
-  test "the retired App sign-up sentry has no route" do
+  test "App sign-up has neither the retired sentry path nor an ingress route" do
     host! ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
+    https!
+    %w(/sign/up/sentry /sign/up/ingress).each do |path|
+      get path
+
+      assert_response :not_found
+      assert_nil response.location
+    end
+  end
+
+  test "Org sign-up no longer routes the old sentry path" do
+    host! ENV.fetch("PUBLIC_AUTH_STAFF_URL")
     https!
     get "/sign/up/sentry"
 
     assert_response :not_found
-    assert_nil response.location
   end
 
   test "shared verification and continuation actions fail without consuming admission state" do
@@ -188,7 +198,7 @@ class AuthCeremonyUnavailableTest < ActionDispatch::IntegrationTest
       read_paths = %w(/verification/handoff
                       /verification/passkey/new /verification/registration/passkey/new
                       /verification/registration/handoff)
-      read_paths.concat(%w(/sign/up/sentry /sign/oidc/handoff)) if host_key == "PUBLIC_AUTH_STAFF_URL"
+      read_paths.concat(%w(/sign/up/ingress /sign/oidc/handoff)) if host_key == "PUBLIC_AUTH_STAFF_URL"
       read_paths.each do |path|
         get path
 
@@ -214,7 +224,7 @@ class AuthCeremonyUnavailableTest < ActionDispatch::IntegrationTest
         next if %w(apple google).include?(provider) && %w(otp passkey secret).include?(checkpoint)
         next if provider == "telephone" && checkpoint == "confirmation"
 
-        path = "/sign/up/check/#{provider}/#{checkpoint}"
+        path = "/sign/up/requirements/#{provider}/#{checkpoint}"
         get path
 
         assert_response :service_unavailable
@@ -226,9 +236,9 @@ class AuthCeremonyUnavailableTest < ActionDispatch::IntegrationTest
         assert_response :service_unavailable
       end
     end
-    %w(/sign/up/check/telephone/otp
-       /sign/up/check/telephone/passkey /sign/up/check/telephone/secret
-       /sign/up/check/telephone/secret/reattempt).each do |path|
+    %w(/sign/up/requirements/telephone/otp
+       /sign/up/requirements/telephone/passkey /sign/up/requirements/telephone/secret
+       /sign/up/requirements/telephone/secret/reattempt).each do |path|
       post path
 
       assert_response :service_unavailable

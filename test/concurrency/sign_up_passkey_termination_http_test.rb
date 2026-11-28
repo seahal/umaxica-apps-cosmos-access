@@ -31,7 +31,7 @@ class SignUpPasskeyTerminationHttpTest < ActionDispatch::IntegrationTest
       payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
                issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"),
     )
-    path = "/sign/up/check/telephone/passkey"
+    path = "/sign/up/requirements/telephone/passkey"
     %i(get post patch delete).each do |verb|
       case verb
       when :get then get(path)

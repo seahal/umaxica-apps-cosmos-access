@@ -27,12 +27,12 @@ the corporate domain is an anonymous public surface, so only APP (client) and OR
 surfaces own these families. Entry, verification and resend endpoints of a method are one route
 family, not additional families.
 
-| Surface | Purpose | Channel   | Route family                                         | Existing binding owner                                       |
-| ------- | ------- | --------- | ---------------------------------------------------- | ------------------------------------------------------------ |
-| APP     | Sign-Up | Email     | `/sign/up/email`, `/sign/up/check/email/otp`         | Client Sign-Up flow/nonce and Email ceremony transaction     |
-| APP     | Sign-Up | Telephone | `/sign/up/telephone`, `/sign/up/check/telephone/otp` | Client Sign-Up flow/nonce and Telephone ceremony transaction |
-| APP     | Sign-In | Email     | `/sign/in/email`                                     | Client Auth Ceremony Session and parent                      |
-| APP     | Step-Up | Email     | `/verification/emails`, member redelivery            | Client Step-Up transaction/session                           |
+| Surface | Purpose | Channel   | Route family                                                | Existing binding owner                                       |
+| ------- | ------- | --------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
+| APP     | Sign-Up | Email     | `/sign/up/email`, `/sign/up/requirements/email/otp`         | Client Sign-Up flow/nonce and Email ceremony transaction     |
+| APP     | Sign-Up | Telephone | `/sign/up/telephone`, `/sign/up/requirements/telephone/otp` | Client Sign-Up flow/nonce and Telephone ceremony transaction |
+| APP     | Sign-In | Email     | `/sign/in/email`                                            | Client Auth Ceremony Session and parent                      |
+| APP     | Step-Up | Email     | `/verification/emails`, member redelivery                   | Client Step-Up transaction/session                           |
 
 Telephone is Sign-Up only in this inventory. The accepted new requirement targets the two Email
 Sign-In families; it does not redesign the other families.
@@ -63,12 +63,12 @@ requires an admitted App sign-in ceremony. Its ERB forms submit `POST /sign/in/e
 issuance or resend and `PATCH /sign/in/email` for verification. The controller binds its OTP
 reference to the current Auth SID and verifies Turnstile on both actions.
 
-[BaseAppEmailSignInOtp](../../app/operations/base_app_email_sign_in_otp.rb) checks the live Auth
-ceremony under a lock and scopes its challenge lookup to the authorization reference and SID digest.
-Resend checks the stored destination digest, the send cooldown and the effective Contact when the
-destination resolves to one. Verification checks the destination and the code, and applies the
-destination-scoped failure budget. Auth records authentication evidence and continues to the OIDC
-handoff after Governance verifies the Contact proof.
+[BaseAppEmailSignInOtpOperation](../../app/operations/base_app_email_sign_in_otp.rb) checks the live
+Auth ceremony under a lock and scopes its challenge lookup to the authorization reference and SID
+digest. Resend checks the stored destination digest, the send cooldown and the effective Contact
+when the destination resolves to one. Verification checks the destination and the code, and applies
+the destination-scoped failure budget. Auth records authentication evidence and continues to the
+OIDC handoff after Governance verifies the Contact proof.
 
 The legacy `POST /web/v0/in/email/otp` route was retired in `c7870d121`.
 

@@ -25,6 +25,7 @@ module Security
       ].freeze
 
       test "recorder removes dangerous keys and sanitizes nested sensitive values" do
+        digest = "a" * 64
         payload = {
           password: "raw-secret-value",
           Secret: "case-raw-secret-value",
@@ -45,7 +46,7 @@ module Security
           },
           ip_address: "203.0.113.10",
           user_agent: "Raw User Agent",
-          session_id_digest: "digest-is-allowed",
+          session_id_digest: digest,
         }
 
         sanitized = ChronicleRecordPolicy.sanitize(payload)
@@ -61,7 +62,10 @@ module Security
         assert_not sanitized.key?("dpop")
         assert_not sanitized.key?("ip_address")
         assert_not sanitized.key?("user_agent")
-        assert_equal "digest-is-allowed", sanitized.fetch("session_id_digest")
+        assert_equal digest, sanitized.fetch("session_id_digest")
+        non_digest = ChronicleRecordPolicy.sanitize({ session_id_digest: "not-a-sha256-digest" })
+
+        assert_equal "[FILTERED]", non_digest.fetch("session_id_digest")
         assert_includes serialized, "[FILTERED]"
       end
     end

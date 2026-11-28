@@ -35,7 +35,8 @@ end-state and records where the build deliberately diverges from the raw checkli
 ### Cookie hardening (point 1)
 
 Production auth cookies use `__Host-` prefix + host-only (no `Domain`) + `Secure` + `HttpOnly` +
-**`SameSite=Strict`** + `Partitioned`. *(Superseded 2026-10-23, D-115: no cookie carries `Partitioned` or `Domain`; every cookie is host-only.)* `SameSite=Strict` is implemented in
+**`SameSite=Strict`** + `Partitioned`. _(Superseded 2026-10-23, D-115: no cookie carries
+`Partitioned` or `Domain`; every cookie is host-only.)_ `SameSite=Strict` is implemented in
 `Authentication::CookieService` (`auth_cookie_options` and `auth_cookie_deletion_options`); it
 applies to the auth cookies (access / refresh / DBSC) in all environments.
 
@@ -146,3 +147,36 @@ feature-flagged revocation under that ADR. Device binding remains cryptographic 
 - `adr/cookie-domain-scope-by-surface.md`
 - `adr/token-lifetime-policy-by-surface.md`
 - `plans/backlog/session-token-hardening-implementation.md`
+
+## Cross-site RP-Initiated Logout amendment (2026-11-28)
+
+Status: Accepted by the owner in conversation on 2026-11-28
+(`docs/backlog/2026-11-28-visa-op-session-invisible-on-cross-site-entry.md`, Option B).
+
+Because Visa root authentication cookies remain `SameSite=Strict`, cross-site top-level navigations
+from external relying parties (different eTLD+1) do not carry the Visa root cookie on the initial
+`GET /oidc/logout` request. Checking `current_session` at `GET` caused hinted RP-Initiated Logout to
+fail with `403` (`missing_access_token`) and caused unhinted logout to treat signed-in browsers as
+signed out.
+
+Decision:
+
+- Visa root authentication cookies (`access`, `refresh`, and `dbsc`) remain `SameSite=Strict`
+  (`__Host-`, host-only, `Secure`, `HttpOnly`, `Path=/`). Preference cookies also remain
+  `SameSite=Strict`. The Rails session cookie (`__Host-session`) remains `SameSite=Lax`.
+- `GET /oidc/logout` does not require a visible OP session. It validates the protocol request and
+  `id_token_hint` (signature, issuer, audience, type, client registration, and exact
+  `post_logout_redirect_uri`), stores the validated request metadata (not raw tokens) in the
+  encrypted Rails session, and renders the confirmation page.
+- The same-origin, CSRF-protected `POST /oidc/logout/confirmation` resolves the browser's current
+  Visa device session and performs the authoritative checks before stopping authority:
+  - For a hinted request, it requires a usable OP device session whose grant matches the hint `sid`,
+    `client_id`, and `sub`; otherwise it refuses with `403` without changing authority.
+  - For a no-hint request, if no usable OP session is present at `POST`, it makes no authority
+    change and redirects to the validated `post_logout_redirect_uri` with `state` (or renders
+    already signed out when no return URI was supplied).
+- Accepted tradeoff: external (cross-site) relying parties do not receive automatic SSO session
+  reuse or `prompt=none` silent authorization on Visa APP; each external RP authorization requires
+  an interactive sign-in. Same-site navigations (such as `www.umaxica.app` to `visa.umaxica.app`)
+  continue to send Visa's host-only `SameSite=Strict` cookie.
+- Scope: App realm first; ORG realm retains `SameSite=Strict` and is tracked separately.

@@ -60,13 +60,14 @@ class Auth::RouteNamingTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "sign check routes refuse ceremonies while the old checkpoint route is absent" do
-    assert_recognizes_sign_route(:app, "/sign/in/check", :get, "auth/app/unavailable_ceremonies", "show")
-    assert_recognizes_sign_route(:org, "/sign/in/check", :get, "auth/org/unavailable_ceremonies", "show")
+  test "sign-in requirements routes refuse ceremonies while the old check and checkpoint routes are absent" do
+    assert_recognizes_sign_route(:app, "/sign/in/requirements", :get, "auth/app/unavailable_ceremonies", "show")
+    assert_recognizes_sign_route(:org, "/sign/in/requirements", :get, "auth/org/unavailable_ceremonies", "show")
 
     SURFACES.each_key do |surface|
-      assert_unrecognized(surface, "/sign/in/check", :patch)
-      assert_unrecognized(surface, "/sign/in/check", :delete)
+      assert_unrecognized(surface, "/sign/in/requirements", :patch)
+      assert_unrecognized(surface, "/sign/in/requirements", :delete)
+      assert_unrecognized(surface, "/sign/in/check", :get)
       assert_unrecognized(surface, "/sign/in/checkpoint", :get)
       assert_unrecognized(surface, "/sign/in/checkpoint", :patch)
       assert_unrecognized(surface, "/sign/in/checkpoint", :delete)

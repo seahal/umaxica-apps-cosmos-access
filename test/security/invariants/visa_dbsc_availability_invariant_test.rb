@@ -10,11 +10,7 @@ class VisaDbscAvailabilityInvariantTest < ActiveSupport::TestCase
     app/controllers/concerns/op_browser_session_request.rb
     app/controllers/concerns/sign_dbsc_registration_endpoint.rb
     app/controllers/visa/app/dbsc/sessions_controller.rb
-    app/controllers/visa/app/edge/v0/token/checks_controller.rb
-    app/controllers/visa/app/edge/v0/token/refreshes_controller.rb
     app/controllers/visa/org/dbsc/sessions_controller.rb
-    app/controllers/visa/org/edge/v0/token/checks_controller.rb
-    app/controllers/visa/org/edge/v0/token/refreshes_controller.rb
     app/lib/dbsc_proof_verifier.rb
     app/models/concerns/dbsc_bindable.rb
     app/operations/auth_refresh_token_issuer.rb

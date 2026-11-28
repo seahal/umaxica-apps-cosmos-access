@@ -11,6 +11,7 @@ class AuthCancellationFormActionTest < ActionDispatch::IntegrationTest
 
   PAGES = {
     "sign in" => "/sign/in",
+    "sign up" => "/sign/up",
     "email sign-in" => "/sign/in/email/new",
     "secret sign-in" => "/sign/in/secret/new",
     "email sign-up" => "/sign/up/email/new",

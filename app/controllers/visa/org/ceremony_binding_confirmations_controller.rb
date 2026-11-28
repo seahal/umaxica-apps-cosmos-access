@@ -12,7 +12,7 @@ module Visa
 
       def auth_ceremony_binding_url(entry_ref)
         host = Rails.configuration.x.boot_config.fetch(:hosts).auth_staff.host
-        auth_org_ceremony_bindings_url(entry_ref:, host:, protocol: "https")
+        auth_org_ceremony_url(entry_ref:, host:, protocol: "https")
       end
     end
   end

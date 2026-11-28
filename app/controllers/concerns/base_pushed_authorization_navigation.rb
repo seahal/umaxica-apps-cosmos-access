@@ -9,9 +9,13 @@ module BasePushedAuthorizationNavigation
 
   private
 
+  PAR_NAVIGATION_REQUIRED = %w(client_id request_uri).freeze
+  PAR_NAVIGATION_OPTIONAL = %w(response_type scope redirect_uri).freeze
+  REPORTABLE_PARAMETER_NAME = /\A[a-z_]{1,32}\z/
+
   def start_pushed_authorization
-    query = par_navigation_query(%w(client_id request_uri), optional: %w(response_type scope redirect_uri))
-    return refuse_pushed_authorization unless query
+    query = par_navigation_query(PAR_NAVIGATION_REQUIRED, optional: PAR_NAVIGATION_OPTIONAL)
+    return refuse_pushed_authorization(unexpected_parameters: unexpected_par_query_parameters) unless query
 
     query_copies = query.except("client_id", "request_uri")
 
@@ -27,9 +31,12 @@ module BasePushedAuthorizationNavigation
         pushed_auth_location(transaction, browser_nonce, entry_intent)
       end
     redirect_to(location, status: :see_other, allow_other_host: true)
-  rescue BaseVisaCookieBootstrap::Refused, BasePushedAuthorizationConsumer::Refused,
-         BaseAuthAdmissionCoordinator::Denied, ActiveRecord::RecordNotFound,
-         ::BaseFapiSilentAuthorization::Refused, OidcAuthorizationCodeIssuance::LifetimeExhausted
+  # An unknown, expired, consumed or foreign request_uri surfaces as a refusal or a missing pushed
+  # request on this path.
+  rescue BaseVisaCookieBootstrap::Refused, BasePushedAuthorizationConsumer::Refused, ActiveRecord::RecordNotFound
+    refuse_pushed_authorization(request_uri_invalid: true)
+  rescue BaseAuthAdmissionCoordinator::Denied, ::BaseFapiSilentAuthorization::Refused,
+         OidcAuthorizationCodeIssuance::LifetimeExhausted
     refuse_pushed_authorization
   end
 
@@ -79,7 +86,28 @@ module BasePushedAuthorizationNavigation
     nil
   end
 
-  def refuse_pushed_authorization
-    render plain: "認証要求を確認できません。ログインを最初からやり直してください", status: :bad_request
+  # Parameters a PAR navigation must not carry (for example nonce or state outside the pushed
+  # request). Only names that look like OAuth parameter names are reported back.
+  def unexpected_par_query_parameters
+    names = URI.decode_www_form(request.query_string).map(&:first)
+    names.uniq!
+    names -= PAR_NAVIGATION_REQUIRED + PAR_NAVIGATION_OPTIONAL
+    names.grep(REPORTABLE_PARAMETER_NAME).sort
+  rescue ArgumentError
+    []
+  end
+
+  # The page names the reason so an RP developer (and conformance review) can tell why the request
+  # was refused; it reveals nothing beyond what the request itself carried.
+  def refuse_pushed_authorization(unexpected_parameters: [], request_uri_invalid: false)
+    message =
+      if unexpected_parameters.any?
+        t("visa.authorization_request.unexpected_parameters", names: unexpected_parameters.join(", "))
+      elsif request_uri_invalid
+        t("visa.authorization_request.request_uri_invalid")
+      else
+        t("visa.authorization_request.invalid")
+      end
+    render plain: message, status: :bad_request
   end
 end

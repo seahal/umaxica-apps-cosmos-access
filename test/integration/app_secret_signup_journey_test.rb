@@ -26,9 +26,9 @@ class AppSecretSignupJourneyTest < ActionDispatch::IntegrationTest
                issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"),
     )
 
+    secret_path = "/sign/up/requirements/telephone/secret"
     [[:get, "/sign/up/telephone/new"], [:post, "/sign/up/telephone"],
-     [:get, "/sign/up/check/telephone/secret"], [:post, "/sign/up/check/telephone/secret"],
-     [:patch, "/sign/up/check/telephone/secret"], [:delete, "/sign/up/check/telephone/secret"],].each do |verb, path|
+     [:get, secret_path], [:post, secret_path], [:patch, secret_path], [:delete, secret_path],].each do |verb, path|
       case verb
       when :get then get(path)
       when :post then post(path)

@@ -50,7 +50,7 @@ module Visa
           )
           URI::HTTPS.build(
             host: authorization_auth_host,
-            path: "/ceremony_bindings",
+            path: "/ceremony",
             query: URI.encode_www_form(entry_ref: issuance.reference),
           ).to_s
         end

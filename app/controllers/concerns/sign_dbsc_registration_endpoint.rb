@@ -33,6 +33,10 @@ module SignDbscRegistrationEndpoint
 
   private
 
+  def ensure_json_request
+    request.format = :json
+  end
+
   def require_authenticity_token_for_unsafe_request!
     return super unless protect_against_forgery? && request.post? && action_name == "create"
 

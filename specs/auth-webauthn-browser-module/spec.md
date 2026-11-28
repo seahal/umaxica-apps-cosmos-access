@@ -1,7 +1,8 @@
 # Auth WebAuthn browser module
 
-Status: implementing. Authorized by the repository owner in conversation on 2026-11-25 (scope,
-CSRF mode, script loading and Vitest adoption decided there).
+Status: verified for the Auth WebAuthn scope on 2026-11-25. Authorized by the repository owner in
+conversation on 2026-11-25. The repository-wide CI failures outside this scope are recorded in the
+verification evidence.
 
 ## Purpose
 
@@ -17,12 +18,12 @@ longer pins Stimulus in `config/importmap.rb`, so the Stimulus path cannot be re
 
 ## Users and screens in scope
 
-| Screen | View | Ceremony |
-| --- | --- | --- |
-| App sign-in | `app/views/auth/app/sign/in/passkeys/new.html.erb` | assertion |
-| Org sign-in | `app/views/auth/org/sign/in/passkeys/new.html.erb` | assertion |
-| Step-up (app and org) | `app/views/auth/shared/step_up_passkey.html.erb` | assertion |
-| Settings: add passkey | `app/views/auth/app/settings_passkeys/new.html.erb` | attestation |
+| Screen                    | View                                                                        | Ceremony    |
+| ------------------------- | --------------------------------------------------------------------------- | ----------- |
+| App sign-in               | `app/views/auth/app/sign/in/passkeys/new.html.erb`                          | assertion   |
+| Org sign-in               | `app/views/auth/org/sign/in/passkeys/new.html.erb`                          | assertion   |
+| Step-up (app and org)     | `app/views/auth/shared/step_up_passkey.html.erb`                            | assertion   |
+| Settings: add passkey     | `app/views/auth/app/settings_passkeys/new.html.erb`                         | attestation |
 | Telephone sign-up passkey | `app/views/auth/app/base_app_telephone_registration_passkeys/show.html.erb` | attestation |
 
 ## Scope
@@ -31,22 +32,22 @@ longer pins Stimulus in `config/importmap.rb`, so the Stimulus path cannot be re
    `app/assets/javascripts/auth/webauthn/`), plain ES modules without Stimulus, Turbo or third-party
    runtime dependencies:
    - `codec` — base64url and option/credential (de)serialization. Uses the browser's
-     `PublicKeyCredential.parse*OptionsFromJSON` / `toJSON()` when present, otherwise a local
-     codec with identical output.
+     `PublicKeyCredential.parse*OptionsFromJSON` / `toJSON()` when present, otherwise a local codec
+     with identical output.
    - `ceremony` — `register(options, credentials)` and `authenticate(options, credentials)`;
      validates server options, calls `credentials.create` / `credentials.get`, returns the
      serialized payload. No DOM or network access; the credentials container is a parameter.
    - `transport` — fetches options (`POST` with `X-CSRF-Token`) and delivers the result. Delivery is
-     selected by `data-webauthn-submit`: `form` (fill hidden fields, normal form POST; the only
-     mode used in this change) and `fetch` (POST, follow returned `location`; defined for later
-     use, not wired to any screen here).
-   - `binding` — reads the `data-webauthn-*` contract from the ERB, wires `addEventListener`,
-     shows i18n status messages supplied by the view.
-2. **Capability and failure handling**: detect missing `PublicKeyCredential` and show an
-   unsupported message without a begin button action; use `AbortController` to prevent concurrent
-   ceremonies; map `NotAllowedError` (cancel/timeout), `InvalidStateError` (already registered),
-   HTTP 410 (ceremony ended) and HTTP 422 (input error with server message) to distinct
-   view-supplied messages.
+     selected by `data-webauthn-submit`: `form` (fill hidden fields, normal form POST; the only mode
+     used in this change) and `fetch` (POST, follow returned `location`; defined for later use, not
+     wired to any screen here).
+   - `binding` — reads the `data-webauthn-*` contract from the ERB, wires `addEventListener`, shows
+     i18n status messages supplied by the view.
+2. **Capability and failure handling**: detect missing `PublicKeyCredential` and show an unsupported
+   message without a begin button action; use `AbortController` to prevent concurrent ceremonies;
+   map `NotAllowedError` (cancel/timeout), `InvalidStateError` (already registered), HTTP 410
+   (ceremony ended) and HTTP 422 (input error with server message) to distinct view-supplied
+   messages.
 3. **Result delivery returns to normal requests**: the settings enrollment screen stops using
    `fetch` + `window.location.assign` and submits its form like the other screens, per
    `adr/cosmos-identity-without-inertia.md`.
@@ -74,8 +75,8 @@ longer pins Stimulus in `config/importmap.rb`, so the Stimulus path cannot be re
 - Conditional mediation (autofill UI), Signal API, and wiring `fetch` delivery to a screen.
 - Server-side WebAuthn verification changes. Existing server bugs in
   `docs/backlog/2026-11-25-app-passkey-sign-in-popup-not-shown.md` and
-  `docs/backlog/2026-11-25-app-passkey-sign-in-verification-400.md` stay separate unless a
-  contract change here requires touching them.
+  `docs/backlog/2026-11-25-app-passkey-sign-in-verification-400.md` stay separate unless a contract
+  change here requires touching them.
 
 ## Acceptance
 
@@ -83,17 +84,17 @@ longer pins Stimulus in `config/importmap.rb`, so the Stimulus path cannot be re
   module with a virtual authenticator, and the server accepts the result through a normal form POST.
 - AC-2: No Auth view contains an inline `<script>`, `on*=` attribute or `javascript_importmap_tags`;
   no file outside Auth views references the WebAuthn module.
-- AC-3: Responses for the five screens allow only same-origin scripts for the WebAuthn module.
-  Auth screens that invoke the external history guard allow that same-origin module and any
-  provider source already required by the page. An Auth screen that uses neither module does not
-  allow scripts.
+- AC-3: Responses for the five screens allow only same-origin scripts for the WebAuthn module. Auth
+  screens that invoke the external history guard allow that same-origin module and any provider
+  source already required by the page. An Auth screen that uses neither module does not allow
+  scripts.
 - AC-4: The five passkey flows' dedicated options and result POSTs reject missing or invalid form
-  and `X-CSRF-Token` authenticity tokens; the page's valid token succeeds in either transport.
-  Other Auth endpoints and Visa forgery behavior are unchanged.
-- AC-5: User cancellation, already-registered credential, unsupported browser, HTTP 410 and HTTP
-  422 each show their own view-supplied message and leave the begin control usable (410 disables it).
-- AC-6: A second begin while a ceremony is running does not start a second
-  `navigator.credentials` call.
+  and `X-CSRF-Token` authenticity tokens; the page's valid token succeeds in either transport. Other
+  Auth endpoints and Visa forgery behavior are unchanged.
+- AC-5: User cancellation, already-registered credential, unsupported browser, HTTP 410 and HTTP 422
+  each show their own view-supplied message and leave the begin control usable (410 disables it).
+- AC-6: A second begin while a ceremony is running does not start a second `navigator.credentials`
+  call.
 - AC-7: `codec` and `ceremony` have Vitest coverage for valid options, each rejected malformed
   option shape (missing/empty challenge, wrong `pubKeyCredParams`, bad `allowCredentials` /
   `excludeCredentials` entries, null/absent optional fields), base64url padding lengths 0–3 and
@@ -105,12 +106,12 @@ longer pins Stimulus in `config/importmap.rb`, so the Stimulus path cannot be re
 
 ## Verification
 
-- Vitest (`bun run test:unit`, jsdom) for `codec`, `ceremony`, `transport` and `binding` with a
-  fake credentials container passed as a parameter; no test-only branches in production modules.
-- Playwright Rails E2E (`e2e/rails/`) with a Chromium CDP virtual authenticator
-  (`WebAuthn.enable`, `WebAuthn.addVirtualAuthenticator`) for AC-1, AC-5 (cancel via
-  user-verification failure) and AC-6. The E2E host must be a secure context whose hostname
-  matches the configured RP ID; confirm before writing the scenarios.
+- Vitest (`bun run test:unit`, jsdom) for `codec`, `ceremony`, `transport` and `binding` with a fake
+  credentials container passed as a parameter; no test-only branches in production modules.
+- Playwright Rails E2E (`e2e/rails/`) with a Chromium CDP virtual authenticator (`WebAuthn.enable`,
+  `WebAuthn.addVirtualAuthenticator`) for AC-1, AC-5 (cancel via user-verification failure) and
+  AC-6. The E2E host must be a secure context whose hostname matches the configured RP ID; confirm
+  before writing the scenarios.
 - Rails integration tests for AC-3 and AC-4 at the controller boundary.
 - Static guard for AC-2 / AC-9 following `project/static-invariant-guards.mdc`.
 - `bin/rubocop`, `bundle exec erb_lint --lint-all`, `bun run check`, then `bin/ci` before handoff.
@@ -142,3 +143,18 @@ longer pins Stimulus in `config/importmap.rb`, so the Stimulus path cannot be re
    (AC-3, AC-4).
 5. Remove the Stimulus controller and inline script; static guard (AC-2, AC-9).
 6. Virtual-authenticator E2E (AC-1, AC-5, AC-6); record evidence; run `bin/ci`.
+
+## Acceptance evidence
+
+Observed results and command scope are recorded in
+[the verification record](../../evidence/2026-11-25-auth-webauthn-browser-module-PK01.md).
+
+| Acceptance | Evidence                                                                                                                                                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-1       | The dedicated `auth-webauthn*.spec.ts` Playwright suite exercises both sign-in realms, both step-up realms, settings, and telephone registration with Chromium virtual credentials and native form responses.                                       |
+| AC-2, AC-9 | `auth_webauthn_browser_module_invariant_test.rb` and `hotwire_removal_test.rb` check the Auth view and module ownership boundaries.                                                                                                                 |
+| AC-3, AC-4 | `passkey_browser_request_security_test.rb` covers the screen policies and the cookie-backed settings token boundary. The App browser deadline test checks token refusal in Chromium; successful E2E cases verify page tokens survive each ceremony. |
+| AC-5       | `binding.test.js` and the Auth browser tests cover failure classes, retry, and the ended state. Chromium separately exercises a genuine virtual authenticator UV refusal.                                                                           |
+| AC-6       | The settings E2E sends a second begin event during pending options and observes only one request and credential; `binding.test.js` covers duplicate begin while the credential call is pending.                                                     |
+| AC-7       | `codec.test.js` and `ceremony.test.js` cover native and fallback serialization, option validation, and base64url boundaries.                                                                                                                        |
+| AC-8       | The telephone passkey view uses explicit keys in `config/locales/en.yml` and `config/locales/ja.yml`, and the localized confirmation form is exercised in Chromium.                                                                                 |

@@ -34,7 +34,7 @@ class Auth::App::AppSignInHistoryTest < ActionDispatch::IntegrationTest
       transaction:, base_browser_nonce: browser_nonce, base_token: nil, entry_intent: "sign_in",
     )
     binding = ClientAuthAdmissionBinding.find_by!(entry_ref: handoff.reference)
-    get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: navigation
+    get "/ceremony", params: { entry_ref: handoff.reference }, headers: navigation
 
     assert_response :see_other
 
@@ -44,7 +44,7 @@ class Auth::App::AppSignInHistoryTest < ActionDispatch::IntegrationTest
         surface: "app", entry_ref: binding.entry_ref, nonce: browser_nonce,
       ),
     )
-    get "/ceremony_bindings", params: { entry_ref: handoff.reference }, headers: navigation
+    get "/ceremony", params: { entry_ref: handoff.reference }, headers: navigation
 
     assert_response :see_other
     follow_redirect!(headers: navigation)

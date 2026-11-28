@@ -38,7 +38,7 @@ class Auth::App::BaseAppTelephoneRegistrationBirthdatesControllerTest < ActionCo
       patch :update, params: { birthdate: "1990-01-01" }
 
       assert_response :see_other
-      assert_redirected_to auth_app_sign_up_check_telephone_passkey_path
+      assert_redirected_to auth_app_sign_up_requirements_telephone_passkey_path
       assert_equal registration_id, session.fetch(key).fetch("registration_id")
       assert_not session.fetch(key).key?("telephone")
 

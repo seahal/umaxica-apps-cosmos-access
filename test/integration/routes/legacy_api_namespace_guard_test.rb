@@ -28,10 +28,7 @@ class LegacyApiNamespaceGuardTest < ActiveSupport::TestCase
   # recorded in research/rails-nextjs-openapi-contract-audit.md. `api` marks an actual API endpoint and
   # therefore a migration candidate; `ceremony` marks an endpoint whose classification the ADR does
   # not settle.
-  LEGACY_OPERATIONS = {
-    "GET /edge/v0/token/check" => :api,
-    "POST /edge/v0/token/refresh" => :api,
-  }.freeze
+  LEGACY_OPERATIONS = {}.freeze
 
   test "the legacy API namespaces contain exactly the pinned operations" do
     assert_equal LEGACY_OPERATIONS.keys.sort, routed_legacy_operations.to_a.sort,
@@ -42,9 +39,8 @@ class LegacyApiNamespaceGuardTest < ActiveSupport::TestCase
 
   test "no service serves the same endpoint under both a legacy namespace and /api/v0" do
     # The comparison is per service and surface, not per path. The same path on two different hosts
-    # is two different endpoints here -- `POST /edge/v0/token/refresh` is Base and
-    # `POST /api/v0/token/refresh` is Core, and they are different credential transports, not a
-    # duplicate. A single service answering the same question under both namespaces is the real
+    # is two different endpoints here. A single service answering the same question under both
+    # namespaces is the real
     # hazard: that is how one endpoint came to have two error formats depending on which namespace
     # the caller used.
     legacy = endpoints { |path| path.start_with?(*LEGACY_PREFIXES) }

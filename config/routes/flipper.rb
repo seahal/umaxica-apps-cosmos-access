@@ -5,7 +5,7 @@
 # Public canonical host: flipper-access.umaxica.dev. Development host: flipper.core.dev.localhost.
 if Rails.env.development?
   constraints host: "flipper-access.umaxica.dev" do
-    mount Flipper::UI.app(Flipper) => "/", as: :development_flipper
+    mount Flipper::UI.app(Flipper) => "/", :as => :development_flipper
   end
 end
 

@@ -108,7 +108,7 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
             end
           end
 
-          assert_redirected_to auth_app_sign_up_check_email_otp_path
+          assert_redirected_to auth_app_sign_up_requirements_email_otp_path
           get :show
 
           assert_response :ok
@@ -144,7 +144,7 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
             end
           end
 
-          assert_redirected_to auth_app_sign_up_check_email_otp_path
+          assert_redirected_to auth_app_sign_up_requirements_email_otp_path
           job = enqueued_jobs.reverse.find { |entry| entry.fetch(:job) == OtpMailDeliveryJob }
           mailer_options = ActiveJob::Arguments.deserialize(job.fetch(:args)).last
           code = OutboundSensitivePayload.decrypt_email_otp(mailer_options.fetch(:params).fetch(:encrypted_hotp_token))
@@ -158,7 +158,7 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
             patch :update, params: { otp_code: code }.merge(challenge)
           end
 
-          assert_redirected_to auth_app_sign_up_check_email_birthdate_path
+          assert_redirected_to auth_app_sign_up_requirements_email_birthdate_path
           state = session.fetch(BaseAppEmailRegistrationSession::SESSION_KEY)
 
           assert_equal "email_verified", state.fetch("phase")

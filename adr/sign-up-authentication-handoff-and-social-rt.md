@@ -2,6 +2,10 @@
 
 ## Status
 
+Terminology note (2026-11-25): current vocabulary and paths follow `adr/sign-flow-terminology.md`;
+`/sign/up/check` and `/sign/in/check` are now `/sign/up/requirements` and `/sign/in/requirements`,
+and `/sign/up/sentry` is now `/sign/up/ingress`.
+
 Accepted
 
 > **Supersession (2026-06-02):** This ADR's IdP/RP-centered authority model is superseded by

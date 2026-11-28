@@ -97,12 +97,12 @@ Google's `signin-assets.zip` (downloaded 2026-11-20 from
 <https://developers.google.com/static/identity/images/signin-assets.zip>); only the file names were
 changed. The button is HTML, not a picture of a button, so its label can be localised as the
 guidelines encourage: light theme fill `#FFFFFF`, 1px stroke `#747775`, text `#1F1F1F`; dark theme
-fill `#131314`, stroke `#8E918F`, text `#E3E3E3`; 48px tall, 24px pill radius; padding 12px, a
-20px "G", 10px between the logo and label, and 12px after the label. The 40x40 SVG is presented
-through a centred 20x20 window to reveal its unmodified 20x20 "G" artwork. The label uses Google
-Sans Medium at 20px/24px with Roboto and Arial as fallbacks (the font is not fetched from Google,
-so no request leaves the ceremony page). The dark artwork and colours are selected with
-`prefers-color-scheme`.
+fill `#131314`, stroke `#8E918F`, text `#E3E3E3`; 48px tall, rectangular with a 10px corner radius
+(the shared `--auth-radius`, owner 2026-11-27); padding 12px, a 20px "G", 10px between the logo and
+label, and 12px after the label. The 40x40 SVG is presented through a centred 20x20 window to reveal
+its unmodified 20x20 "G" artwork. The label uses Google Sans Medium at 20px/24px with Roboto and
+Arial as fallbacks (the font is not fetched from Google, so no request leaves the ceremony page).
+The dark artwork and colours are selected with `prefers-color-scheme`.
 
 ### Apple — in the repository
 
@@ -112,11 +112,11 @@ are the unmodified "Left-aligned - White/Black - Medium" SVGs from Apple Design 
 <https://devimages-cdn.apple.com/design/resources/download/Logo-Sign-in-with-Apple.dmg>); only the
 file names were changed. The button is black with white logo and title on light backgrounds and
 white with black logo and title on dark backgrounds (no outline on dark, per the HIG), 48px tall,
-24px pill radius, and the same full width and 20px/24px, weight-500 title as Google's button. The
-SVG's intrinsic 31:44 aspect ratio is preserved while it is scaled to 48px tall; it is not cropped.
-The artwork includes horizontal padding, so the CSS gap is 1.5px and the visible logo-to-title gap
-is about 10px. The title uses the system font and the button keeps 8% horizontal padding. The title
-comes from the locale; every value is on the permitted call-to-action list.
+the same 10px corner radius, and the same full width and 20px/24px, weight-500 title as Google's
+button. The SVG's intrinsic 31:44 aspect ratio is preserved while it is scaled to 48px tall; it is
+not cropped. The artwork includes horizontal padding, so the CSS gap is 1.5px and the visible
+logo-to-title gap is about 10px. The title uses the system font and the button keeps 8% horizontal
+padding. The title comes from the locale; every value is on the permitted call-to-action list.
 
 Both buttons are the same size, full width of the column and stacked in `.auth-app-social`, because
 each provider requires that its button is not less prominent than the other's.

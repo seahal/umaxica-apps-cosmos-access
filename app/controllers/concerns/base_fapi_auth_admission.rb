@@ -117,7 +117,7 @@ module BaseFapiAuthAdmission
   end
 
   def redirect_to_visa_confirmation!(binding)
-    uri = URI.join(visa_origin, "/ceremony_bindings/#{binding.confirmation_ref}/confirmation")
+    uri = URI.join(visa_origin, "/ceremony/#{binding.confirmation_ref}/confirmation")
     redirect_to(uri.to_s, status: :see_other, allow_other_host: true)
   end
 

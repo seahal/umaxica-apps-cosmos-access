@@ -8,27 +8,27 @@ class Auth::App::PasskeyChallengeAvailabilityTest < ActionController::TestCase
   test "an admitted browser cannot obtain a challenge until App sign in is enabled" do
     @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
     @request.env["HTTPS"] = "on"
-    authorization = Struct.new(:oidc_prompt).new("omitted")
-    binding = Struct.new(:id, :entry_intent, :admitted_auth_ceremony_session_id, :authorization_transaction).new(
-      42, "sign_in", 42, authorization,
+    binding, = AuthAdmissionTestFactory.admit!(intent: "sign_in")
+    browser_session = { BaseFapiAuthAdmission::SESSION_KEY => binding.entry_ref }
+    page = AppSignInPageBindingValue.parameters(browser_session).merge(
+      :identifier_type => "email", :email => "person@example.test", "cf-turnstile-response" => "fixture-token",
     )
-    ceremony = Struct.new(:status_id).new(AuthCeremonySession::STATUS_ADMITTED)
-    browser_session = { BaseFapiAuthAdmission::SESSION_KEY => SecureRandom.uuid }
-    page = AppSignInPageBindingValue.parameters(browser_session)
     @controller.stub(:current_fapi_admission, binding) do
-      ClientAuthCeremonySession.stub(:find, ceremony) do
-        Flipper.disable(:sign_in_available_app)
-        @controller.stub(:issue_challenge!, ->(*) { flunk("issued a challenge during a stop") }) do
-          post(:create, params: page, session: browser_session, format: :json)
-
-          assert_response :service_unavailable
-        end
-        Flipper.enable(:sign_in_available_app)
+      Flipper.disable(:sign_in_available_app)
+      @controller.stub(:issue_challenge!, ->(*) { flunk("issued a challenge during a stop") }) do
         post(:create, params: page, session: browser_session, format: :json)
 
-        assert_response :ok
-        assert_predicate response.parsed_body.fetch("options").fetch("challenge"), :present?
+        assert_response :service_unavailable
       end
+      Flipper.enable(:sign_in_available_app)
+      TurnstileVerifierStub.stub(:verify_for_ceremony, { "success" => true }) do
+        PasskeySignInIdentityResolverQuery.stub(:new, -> { ->(**) { } }) do
+          post(:create, params: page, session: browser_session, format: :json)
+        end
+      end
+
+      assert_response :ok
+      assert_predicate response.parsed_body.fetch("options").fetch("challenge"), :present?
     end
   ensure
     Flipper.enable(:sign_in_available_app)

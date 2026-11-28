@@ -50,7 +50,7 @@ class VisaCeremonyUnavailableTest < ActionDispatch::IntegrationTest
     ["PUBLIC_VISA_SERVICE_URL", "PUBLIC_VISA_STAFF_URL"].each do |host_key|
       host! ENV.fetch(host_key)
       https!
-      get "/ceremony_bindings/untrusted/confirmation", params: { ri: "jp" }
+      get "/ceremony/untrusted/confirmation", params: { ri: "jp" }
 
       assert_response :bad_request
       expected = (host_key == "PUBLIC_VISA_SERVICE_URL") ? :not_found : :service_unavailable

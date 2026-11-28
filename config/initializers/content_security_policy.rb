@@ -11,7 +11,7 @@ Rails.application.configure do
   boot_config = Rails.configuration.x.boot_config
   config.content_security_policy do |policy|
     # The jump gateway is the first-party redirect broker that validates signed `rt`
-    # tokens. Sign-flow form submissions (e.g. the sign-up birthdate checkpoint) finalize
+    # tokens. Sign-flow form submissions (e.g. the sign-up birthdate requirement) finalize
     # by redirecting cross-host through it. Without this origin, `form-action` blocks that
     # redirect and the form navigation silently stalls on the submitting page.
     jump_form_hosts = [boot_config.fetch(:jump).origin.to_s]

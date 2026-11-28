@@ -5,7 +5,6 @@ module Visa
     module Oidc
       class TogglesController < ResultsController
         AUTHENTICATION_MODE = :open
-        CLIENT_ID = "base-app-ww"
 
         public
 
@@ -23,12 +22,13 @@ module Visa
           transaction, target, ceremony, entry_ref, expires_at =
             BaseAuthAdmissionCoordinator.read_switch_handoff!(handoff:, surface: "app")
           transaction = ClientOidcAuthorizationTransaction.includes(:par_context).find(transaction.id)
-          return render_invalid unless transaction.client_id == CLIENT_ID &&
-            trusted_callback_destination?(transaction)
+          # Any client registered for the App realm may toggle; Base was once the only RP and holds no
+          # special role here. The registered-callback check keeps the switch on a known RP return.
+          return render_invalid unless app_realm_client?(transaction) && trusted_callback_destination?(transaction)
 
           complete_switch!(transaction, ceremony, target, entry_ref, expires_at)
           redirect_to(
-            auth_app_ceremony_bindings_url(entry_ref:, host: auth_host, protocol: "https"),
+            auth_app_ceremony_url(entry_ref:, host: auth_host, protocol: "https"),
             status: :see_other, allow_other_host: true,
           )
         rescue BaseAuthAdmissionCoordinator::Denied, AuthAdmissionBinding::InvalidTransition,
@@ -38,6 +38,11 @@ module Visa
         end
 
         private
+
+        def app_realm_client?(transaction)
+          client = OidcClientRegistry.find(transaction.client_id)
+          client.present? && OidcIssuer.resource_type_for_client(client) == "client"
+        end
 
         def complete_switch!(transaction, ceremony, target, entry_ref, expires_at)
           OpBaseAppRecord.connected_to(role: :writing) do

@@ -478,6 +478,12 @@ ja:
             capacity_still_full: セッション容量がまだいっぱいです。続行するには別のセッションを無効にしてください。
             invalid_or_expired: このログイン制限リンクは無効または期限切れです。
             revoke_failed: セッションを無効化できませんでした。
+    authorization_request:
+      invalid: 認証要求を確認できません。ログインを最初からやり直してください。
+      request_uri_invalid:
+        request_uri
+        が無効、期限切れ、使用済み、または別のクライアントに発行されたものであるため、認証要求を確認できません。ログインを最初からやり直してください。
+      unexpected_parameters: 事前登録（PAR）に含まれないパラメータ（%{names}）が付いているため、認証要求を確認できません。ログインを最初からやり直してください。
     session_resolution:
       cancel_description: ほかのセッションはログインしたままです。
       capacity_available: セッションを終了せずにログインを続けられます。
@@ -666,7 +672,6 @@ ja:
       sign_count_mismatch: パスキーのセキュリティ検証に失敗しました
       sign_in_unavailable: 現在ログインをご利用いただけません。しばらくしてからお試しください。
       sign_up_unavailable: 現在新規登録をご利用いただけません。しばらくしてからお試しください。
-      stale_checkpoint: この画面は古くなっています。再読み込みしてから、もう一度お試しください。
       taken: はすでに存在します
       temporarily_unavailable: 一時的に利用できません。しばらくしてからもう一度お試しください。
       too_long:
@@ -996,6 +1001,7 @@ ja:
         social_link_continue: サインイン用アカウントの連携を続ける
         email:
           create:
+            turnstile_validation_failed: 確認を完了してください
             cooldown: しばらくしてから再度お試しください。
             email_not_found: 登録済みのメールアドレスが見つかりませんでした。
             invalid_format: 無効なメールアドレス形式です。
@@ -1003,6 +1009,7 @@ ja:
             verification_code_sent: 確認コードをメールアドレスに送信しました。
             you_have_already_logged_in: あなたはログインしています
           edit:
+            code_instructions: メールで届いた確認コードを入力してください
             code_label: 確認コード
             code_placeholder: 6桁の数字を入力
             delivery_unavailable: "コードの送信を確認できませんでした。再送するか、戻ってコードの確認を中止できます。"
@@ -1047,6 +1054,7 @@ ja:
             pii_placeholder: user@example.com または +81 90 1234 5678
             submit: パスキーでログイン
             submit_assertion: 続ける
+            turnstile_failed: セキュリティ検証に失敗しました。少し待ってから、もう一度お試しください。
             unsupported: このブラウザーはパスキーに対応していません。
             verified: パスキーを確認しました。送信ボタンを押してください。
           registration:
@@ -1115,13 +1123,9 @@ ja:
               update: 更新する
             body: mfa をおんにしてください。重要な規約の変更があります、承諾しますか？
             title: ブリテン
-          timeout: timeout しました
           welcome:
             body: アカウントの作成が完了しました。ご利用ありがとうございます。
             title: ようこそ
-        checkpoints:
-          show:
-            title: ログインの確認
         mfa:
           description: 認証方法を選択してください。
           methods:
@@ -1149,7 +1153,7 @@ ja:
           success: ログアウトしました
       registration:
         cancelled_retry_later: 登録をキャンセルしました。しばらくしてから再度お試しください。
-        checkpoint:
+        requirements:
           show:
             birthdate:
               description: 登録を続けるため、生年月日を入力してください。
@@ -1196,6 +1200,7 @@ ja:
             turnstile_validation_failed: セキュリティ検証に失敗しました。もう一度お試しください。
             verification_code_sent: 入力いただいたメールアドレスに、確認コードという6桁の数字が届きますので、入力してボタンを押してください。
           edit:
+            page_title: メールを確認
             code_instructions: メールが届いたら、確認コードを入力してください。届かない場合は、少し待ってから再送してください。
             return_page: 戻る
             session_expired: セッションの有効期限が切れました。最初からやり直してください。
@@ -1245,6 +1250,7 @@ ja:
             turnstile_validation_failed: セキュリティ検証に失敗しました。もう一度お試しください。
             verification_code_sent: 入力いただいた電話番号に、確認コードという6桁の数字がSMSで届きますので、入力してボタンを押してください。
           edit:
+            code_instructions: SMS で届いた確認コードを入力してください
             code_label: 確認コード
             code_placeholder: 6桁の数字を入力
             delivery_help: "※1分以上待っても届かない場合は、入力内容やSMSの受信設定をご確認の上、再度お試しください。"
@@ -1744,12 +1750,8 @@ ja:
               update: 更新する
             body: mfa をおんにしてください。重要な規約の変更があります、承諾しますか？
             title: ブリテン
-          timeout: timeout しました
           welcome:
             title: ようこそ
-        checkpoints:
-          show:
-            title: ログインの確認
         session:
           cancelled: セッションをキャンセルしました。もう一度ログインしてください。
           cannot_revoke_current: 現在のセッションは無効化できません。
@@ -2148,8 +2150,8 @@ ja:
         already_signed_out: ログアウトは完了しました
         button: ログアウトします
         cleanup_incomplete_description: ログアウトしました。このサービスのログイン情報の削除を完了できませんでしたが、次に利用したときに削除されます。
-        completed_description: ログアウトしました。ほかのサービスのセッションは無効になっています。開いたままの画面は、次に通信したときにログインを求めます。
-        completed_title: ログアウトしました
+        completed_description: ログアウトは予約されました。ほかのサービスのセッションは順次無効になります。開いたままの画面は、次に通信したときにログインを求めます。
+        completed_title: ログアウトは予約されました
         confirm_description: 一度ログアウトすると、再度ログインが必要になります。
         forbidden_description: 禁止された振る舞いです
         home_link: ホームへ戻る
@@ -2168,11 +2170,6 @@ ja:
         completed_title: 認証が完了しました
     telephone_verification:
       sms_message: "確認コード: %{code}"
-    token_refresh:
-      errors:
-        invalid_refresh_token: 無効または期限切れのリフレッシュトークンです
-        missing_refresh_token: リフレッシュトークンが必要です
-        withdrawal_required: 退会処理が完了していません。
     unknown_authenticator: 不明な認証器
     withdrawal:
       errors:

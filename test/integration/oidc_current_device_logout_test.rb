@@ -41,6 +41,150 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
     },
   }.freeze
 
+  test "Base APP hinted logout refreshes a missing access cookie only at confirmation" do
+    root = ClientToken.find(ActiveRecord::FixtureSet.identify(:one))
+    device = root.device_session_record
+    client = OidcClientRegistry.find!("base-app-ww")
+    grant = OpAppGrant.create!(
+      client_token_id: root.id, device_session_id: device.id, authentication_epoch: root.authentication_epoch,
+      oidc_client_id: client.client_id, oidc_scope: "openid", oidc_jti: SecureRandom.uuid,
+      oidc_nonce: SecureRandom.hex(16), oidc_auth_time: 1.minute.ago,
+      refresh_token_expires_at: 10.minutes.from_now,
+    )
+    hint = OidcIdTokenIssuer.call(
+      resource_type: "client", client:, nonce: grant.oidc_nonce, issuer: OidcIssuer.for_resource_type("client"),
+      jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"), subject: root.subject_public_id,
+      sid: grant.public_id, auth_time: grant.oidc_auth_time, acr: "aal1", amr: ["pwd"],
+    )
+    host = Rails.configuration.x.boot_config.fetch(:hosts).visa_service.host
+    https!
+    host! host
+    refresh = root.rotate_refresh_token!
+    cookies[AuthenticationCookieName.refresh] = refresh
+
+    assert_nil cookies[AuthenticationCookieName.access]
+    state = SecureRandom.urlsafe_base64(32)
+    get visa_app_oidc_logout_path, params: {
+      client_id: client.client_id,
+      id_token_hint: hint,
+      state:,
+      post_logout_redirect_uri: client.post_logout_redirect_uris.first,
+      ri: "jp",
+    }
+
+    assert_response :ok
+    assert_select "form[action*='/oidc/logout/confirmation']"
+    assert_equal root.id, device.reload.current_refresh_token_id
+    assert_nil root.reload.rotated_at
+    assert_nil response.cookies[AuthenticationCookieName.access]
+    assert_nil response.cookies[AuthenticationCookieName.refresh]
+    assert_predicate device, :usable?
+
+    post visa_app_oidc_logout_confirmation_path(ri: "jp")
+
+    replacement = ClientToken.find(device.reload.current_refresh_token_id)
+
+    assert_not_equal root.id, replacement.id
+    assert_predicate root.reload.rotated_at, :present?
+    assert_equal root.id, grant.reload.client_token_id
+    digest = OidcLogoutOperation.evidence_ref(realm: "app", client_id: client.client_id, sid: grant.public_id, state:)
+    operation = ClientOidcLogoutOperation.find_by!(operation_digest: digest.delete_prefix("oidc_logout:"))
+
+    assert_equal replacement.public_id, operation.root_public_id
+    assert_equal "stopped", operation.outcome
+    assert_predicate replacement, :revoked?
+  end
+
+  [true, false].each do |hinted|
+    test "App cross-site logout stages the request without a root and stops only on POST (hinted: #{hinted})" do
+      root = ClientToken.find(ActiveRecord::FixtureSet.identify(:one))
+      client = OidcClientRegistry.find!("core-app-jp")
+      browser = app_logout_browser
+      fields = app_logout_return_fields(client)
+      fields[:id_token_hint] = app_logout_hint(root, client) if hinted
+      stops = OpAppAuthorityStop.count
+
+      browser.get("/oidc/logout", params: fields, headers: app_cross_site_navigation_headers)
+
+      assert_equal 200, browser.response.status
+      assert_includes browser.response.body, "/oidc/logout/confirmation"
+      pending = browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY].deep_dup
+
+      assert_equal(hinted ? "id_token_hint" : "no_hint", pending.fetch("source"))
+      assert_nil pending["root_public_id"]
+      assert_nil pending["device_session_public_id"]
+      if hinted
+        assert_predicate pending["hint_sid"], :present?
+        assert_equal root.subject_public_id, pending.fetch("hint_sub")
+        assert_not_includes pending.values, fields.fetch(:id_token_hint)
+      end
+      browser.get("/oidc/logout", params: fields, headers: app_cross_site_navigation_headers)
+
+      assert_equal 200, browser.response.status
+      assert_equal pending, browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+      browser.get(
+        "/oidc/logout", params: fields.merge(state: "different-request"), headers: app_cross_site_navigation_headers,
+      )
+
+      assert_equal 403, browser.response.status
+      assert_equal pending, browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+      assert_equal stops, OpAppAuthorityStop.count
+      assert_not_predicate root.reload, :revoked?
+      assert_app_logout_auth_cookies_untouched(browser)
+
+      browser.cookies << app_logout_access_cookie(root)
+      browser.post("/oidc/logout/confirmation?ri=jp")
+
+      assert_predicate root.reload, :revoked?
+      assert_equal stops + 1, OpAppAuthorityStop.count
+      assert_app_logout_return(browser, fields)
+    end
+  end
+
+  test "App no-hint confirmation returns state without stopping authority when signed out" do
+    browser = app_logout_browser
+    fields = app_logout_return_fields(OidcClientRegistry.find!("core-app-jp"))
+    stops = OpAppAuthorityStop.count
+
+    browser.get("/oidc/logout", params: fields, headers: app_cross_site_navigation_headers)
+
+    assert_equal 200, browser.response.status
+    browser.post("/oidc/logout/confirmation?ri=jp")
+
+    assert_equal stops, OpAppAuthorityStop.count
+    assert_nil browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+    assert_app_logout_auth_cookies_untouched(browser)
+    assert_app_logout_return(browser, fields)
+  end
+
+  test "App returns directly to the registered external conformance RP without an OP session" do
+    previous_alias = ENV["OIDC_CONFORMANCE_SUITE_ALIAS"]
+    ENV["OIDC_CONFORMANCE_SUITE_ALIAS"] = "umaxica-visa-app"
+    browser = open_session
+    browser.host!(Rails.configuration.x.boot_config.fetch(:hosts).visa_service.host)
+    browser.https!
+    target = "https://www.certification.openid.net/test/a/umaxica-visa-app/post_logout_redirect"
+    stops = OpAppAuthorityStop.count
+
+    browser.get(
+      "/oidc/logout",
+      params: { client_id: "oidf-conformance-1", post_logout_redirect_uri: target, state: "suite-state", ri: "jp" },
+    )
+
+    assert_equal 200, browser.response.status
+    browser.post("/oidc/logout/confirmation?ri=jp")
+
+    assert_equal 303, browser.response.status
+    assert_equal "#{target}?state=suite-state", browser.response.location
+    assert_equal stops, OpAppAuthorityStop.count
+  ensure
+    if previous_alias.nil?
+      ENV.delete("OIDC_CONFORMANCE_SUITE_ALIAS")
+    else
+      ENV["OIDC_CONFORMANCE_SUITE_ALIAS"] = previous_alias
+    end
+  end
+
   CASES.each do |realm, config|
     test "#{realm} status returns only the matching live logout decision" do
       client_id = "base-#{realm}-ww"
@@ -211,6 +355,7 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
         end
 
         assert_equal 303, browser.response.status
+        assert_equal "#{client.post_logout_redirect_uris.first}&state=#{state}", browser.response.location
         assert_equal outcome, operation.reload.outcome
         assert_equal outcome == "stopped", root.reload.revoked?
         assert_equal outcome == "stopped", grant.reload.revoked?
@@ -315,7 +460,7 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
         assert_nil form["data-turbo"]
         assert_equal({ "ri" => region }, Rack::Utils.parse_nested_query(URI.parse(form["action"]).query))
         assert_nil document.at_css("main a"), "Visa logout confirmation must not render a home link"
-        # The confirmation answers through Jump to the RP's post-logout URI; browsers apply
+        # The confirmation redirects directly to the RP's post-logout URI; browsers apply
         # form-action to that redirect, so every registered post-logout origin of this realm is
         # allowed here.
         form_action = browser.response.headers.fetch("Content-Security-Policy").split(";").map(&:strip)
@@ -864,7 +1009,7 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
       assert_predicate new_root.reload, :currently_usable?
     end
 
-    test "#{realm} verified hint without an OP session is forbidden in both languages" do
+    test "#{realm} verified hint without an OP session is refused at the realm authorization boundary" do
       actor = { "app" => "logout-1001", "org" => "logout-1002" }.fetch(realm)
       root = config.fetch(:token).create!(
         :authentication_epoch => 0, config.fetch(:owner) => actor,
@@ -919,8 +1064,15 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
 
         expected_log = JitLogEvent.format("oidc.logout.entry_refused", realm:, reason: :missing_access_token)
 
+        if realm == "app"
+          assert_equal 200, browser.response.status
+          assert_empty entry_logs
+          browser.post("/oidc/logout/confirmation?ri=jp&lx=#{locale}")
+        else
+          assert_equal [expected_log], entry_logs
+        end
+
         assert_equal 403, browser.response.status
-        assert_equal [expected_log], entry_logs
         assert_equal message, browser.response.body
         assert_nil browser.response.location
         assert_nil browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
@@ -978,9 +1130,10 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
         payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
                  issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type),
       )
-      browser.cookies << Rack::Test::Cookie.new(
+      cookie = Rack::Test::Cookie.new(
         "#{AuthenticationCookieName.access}=#{Rack::Utils.escape(credential)}", URI.parse("https://#{host}/"),
       )
+      browser.cookies << cookie if realm == "org"
       client = OidcClientRegistry.find!(grant.oidc_client_id)
       browser.get(
         "/oidc/logout", params: {
@@ -992,6 +1145,14 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
           lx: "en",
         },
       )
+
+      if realm == "app"
+        assert_equal 200, browser.response.status
+        assert_not_predicate current.reload, :revoked?
+        assert_not_predicate other.reload, :revoked?
+        browser.cookies << cookie
+        browser.post("/oidc/logout/confirmation?ri=jp&lx=en")
+      end
 
       assert_equal 403, browser.response.status
       assert_equal "This action is not allowed.", browser.response.body
@@ -1052,9 +1213,10 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
         payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
                  issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type),
       )
-      browser.cookies << Rack::Test::Cookie.new(
+      cookie = Rack::Test::Cookie.new(
         "#{AuthenticationCookieName.access}=#{Rack::Utils.escape(credential)}", URI.parse("https://#{host}/"),
       )
+      browser.cookies << cookie if realm == "org"
       client = OidcClientRegistry.find!(grant.oidc_client_id)
       browser.get(
         "/oidc/logout", params: {
@@ -1067,6 +1229,14 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
         },
       )
 
+      if realm == "app"
+        assert_equal 200, browser.response.status
+        assert_not_predicate current.reload, :revoked?
+        assert_not_predicate other.reload, :revoked?
+        browser.cookies << cookie
+        browser.post("/oidc/logout/confirmation?ri=jp&lx=en")
+      end
+
       assert_equal 403, browser.response.status
       assert_equal "This action is not allowed.", browser.response.body
       assert_nil browser.response.location
@@ -1076,7 +1246,7 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
       assert_predicate grant.reload, :active?
     end
 
-    test "#{realm} a no-hint request without an OP session is refused" do
+    test "#{realm} a no-hint request without an OP session follows the realm confirmation policy" do
       host = Rails.configuration.x.boot_config.fetch(:hosts).public_send(config.fetch(:visa_host)).host
       browser = open_session
       browser.host!(host)
@@ -1084,7 +1254,17 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
       before = config.fetch(:stop).count
       browser.get("/oidc/logout", params: { ri: "jp", lx: "en" })
 
-      assert_equal 403, browser.response.status
+      if realm == "app"
+        assert_equal 200, browser.response.status
+        assert_equal "text/html", browser.response.media_type
+        browser.post("/oidc/logout/confirmation?ri=jp&lx=en")
+
+        assert_equal 200, browser.response.status
+        assert_equal I18n.t("sign.shared.sign_out.already_signed_out", locale: :en), browser.response.body
+      else
+        assert_equal 403, browser.response.status
+      end
+
       assert_equal "text/plain", browser.response.media_type
       assert_includes browser.response.headers["Cache-Control"], "no-store"
 
@@ -1575,337 +1755,6 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
       assert_equal 1, config.fetch(:target).where(root_id: root.id).count
     end
 
-    test "#{realm} a missing Jump ticket after commit renders the signed-out page" do
-      actor = { "app" => "logout-1001", "org" => "logout-1002" }.fetch(realm)
-      root = config.fetch(:token).create!(
-        :authentication_epoch => 0, config.fetch(:owner) => actor,
-        config.fetch(:kind) => config.fetch(:kind_value),
-        :device_session => config.fetch(:device).create!(
-          subject_public_id: actor,
-        ),
-      )
-      client = OidcClientRegistry.find!("core-#{realm}-jp")
-      grant = config.fetch(:grant).create!(
-        :authentication_epoch => 0, config.fetch(:root) => root.id, :device_session_id => root.device_session_id,
-        :oidc_client_id => client.client_id,
-        :oidc_scope => "openid profile", :oidc_jti => SecureRandom.uuid, :oidc_nonce => SecureRandom.hex(16),
-        :oidc_auth_time => 1.minute.ago, :refresh_token_expires_at => 10.minutes.from_now,
-      )
-      resource_type = config.fetch(:resource_type)
-      config.fetch(:hint).create!(
-        grant: grant,
-        id_token: OidcIdTokenIssuer.call(
-          resource_type:, client:, nonce: grant.oidc_nonce, issued_at: Time.current,
-          expires_at: 10.minutes.from_now, issuer: OidcIssuer.for_resource_type(resource_type),
-          jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(resource_type),
-          subject: root.subject_public_id,
-          sid: grant.public_id, auth_time: grant.oidc_auth_time,
-          acr: "aal1", amr: ["pwd"],
-        ),
-      )
-      host = Rails.configuration.x.boot_config.fetch(:hosts).public_send(config.fetch(:visa_host)).host
-      browser = open_session
-      browser.host!(host)
-      browser.https!
-      type = config.fetch(:resource_type)
-      payload = AuthorizationTokenClaims.build(
-        resource: nil, subject: actor.to_s, resource_type: type, issued_at: Time.current,
-        access_token_ttl: 60.seconds, session_public_id: root.device_session.public_id,
-        oidc_jti: root.oidc_jti, authentication_context: root.strict_authentication_context_value.to_s,
-      )
-      credential = JitSecurityJwtKeyring.encode(
-        payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
-                 issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type),
-      )
-      browser.cookies << Rack::Test::Cookie.new(
-        "#{AuthenticationCookieName.access}=#{Rack::Utils.escape(credential)}", URI.parse("https://#{host}/"),
-      )
-      client = OidcClientRegistry.find!(grant.oidc_client_id)
-      browser.get(
-        "/oidc/logout", params: {
-          id_token_hint: config.fetch(:hint).find_by!(grant_id: grant.id).id_token,
-          client_id: grant.oidc_client_id,
-          post_logout_redirect_uri: client.post_logout_redirect_uris.first,
-          state: "test-state",
-          ri: "jp",
-          lx: "en",
-        },
-      )
-      3.times do
-        break unless browser.response.redirect?
-
-        location = URI.parse(browser.response.location)
-        jump_host = URI.parse(Rails.configuration.x.boot_config.fetch(:jump).origin.to_s).host
-        if location.host == jump_host
-          rt = Rack::Utils.parse_nested_query(location.query.to_s).fetch("rt")
-          jump_claims, = JWT.decode(rt, nil, false)
-          browser.get(jump_claims.fetch("url"))
-        else
-          browser.get(location.to_s)
-        end
-      end
-
-      assert_equal 200, browser.response.status
-      JumpRtIssuer.stub(:call, nil) { browser.post("/oidc/logout/confirmation?ri=jp&lx=en") }
-
-      assert_equal 200, browser.response.status
-      assert_equal "text/plain", browser.response.media_type
-      assert_equal I18n.t("sign.shared.sign_out.completed_description", locale: :en), browser.response.body
-      assert_nil browser.response.location
-      assert_predicate root.reload, :revoked?
-      assert_predicate grant.reload, :revoked?
-      assert_not browser.cookies[AuthenticationCookieName.access].present?
-    end
-
-    test "#{realm} a rejected Jump gateway after commit renders the signed-out page" do
-      actor = { "app" => "logout-1001", "org" => "logout-1002" }.fetch(realm)
-      root = config.fetch(:token).create!(
-        :authentication_epoch => 0, config.fetch(:owner) => actor,
-        config.fetch(:kind) => config.fetch(:kind_value),
-        :device_session => config.fetch(:device).create!(
-          subject_public_id: actor,
-        ),
-      )
-      client = OidcClientRegistry.find!("core-#{realm}-jp")
-      grant = config.fetch(:grant).create!(
-        :authentication_epoch => 0, config.fetch(:root) => root.id, :device_session_id => root.device_session_id,
-        :oidc_client_id => client.client_id,
-        :oidc_scope => "openid profile", :oidc_jti => SecureRandom.uuid, :oidc_nonce => SecureRandom.hex(16),
-        :oidc_auth_time => 1.minute.ago, :refresh_token_expires_at => 10.minutes.from_now,
-      )
-      resource_type = config.fetch(:resource_type)
-      config.fetch(:hint).create!(
-        grant: grant,
-        id_token: OidcIdTokenIssuer.call(
-          resource_type:, client:, nonce: grant.oidc_nonce, issued_at: Time.current,
-          expires_at: 10.minutes.from_now, issuer: OidcIssuer.for_resource_type(resource_type),
-          jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(resource_type),
-          subject: root.subject_public_id,
-          sid: grant.public_id, auth_time: grant.oidc_auth_time,
-          acr: "aal1", amr: ["pwd"],
-        ),
-      )
-      host = Rails.configuration.x.boot_config.fetch(:hosts).public_send(config.fetch(:visa_host)).host
-      browser = open_session
-      browser.host!(host)
-      browser.https!
-      type = config.fetch(:resource_type)
-      payload = AuthorizationTokenClaims.build(
-        resource: nil, subject: actor.to_s, resource_type: type, issued_at: Time.current,
-        access_token_ttl: 60.seconds, session_public_id: root.device_session.public_id,
-        oidc_jti: root.oidc_jti, authentication_context: root.strict_authentication_context_value.to_s,
-      )
-      credential = JitSecurityJwtKeyring.encode(
-        payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
-                 issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type),
-      )
-      browser.cookies << Rack::Test::Cookie.new(
-        "#{AuthenticationCookieName.access}=#{Rack::Utils.escape(credential)}", URI.parse("https://#{host}/"),
-      )
-      client = OidcClientRegistry.find!(grant.oidc_client_id)
-      browser.get(
-        "/oidc/logout", params: {
-          id_token_hint: config.fetch(:hint).find_by!(grant_id: grant.id).id_token,
-          client_id: grant.oidc_client_id,
-          post_logout_redirect_uri: client.post_logout_redirect_uris.first,
-          state: "test-state",
-          ri: "jp",
-          lx: "en",
-        },
-      )
-      3.times do
-        break unless browser.response.redirect?
-
-        location = URI.parse(browser.response.location)
-        jump_host = URI.parse(Rails.configuration.x.boot_config.fetch(:jump).origin.to_s).host
-        if location.host == jump_host
-          rt = Rack::Utils.parse_nested_query(location.query.to_s).fetch("rt")
-          jump_claims, = JWT.decode(rt, nil, false)
-          browser.get(jump_claims.fetch("url"))
-        else
-          browser.get(location.to_s)
-        end
-      end
-
-      assert_equal 200, browser.response.status
-      failed = RedirectsTargetResult.failure(kind: :external, source: :jump_rt, reason: :invalid_origin)
-      RedirectsJumpGatewayUrl.stub(:call, failed) { browser.post("/oidc/logout/confirmation?ri=jp&lx=en") }
-
-      assert_equal 200, browser.response.status
-      assert_equal "text/plain", browser.response.media_type
-      assert_equal I18n.t("sign.shared.sign_out.completed_description", locale: :en), browser.response.body
-      assert_nil browser.response.location
-      assert_predicate root.reload, :revoked?
-      assert_predicate grant.reload, :revoked?
-      assert_not browser.cookies[AuthenticationCookieName.access].present?
-    end
-
-    test "#{realm} programming errors after commit propagate" do
-      actor = { "app" => "logout-1001", "org" => "logout-1002" }.fetch(realm)
-      root = config.fetch(:token).create!(
-        :authentication_epoch => 0, config.fetch(:owner) => actor,
-        config.fetch(:kind) => config.fetch(:kind_value),
-        :device_session => config.fetch(:device).create!(
-          subject_public_id: actor,
-        ),
-      )
-      client = OidcClientRegistry.find!("core-#{realm}-jp")
-      grant = config.fetch(:grant).create!(
-        :authentication_epoch => 0, config.fetch(:root) => root.id, :device_session_id => root.device_session_id,
-        :oidc_client_id => client.client_id,
-        :oidc_scope => "openid profile", :oidc_jti => SecureRandom.uuid, :oidc_nonce => SecureRandom.hex(16),
-        :oidc_auth_time => 1.minute.ago, :refresh_token_expires_at => 10.minutes.from_now,
-      )
-      resource_type = config.fetch(:resource_type)
-      config.fetch(:hint).create!(
-        grant: grant,
-        id_token: OidcIdTokenIssuer.call(
-          resource_type:, client:, nonce: grant.oidc_nonce, issued_at: Time.current,
-          expires_at: 10.minutes.from_now, issuer: OidcIssuer.for_resource_type(resource_type),
-          jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(resource_type),
-          subject: root.subject_public_id,
-          sid: grant.public_id, auth_time: grant.oidc_auth_time,
-          acr: "aal1", amr: ["pwd"],
-        ),
-      )
-      host = Rails.configuration.x.boot_config.fetch(:hosts).public_send(config.fetch(:visa_host)).host
-      browser = open_session
-      browser.host!(host)
-      browser.https!
-      type = config.fetch(:resource_type)
-      payload = AuthorizationTokenClaims.build(
-        resource: nil, subject: actor.to_s, resource_type: type, issued_at: Time.current,
-        access_token_ttl: 60.seconds, session_public_id: root.device_session.public_id,
-        oidc_jti: root.oidc_jti, authentication_context: root.strict_authentication_context_value.to_s,
-      )
-      credential = JitSecurityJwtKeyring.encode(
-        payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
-                 issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type),
-      )
-      browser.cookies << Rack::Test::Cookie.new(
-        "#{AuthenticationCookieName.access}=#{Rack::Utils.escape(credential)}", URI.parse("https://#{host}/"),
-      )
-      client = OidcClientRegistry.find!(grant.oidc_client_id)
-      browser.get(
-        "/oidc/logout", params: {
-          id_token_hint: config.fetch(:hint).find_by!(grant_id: grant.id).id_token,
-          client_id: grant.oidc_client_id,
-          post_logout_redirect_uri: client.post_logout_redirect_uris.first,
-          state: "test-state",
-          ri: "jp",
-          lx: "en",
-        },
-      )
-      3.times do
-        break unless browser.response.redirect?
-
-        location = URI.parse(browser.response.location)
-        jump_host = URI.parse(Rails.configuration.x.boot_config.fetch(:jump).origin.to_s).host
-        if location.host == jump_host
-          rt = Rack::Utils.parse_nested_query(location.query.to_s).fetch("rt")
-          jump_claims, = JWT.decode(rt, nil, false)
-          browser.get(jump_claims.fetch("url"))
-        else
-          browser.get(location.to_s)
-        end
-      end
-      failure = ->(**) { raise NoMethodError, "broken redirect implementation" }
-
-      JumpRtIssuer.stub(:call, failure) do
-        assert_raises(NoMethodError) { browser.post("/oidc/logout/confirmation?ri=jp&lx=en") }
-      end
-
-      assert_predicate root.reload, :revoked?
-      assert_predicate grant.reload, :revoked?
-    end
-
-    test "#{realm} redirect construction failure after commit renders the signed-out page" do
-      actor = { "app" => "logout-1001", "org" => "logout-1002" }.fetch(realm)
-      root = config.fetch(:token).create!(
-        :authentication_epoch => 0, config.fetch(:owner) => actor,
-        config.fetch(:kind) => config.fetch(:kind_value),
-        :device_session => config.fetch(:device).create!(
-          subject_public_id: actor,
-        ),
-      )
-      client = OidcClientRegistry.find!("core-#{realm}-jp")
-      grant = config.fetch(:grant).create!(
-        :authentication_epoch => 0, config.fetch(:root) => root.id, :device_session_id => root.device_session_id,
-        :oidc_client_id => client.client_id,
-        :oidc_scope => "openid profile", :oidc_jti => SecureRandom.uuid, :oidc_nonce => SecureRandom.hex(16),
-        :oidc_auth_time => 1.minute.ago, :refresh_token_expires_at => 10.minutes.from_now,
-      )
-      resource_type = config.fetch(:resource_type)
-      config.fetch(:hint).create!(
-        grant: grant,
-        id_token: OidcIdTokenIssuer.call(
-          resource_type:, client:, nonce: grant.oidc_nonce, issued_at: Time.current,
-          expires_at: 10.minutes.from_now, issuer: OidcIssuer.for_resource_type(resource_type),
-          jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(resource_type),
-          subject: root.subject_public_id,
-          sid: grant.public_id, auth_time: grant.oidc_auth_time,
-          acr: "aal1", amr: ["pwd"],
-        ),
-      )
-      host = Rails.configuration.x.boot_config.fetch(:hosts).public_send(config.fetch(:visa_host)).host
-      browser = open_session
-      browser.host!(host)
-      browser.https!
-      type = config.fetch(:resource_type)
-      payload = AuthorizationTokenClaims.build(
-        resource: nil, subject: actor.to_s, resource_type: type, issued_at: Time.current,
-        access_token_ttl: 60.seconds, session_public_id: root.device_session.public_id,
-        oidc_jti: root.oidc_jti, authentication_context: root.strict_authentication_context_value.to_s,
-      )
-      credential = JitSecurityJwtKeyring.encode(
-        payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
-                 issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type),
-      )
-      browser.cookies << Rack::Test::Cookie.new(
-        "#{AuthenticationCookieName.access}=#{Rack::Utils.escape(credential)}", URI.parse("https://#{host}/"),
-      )
-      client = OidcClientRegistry.find!(grant.oidc_client_id)
-      browser.get(
-        "/oidc/logout", params: {
-          id_token_hint: config.fetch(:hint).find_by!(grant_id: grant.id).id_token,
-          client_id: grant.oidc_client_id,
-          post_logout_redirect_uri: client.post_logout_redirect_uris.first,
-          state: "test-state",
-          ri: "jp",
-          lx: "en",
-        },
-      )
-      3.times do
-        break unless browser.response.redirect?
-
-        location = URI.parse(browser.response.location)
-        jump_host = URI.parse(Rails.configuration.x.boot_config.fetch(:jump).origin.to_s).host
-        if location.host == jump_host
-          rt = Rack::Utils.parse_nested_query(location.query.to_s).fetch("rt")
-          jump_claims, = JWT.decode(rt, nil, false)
-          browser.get(jump_claims.fetch("url"))
-        else
-          browser.get(location.to_s)
-        end
-      end
-
-      assert_equal 200, browser.response.status
-      # The Jump issuer reports an unavailable ticket store by returning no token.
-      failure = ->(**) { }
-      JumpRtIssuer.stub(:call, failure) do
-        browser.post("/oidc/logout/confirmation?ri=jp&lx=en")
-      end
-
-      assert_equal 200, browser.response.status
-      assert_equal "text/plain", browser.response.media_type
-      assert_equal I18n.t("sign.shared.sign_out.completed_description", locale: :en), browser.response.body
-      assert_nil browser.response.location
-      assert_predicate root.reload, :revoked?
-      assert_predicate grant.reload, :revoked?
-      assert config.fetch(:participant).exists?(grant_id: grant.id)
-      assert_not browser.cookies[AuthenticationCookieName.access].present?
-    end
-
     test "#{realm} confirmation stops the current root and its grants through the Visa OP" do
       actor = { "app" => "logout-1001", "org" => "logout-1002" }.fetch(realm)
       predecessor = config.fetch(:token).create!(
@@ -2022,7 +1871,7 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
       assert_equal 2, config.fetch(:participant).where(grant_id: [origin.id, sibling.id]).count
     end
 
-    test "#{realm} no-hint GET logout without an OP session redirects without clearing auth cookies or session" do
+    test "#{realm} no-hint GET without a root preserves an existing pending logout and auth cookies" do
       client_id = "base-#{realm}-ww"
       client = OidcClientRegistry.find!(client_id)
       host = Rails.configuration.x.boot_config.fetch(:hosts).public_send(config.fetch(:visa_host)).host
@@ -2084,7 +1933,7 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
         },
       )
 
-      assert_equal 303, browser.response.status
+      assert_equal(((realm == "app") ? 403 : 303), browser.response.status)
       set_cookie = Array(browser.response.headers["Set-Cookie"]).join("\n")
 
       assert_not_includes set_cookie, AuthenticationCookieName.access
@@ -2131,6 +1980,75 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
         assert_not_includes set_cookie, AuthenticationCookieName.dbsc
       end
     end
+  end
+
+  private
+
+  def app_logout_browser
+    open_session.tap do |browser|
+      browser.host!(Rails.configuration.x.boot_config.fetch(:hosts).visa_service.host)
+      browser.https!
+    end
+  end
+
+  def app_logout_return_fields(client)
+    { client_id: client.client_id,
+      post_logout_redirect_uri: client.post_logout_redirect_uris.first,
+      state: "rp-state+space /",
+      ri: "jp", }
+  end
+
+  def app_cross_site_navigation_headers
+    { "Sec-Fetch-Site" => "cross-site", "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
+  end
+
+  def app_logout_hint(root, client)
+    grant = OpAppGrant.create!(
+      client_token_id: root.id, device_session_id: root.device_session_id,
+      authentication_epoch: root.authentication_epoch, oidc_client_id: client.client_id,
+      oidc_scope: "openid", oidc_jti: SecureRandom.uuid, oidc_nonce: SecureRandom.hex(16),
+      oidc_auth_time: 1.minute.ago, refresh_token_expires_at: 10.minutes.from_now,
+    )
+    OidcIdTokenIssuer.call(
+      resource_type: "client", client:, nonce: grant.oidc_nonce, issuer: OidcIssuer.for_resource_type("client"),
+      jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"), subject: root.subject_public_id,
+      sid: grant.public_id, auth_time: grant.oidc_auth_time, acr: "aal1", amr: ["pwd"],
+    )
+  end
+
+  def app_logout_access_cookie(root)
+    claims = AuthorizationTokenClaims.build(
+      resource: nil, resource_type: "client", subject: root.subject_public_id, issued_at: Time.current,
+      access_token_ttl: 60.seconds, session_public_id: root.device_session_record.public_id,
+      oidc_jti: root.oidc_jti, authentication_context: root.strict_authentication_context_value.to_s,
+    )
+    credential = JitSecurityJwtKeyring.encode(
+      claims, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
+              issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"),
+    )
+    host = Rails.configuration.x.boot_config.fetch(:hosts).visa_service.host
+    Rack::Test::Cookie.new(
+      "#{AuthenticationCookieName.access}=#{Rack::Utils.escape(credential)}", URI.parse("https://#{host}/"),
+    )
+  end
+
+  def assert_app_logout_auth_cookies_untouched(browser)
+    set_cookie = Array(browser.response.headers["Set-Cookie"]).join("\n")
+
+    [AuthenticationCookieName.access, AuthenticationCookieName.refresh, AuthenticationCookieName.dbsc].each do |name|
+      assert_not_includes set_cookie, name
+    end
+  end
+
+  def assert_app_logout_return(browser, fields)
+    assert_equal 303, browser.response.status
+    target = URI.parse(browser.response.location)
+    query = Rack::Utils.parse_query(target.query)
+
+    assert_equal fields.fetch(:state), query.delete("state")
+    target.query = query.to_query.presence
+
+    assert_equal fields.fetch(:post_logout_redirect_uri), target.to_s
   end
 
   class UncommittedUnknown

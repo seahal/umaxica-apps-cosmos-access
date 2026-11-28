@@ -3,7 +3,7 @@
 # Exercises the browser-facing RP -> Auth admission transport through its current GET entry and
 # Visa redirect contract.
 module AuthCeremonyEntryHelper
-  # An authorization-transaction entry GET relays automatically to /ceremony_bindings, which
+  # An authorization-transaction entry GET relays automatically to /ceremony, which
   # attaches the Auth session and hands the browser to Visa. Applying the model transition directly
   # here isolates the Auth leaf; the Visa receiver has its own HTTP boundary.
   def admit_auth_ceremony_entry!(path, reference:, params: {}, browser: self, base_token: nil, browser_digest: nil)
@@ -27,8 +27,8 @@ module AuthCeremonyEntryHelper
       },
     )
 
-    raise RuntimeError, "auth entry did not relay to ceremony_bindings (HTTP #{browser.response.status})" unless
-      browser.response.status == 303 && URI.parse(browser.response.location).path == "/ceremony_bindings"
+    raise RuntimeError, "auth entry did not relay to ceremony (HTTP #{browser.response.status})" unless
+      browser.response.status == 303 && URI.parse(browser.response.location).path == "/ceremony"
 
     browser.get(browser.response.location, headers: { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" })
     confirmation_uri = URI.parse(browser.response.location)
@@ -41,7 +41,7 @@ module AuthCeremonyEntryHelper
 
     raise RuntimeError, "ceremony binding did not hand off to Visa (HTTP #{browser.response.status})" unless
       browser.response.status == 303 && confirmation_uri.host == expected_visa_host &&
-        confirmation_uri.path == "/ceremony_bindings/#{binding.confirmation_ref}/confirmation"
+        confirmation_uri.path == "/ceremony/#{binding.confirmation_ref}/confirmation"
 
     binding
   end

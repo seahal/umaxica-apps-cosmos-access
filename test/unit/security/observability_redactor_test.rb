@@ -30,18 +30,18 @@ class ObservabilityRedactorTest < ActiveSupport::TestCase
   test "scrubs admission confirmation references embedded in URL paths" do
     reference = SecureRandom.uuid
 
-    assert_equal "https://example.com/ceremony_bindings/[FILTERED]/confirmation",
-                 ObservabilityRedactor.scrub_url("https://example.com/ceremony_bindings/#{reference}/confirmation?ri=jp")
+    assert_equal "https://example.com/ceremony/[FILTERED]/confirmation",
+                 ObservabilityRedactor.scrub_url("https://example.com/ceremony/#{reference}/confirmation?ri=jp")
   end
 
   test "path redaction preserves missing and empty sentinels and unrelated neighboring routes" do
     assert_nil ObservabilityRedactor.scrub_path(nil)
-    ["", "/", "/ceremony_bindings//confirmation", "/ceremony_bindings/fixture/confirmation-extra"].each do |path|
+    ["", "/", "/ceremony//confirmation", "/ceremony/fixture/confirmation-extra"].each do |path|
       assert_equal path, ObservabilityRedactor.scrub_path(path)
     end
 
-    assert_equal "/ceremony_bindings/[FILTERED]/confirmation",
-                 ObservabilityRedactor.scrub_path("/ceremony_bindings/fixture/confirmation")
+    assert_equal "/ceremony/[FILTERED]/confirmation",
+                 ObservabilityRedactor.scrub_path("/ceremony/fixture/confirmation")
   end
 
   test "scrubs token-shaped values inside free-form diagnostic strings" do

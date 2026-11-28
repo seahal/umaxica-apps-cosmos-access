@@ -37,14 +37,14 @@ class AuthCeremonyDeadlineTest < ApplicationSystemTestCase
 
     page.driver.with_playwright_page do |browser_page|
       browser_page.context.route(
-        "**/ceremony_bindings/*/confirmation",
+        "**/ceremony/*/confirmation",
         lambda do |route|
           route.fulfill(status: 200, content_type: "text/html", body: "<!doctype html><title>Visa handoff</title>")
         end,
       )
     end
 
-    admission_path = "/ceremony_bindings?#{Rack::Utils.build_query(entry_ref: issuance.reference)}"
+    admission_path = "/ceremony?#{Rack::Utils.build_query(entry_ref: issuance.reference)}"
     admission_request_metadata = {}
     subscriber =
       ActiveSupport::Notifications.subscribe("start_processing.action_controller") do |*notification_arguments|
@@ -63,7 +63,7 @@ class AuthCeremonyDeadlineTest < ApplicationSystemTestCase
     assert_equal "navigate", admission_request_metadata[:mode]
     assert_equal "document", admission_request_metadata[:destination]
     assert_predicate binding.reload, :attached?
-    assert_match %r{/ceremony_bindings/[0-9a-f-]+/confirmation}, URI(page.current_url).path
+    assert_match %r{/ceremony/[0-9a-f-]+/confirmation}, URI(page.current_url).path
     binding.reload.confirm_base!(
       base_token: nil,
       browser_digest: AuthAdmissionBinding.browser_digest(

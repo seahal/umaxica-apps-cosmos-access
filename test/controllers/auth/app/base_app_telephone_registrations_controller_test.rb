@@ -32,7 +32,7 @@ class Auth::App::BaseAppTelephoneRegistrationsControllerTest < ActionController:
             assert_enqueued_jobs(1, only: Outbound::SmsDeliveryJob) { post :create, params: fields.merge(challenge) }
 
             assert_response :see_other
-            assert_redirected_to auth_app_sign_up_check_telephone_otp_path
+            assert_redirected_to auth_app_sign_up_requirements_telephone_otp_path
             get :show
 
             assert_response :ok
@@ -43,7 +43,7 @@ class Auth::App::BaseAppTelephoneRegistrationsControllerTest < ActionController:
             patch :update, params: challenge.merge(otp_code: code)
 
             assert_response :see_other
-            assert_redirected_to auth_app_sign_up_check_telephone_birthdate_path
+            assert_redirected_to auth_app_sign_up_requirements_telephone_birthdate_path
             assert_equal "telephone_verified", session.fetch(state_key).fetch("phase")
           end
         end

@@ -52,10 +52,6 @@ module FlowSignUp
     cycle_status?(status_id_for("CREDENTIAL_PENDING"))
   end
 
-  def sign_up_checkpoint_pending?
-    cycle_status?(status_id_for("CHECKPOINT_PENDING"))
-  end
-
   def sign_up_completed?
     cycle_status?(status_id_for("COMPLETED"))
   end
@@ -102,14 +98,6 @@ module FlowSignUp
 
   def start_sign_up_social_callback!
     transition_sign_up_to!("SOCIAL_CALLBACK_PENDING")
-  end
-
-  def advance_sign_up_to_guardrail!
-    transition_sign_up_to!("GUARDRAIL_PENDING")
-  end
-
-  def advance_sign_up_to_checkpoint!
-    transition_sign_up_to!("CHECKPOINT_PENDING")
   end
 
   def begin_sign_up_finalization!

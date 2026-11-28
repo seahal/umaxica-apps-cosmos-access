@@ -6,8 +6,14 @@ module Auth
     module Sign
       module In
         class PasskeyPresenter
-          def initialize(view_context:, ceremony:, identifier:, identifier_error:, identifier_type: "email")
+          def initialize(
+            view_context:, ceremony:, identifier:, identifier_error:, turnstile_site_key:, turnstile_action:,
+            turnstile_cdata:, identifier_type: "email"
+          )
             @view_context = view_context
+            @turnstile_site_key = turnstile_site_key
+            @turnstile_action = turnstile_action
+            @turnstile_cdata = turnstile_cdata
             @ceremony = ceremony
             @identifier = identifier
             @selected_identifier_type = (identifier_type == "telephone") ? "telephone" : "email"
@@ -16,7 +22,12 @@ module Auth
 
           public
 
-          attr_reader :identifier, :ceremony, :selected_identifier_type
+          attr_reader :identifier, :ceremony, :selected_identifier_type, :turnstile_site_key, :turnstile_action,
+                      :turnstile_cdata
+
+          def turnstile_script_origin = Auth::App::Sign::In::PasskeysController::TURNSTILE_SCRIPT_ORIGIN
+
+          def turnstile_failed_message = I18n.t("sign.app.authentication.passkey.new.turnstile_failed")
 
           def language = I18n.locale.to_s
 

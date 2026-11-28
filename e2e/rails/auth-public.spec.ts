@@ -62,7 +62,7 @@ STDOUT.write(["auth_sid", raw_sid, issuance.reference].join(9.chr) + 10.chr)
     },
   ]);
 
-  const entry = new URL("/ceremony_bindings", railsOrigin);
+  const entry = new URL("/ceremony", railsOrigin);
   entry.searchParams.set("entry_ref", entryRef!);
   entry.searchParams.set("ri", "jp");
   return page.goto(entry.href);

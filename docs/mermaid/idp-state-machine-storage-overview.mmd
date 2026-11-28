@@ -3239,7 +3239,7 @@ rows. Each continuation rechecks the purge suspension flag and existing operatio
 | idp-client-secret-issuance:T001 | DOCUMENTED_TRANSITION | pending_confirmation                      | storage confirmation                               | confirmed                                   | Bound Base actor/session; scoped step-up; matching audited presentation set; owner lock                                                                                        | Confirm issuance and candidates; erase encrypted payload                                                                                                                                   | app/operations/client_secret_storage_confirmation_committer.rb                                                                      | CONFIRMED  |
 | idp-client-secret-issuance:T002 | DOCUMENTED_TRANSITION | pending_presentation                      | manual cancel                                      | canceled                                    | Owner lock; context binding; manual issuance; terminal refusal; audit written first                                                                                            | Cancel timestamp; discard candidates and erase payload                                                                                                                                     | app/operations/client_secret_manual_issuance_invalidator.rb                                                                         | CONFIRMED  |
 | idp-client-secret-issuance:T014 | DOCUMENTED_TRANSITION | pending_presentation                      | protected presentation rejects unavailable payload | canceled                                    | Existing owner, session and scoped Step-Up checks repeated by invalidator; unconfirmed candidate set only; source audit in same transaction                                    | Cancel and discard with existing payload_unavailable reason; erase payload and release reservation; no replacement generation                                                              | app/controllers/base/app/secret_presentations_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb            | CONFIRMED  |
-| idp-client-secret-issuance:T015 | DOCUMENTED_TRANSITION | pending_presentation                      | signup presentation rejects unavailable payload    | canceled                                    | Original signup flow, browser nonce, pending Client and saved Passkey verified through existing delivery boundary; unpresented unconfirmed set only; explicit finite retention | Audited payload_unavailable cancellation and candidate discard in Source transaction; reserve count zero; saved Passkey retained and requirement uncleared; subsequent confirmation denied | app/controllers/auth/app/sign/up/check/telephone/secrets_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb | CONFIRMED  |
+| idp-client-secret-issuance:T015 | DOCUMENTED_TRANSITION | pending_presentation                      | signup presentation rejects unavailable payload    | canceled                                    | Original signup flow, browser nonce, pending Client and saved Passkey verified through existing delivery boundary; unpresented unconfirmed set only; explicit finite retention | Audited payload_unavailable cancellation and candidate discard in Source transaction; reserve count zero; saved Passkey retained and requirement uncleared; subsequent confirmation denied | app/controllers/auth/app/sign/up/requirements/telephone/secrets_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb | CONFIRMED  |
 
 T013 also accepts T015's original `payload_unavailable` audit after the Ticket flow is terminal. The
 immutable cancellation must equal the Source discard time, and allocation/candidate events must
@@ -4739,11 +4739,11 @@ Implementation: `app/controllers/concerns/sign_email_registrable.rb`. Storage: R
 
 Sources: `app/controllers/concerns/sign_email_registrable.rb`,
 `app/controllers/auth/app/sign/up/emails_controller.rb`,
-`app/controllers/auth/app/sign/up/check/email/otps_controller.rb`.
+`app/controllers/auth/app/sign/up/requirements/email/otps_controller.rb`.
 
 Tests read: `test/controllers/concerns/sign/email_registrable_included_do_test.rb`,
 `test/controllers/concerns/sign/email_registration_flow_test.rb`,
-`test/controllers/auth/app/sign/up/check/email/otps_controller_test.rb`.
+`test/controllers/auth/app/sign/up/requirements/email/otps_controller_test.rb`.
 
 | Transition ID                              | Mutation kind         | From           | Event / Trigger                                | To             | Guard                                                                                           | Side effect                                                   | Source file                                        | Confidence |
 | ------------------------------------------ | --------------------- | -------------- | ---------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------- | ---------- |
@@ -4782,11 +4782,11 @@ Implementation: `app/controllers/auth/com/sign/up/emails_controller.rb`. Storage
 `auth_com_up_email_flow_state`; no SQL table, PK, FK, default or CHECK.
 
 Sources: `app/controllers/auth/com/sign/up/emails_controller.rb`,
-`app/controllers/auth/com/sign/up/check/email/otps_controller.rb`.
+`app/controllers/auth/com/sign/up/requirements/email/otps_controller.rb`.
 
 Tests read: `test/controllers/concerns/sign/email_registrable_included_do_test.rb`,
 `test/controllers/concerns/sign/email_registration_flow_test.rb`,
-`test/controllers/auth/com/sign/up/check/email/otps_controller_test.rb`.
+`test/controllers/auth/com/sign/up/requirements/email/otps_controller_test.rb`.
 
 | Transition ID                               | Mutation kind         | From           | Event / Trigger               | To             | Guard                                                                                           | Side effect                                                   | Source file                                           | Confidence |
 | ------------------------------------------- | --------------------- | -------------- | ----------------------------- | -------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------- | ---------- |

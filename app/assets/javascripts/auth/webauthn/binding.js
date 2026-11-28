@@ -159,7 +159,7 @@ function bindContainer(container, { credentials, fetcher, navigate, publicKeyCre
         body: optionsRequestBody(container),
         signal: abortController.signal,
         fetcher,
-      });
+      }).finally(() => resetTurnstile(container));
       abortController.signal.throwIfAborted();
       challengeInput.value = request.challengeId;
 
@@ -250,10 +250,37 @@ function optionsRequestBody(container) {
     throw new TypeError(`WebAuthn sign-in ${identifierName} field is unavailable`);
   }
 
-  return new URLSearchParams({
+  const body = new URLSearchParams({
     identifier_type: selected.value,
     [identifierName]: identifierInput.value,
   });
+  const turnstile = container.querySelector("[data-webauthn-turnstile]");
+  if (turnstile) {
+    const tokenInput = turnstile.querySelector('input[name="cf-turnstile-response"]');
+    body.append(
+      "cf-turnstile-response",
+      tokenInput instanceof HTMLInputElement ? tokenInput.value : "",
+    );
+  }
+  return body;
+}
+
+/**
+ * A Turnstile token is single-use, so each options request needs a fresh one.
+ * @param {HTMLElement} container
+ */
+function resetTurnstile(container) {
+  const turnstile = container.querySelector("[data-webauthn-turnstile]");
+  /** @type {unknown} */
+  const api = Reflect.get(globalThis, "turnstile");
+  if (!turnstile || typeof api !== "object" || api === null) {
+    return;
+  }
+  /** @type {unknown} */
+  const reset = Reflect.get(api, "reset");
+  if (typeof reset === "function") {
+    Reflect.apply(reset, api, [turnstile]);
+  }
 }
 
 /**

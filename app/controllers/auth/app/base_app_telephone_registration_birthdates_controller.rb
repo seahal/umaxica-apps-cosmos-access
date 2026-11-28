@@ -63,13 +63,13 @@ module Auth
             "user_handle" => result.claims.fetch("user_handle"),
             "deadline" => result.claims.fetch("deadline"),
           }
-          redirect_to(auth_app_sign_up_check_telephone_passkey_path, status: :see_other)
+          redirect_to(auth_app_sign_up_requirements_telephone_passkey_path, status: :see_other)
         end
       end
 
       private
 
-      def step_path = auth_app_sign_up_check_telephone_birthdate_path
+      def step_path = auth_app_sign_up_requirements_telephone_birthdate_path
 
       def load_registration
         @registration = session[SESSION_KEY]

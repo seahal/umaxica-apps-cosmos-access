@@ -17,26 +17,34 @@ an unrelated stale submission and cannot authorize a stop.
 ## Current-device logout
 
 The current OP session is the browser's Visa device session and its root-token rotation lineage.
-Visa verifies an ID Token hint, when supplied, and binds its grant and client to that current device
-before staging. A verified hint without an OP session or naming a grant from another device is
-refused. An expired otherwise valid hint is accepted. Invalid HTML requests show localized generic
-text; JSON responses retain protocol error details. An RP-cell request can omit the hint and supply
-its registered client and exact return URI. Without a usable OP session this makes no authority
-change; Visa returns to that URI with the request state, or reports already signed out when there is
-no valid return. With a usable OP session, the normal device confirmation remains independent of RP
-local sign-out.
+Because Visa root cookies are `SameSite=Strict`, cross-site `GET /oidc/logout` navigations from
+external RPs do not carry the OP session cookie. In Visa APP, `GET` verifies the protocol request
+and any supplied ID Token hint (signature, issuer, audience, type, client registration, and exact
+`post_logout_redirect_uri`) without requiring a visible OP session, stages the validated request in
+the encrypted Visa Rails session (`SameSite=Lax`), and renders the confirmation page. An expired
+otherwise valid hint is accepted. Invalid HTML requests show localized generic text; JSON responses
+retain protocol error details. APP does not refresh credentials on GET, and a same-site request can
+retain the root and device binding when its access cookie is already visible. ORG retains its
+entry-time session and hint binding checks.
 
-The separate CSRF-protected confirmation rechecks the device and stops each root in its lineage, all
-grants under it and the device itself. Each root stop records cause `rp_initiated_logout`, scope
-`root` and no epoch cutoff. Other devices and realms stay independent. Sign-out-all and
-revoke-other-sessions use their own explicit operations.
+The separate same-origin, CSRF-protected confirmation `POST` resolves the browser's current Visa
+device session and performs the authoritative session and hint-binding checks. For a hinted request,
+a missing OP session or a hint naming a grant from another device is refused with 403 without
+changing authority. For a no-hint request with a registered client and exact return URI, if no
+usable OP session is present at confirmation, Visa makes no authority change and returns to that URI
+with the request state (or reports already signed out when there is no valid return). With a usable
+OP session, confirmation stops each root in the device's lineage, all grants under it and the device
+itself. Each root stop records cause `rp_initiated_logout`, scope `root` and no epoch cutoff. Other
+devices and realms stay independent. Sign-out-all and revoke-other-sessions use their own explicit
+operations.
 
-Each Visa browser session holds one pending end-session request. Repeating the same resolved client,
-grant, registered return URI, OIDC `state`, `ui_locales` and legacy return-region claim resumes the
-pending confirmation. The canonical redirect continuation, which carries only `ri` and optional
-`lx`, renders the stored request. A distinct protocol request receives 403 and cannot replace that
-request or its return context. Concurrent conflicting requests remain outside the per-tab guarantee
-because Rails uses a cookie-backed session; see the implementation evidence for this boundary.
+Each Visa browser session holds one pending end-session request. Repeating the same validated
+request context (source, client, hint `sid`, registered return URI, OIDC `state`, `ui_locales` and
+legacy return-region claim) resumes the pending confirmation. The canonical redirect continuation,
+which carries only `ri` and optional `lx`, renders the stored request. A distinct protocol request
+receives 403 and cannot replace that request or its return context. Concurrent conflicting requests
+remain outside the per-tab guarantee because Rails uses a cookie-backed session; see the
+implementation evidence for this boundary.
 
 A failed pre-commit stop retains the Visa credentials and pending request. An unknown commit retains
 them and returns 503 so retry can re-read the same device. After a confirmed commit, the browser is

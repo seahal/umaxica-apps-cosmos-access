@@ -20,7 +20,7 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "authenticated Visa APP and ORG checks advertise realm-local DBSC registration" do
+  test "Visa APP and ORG automatic refresh advertise realm-local DBSC registration" do
     [
       {
         host: ENV.fetch("PUBLIC_VISA_SERVICE_URL"),
@@ -45,28 +45,18 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
         owner_attribute => "device-owner", :authentication_epoch => 0, :device_session => device,
       )
       token.update!(authentication_context: "normal") if configuration.fetch(:resource_type) == "operator"
-      token.rotate_refresh_token!
-      token.dbsc_challenges.create!(purpose: "registration", challenge: SecureRandom.urlsafe_base64(32), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
       host = configuration.fetch(:host)
-      type = configuration.fetch(:resource_type)
-      payload = AuthorizationTokenClaims.build(
-        resource: nil, subject: device.subject_public_id, resource_type: type, issued_at: Time.current,
-        access_token_ttl: 60.seconds, session_public_id: device.public_id, oidc_jti: token.oidc_jti,
-        authentication_context: AuthenticationContextValue::NORMAL_KEY,
-      )
-      access_token = JitSecurityJwtKeyring.encode(
-        payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
-                 issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type),
-      )
       browser = open_session
       browser.host!(host)
       browser.https!
-      browser.cookies[AuthenticationCookieName.access] = access_token
+      browser.cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
-      browser.get("/edge/v0/token/check", headers: { "Accept" => "application/json" })
+      browser.get("/oidc/logout", params: { ri: "jp" })
 
       assert_equal 200, browser.response.status, host
-      assert browser.response.parsed_body.fetch("authenticated")
+      replacement = configuration.fetch(:token_class).find(device.reload.current_refresh_token_id)
+
+      assert_not_equal token.id, replacement.id
 
       registration = browser.response.headers[AuthIoKeys::Headers::SECURE_DBSC_REGISTRATION]
 
@@ -75,7 +65,7 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       assert_includes registration, "(ES256 RS256);", host
       assert_includes registration, 'path="/dbsc/session"', host
       assert_includes registration, "challenge=", host
-      assert_predicate token.reload.dbsc_challenges.find_by(purpose: "registration").challenge, :present?, host
+      assert_predicate replacement.dbsc_challenges.find_by(purpose: "registration").challenge, :present?, host
     end
   end
 

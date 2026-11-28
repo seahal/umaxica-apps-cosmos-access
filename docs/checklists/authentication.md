@@ -11,19 +11,18 @@ verification results.
   and the Back-Channel Logout receiver (`ActionController::API`, Logout Token signature only).
 - AUTH-2: A browser-bound ceremony refuses stale, mismatched, cross-browser and replayed admission.
   An attached reference advances only when the current host-only `auth_sid` identifies its exact
-  active Auth continuity row; mismatch on the Auth entry or direct `/ceremony_bindings` endpoint
-  returns 409 before state change and issues no session/Auth cookie or DBSC header. APP social login
-  callbacks also match the ceremony row captured at provider start to the active row resolved from
-  the current `auth_sid` before consuming OAuth state; mismatch returns the shared 409 without
-  consuming state, changing either ceremony, or issuing Auth cookies/DBSC. State-consuming Design D
-  continuation GETs require Fetch Metadata navigation/document, verify the host-only browser binding
-  before touching the one-time record, consume atomically, return the same next redirect for a
-  same-browser repeat only within 10 seconds of the original issuance, send `no-store` and
-  `no-referrer`, and leave a clean final URL. The deadline is absolute for both redemption and every
-  same-browser repeat; `redeemed_at` does not open or extend a repeat window. Visa result,
-  cancellation, switch and silent-SSO display GETs are read-only; their existing same-origin
-  authorization POST revalidates and commits the signed continuation. HEAD and all other
-  non-navigation requests are refused.
+  active Auth continuity row; mismatch on the Auth entry or direct `/ceremony` endpoint returns 409
+  before state change and issues no session/Auth cookie or DBSC header. APP social login callbacks
+  also match the ceremony row captured at provider start to the active row resolved from the current
+  `auth_sid` before consuming OAuth state; mismatch returns the shared 409 without consuming state,
+  changing either ceremony, or issuing Auth cookies/DBSC. State-consuming Design D continuation GETs
+  require Fetch Metadata navigation/document, verify the host-only browser binding before touching
+  the one-time record, consume atomically, return the same next redirect for a same-browser repeat
+  only within 10 seconds of the original issuance, send `no-store` and `no-referrer`, and leave a
+  clean final URL. The deadline is absolute for both redemption and every same-browser repeat;
+  `redeemed_at` does not open or extend a repeat window. Visa result, cancellation, switch and
+  silent-SSO display GETs are read-only; their existing same-origin authorization POST revalidates
+  and commits the signed continuation. HEAD and all other non-navigation requests are refused.
 - AUTH-3: Missing or contradictory authentication evidence produces an explicit refusal, without
   inferring another actor, credential, browser or assurance level.
 - AUTH-4: Auth supplies ceremony continuity, not an independent general login session or authority
@@ -229,18 +228,17 @@ verification results.
   callbacks for one state produce at most one Flow. Current checks cover sequential provider restart
   and both provider entry paths; separate stale signed-cookie generation races remain under review.
   App Google/Apple Sign In and Sign Up both keep Switch available before the verified callback is
-  accepted. Current Base FAPI callback acceptance and Visa Switch share the parent, binding and ceremony
-  lock order. If Switch wins, the old callback leaves the new browser session and admission untouched.
-  See `two.md` §10.7 and `one.md` R-AU-49.
+  accepted. Current Base FAPI callback acceptance and Visa Switch share the parent, binding and
+  ceremony lock order. If Switch wins, the old callback leaves the new browser session and admission
+  untouched. See `two.md` §10.7 and `one.md` R-AU-49.
 - AUTH-41: When APP/ORG Sign In is unavailable, the entry Sentry returns 503 before curfew handling
   can cancel an attached, Visa-confirmed and redeemed admission. Immediately before, at and after
   the stored curfew, the binding, admitted ceremony, OIDC transaction, sign-in/sign-up flows and
   browser cookies remain unchanged. With Sign In available, curfew cancellation retains its existing
-  behavior. See
-  `test/integration/acceptance_wu29_sign_entry_sentry_blocked_test.rb`
-  and `test/integration/admission_curfew_test.rb`.
-  These are historical references. App now uses PAR and the legacy Sentry route was removed.
-  Current tests cover [App passkey availability](../../test/controllers/auth/app/passkey_challenge_availability_test.rb)
+  behavior. See `test/integration/acceptance_wu29_sign_entry_sentry_blocked_test.rb` and
+  `test/integration/admission_curfew_test.rb`. These are historical references. App now uses PAR and
+  the legacy Sentry route was removed. Current tests cover
+  [App passkey availability](../../test/controllers/auth/app/passkey_challenge_availability_test.rb)
   and [admission curfew boundaries](../../test/values/admission_curfew_value_test.rb).
 - The former AUTH-42 Base/Core/Warp/Palm RP root and Dashboard requirements were retired with those
   local Access surfaces. External RP owners retain responsibility for their own root, callback, and
@@ -280,6 +278,18 @@ verification results.
   returns a 303 access-denied result to the Base App relying party. Missing, expired and repeated
   cancellation requests refuse explicitly. See the
   [Auth passkey enrollment transition](../mermaid/idp-state-machine-transition-inventory.md#idp-client-passkey-ceremony).
+
+- AUTH-48: Visa APP/ORG have no standalone browser token status or refresh routes. APP OIDC logout
+  GET stages the request without refreshing a missing access cookie. The confirmation POST
+  revalidates any replacement root before stopping authority. ORG retains its entry-time session
+  resolution. A Base RP hint for the same device remains valid across root rotation. Reuse detection
+  and binding checks remain enforced, and `POST /dbsc/session` remains the browser's device-key
+  registration and bound-cookie renewal endpoint. See [DBSC architecture](../architecture/dbsc.md).
+
+- AUTH-49: Visa APP/ORG return directly with HTTP 303 and the original OIDC state to an exactly
+  matched, registered `post_logout_redirect_uri`, without Jump or a first-party/external branch. An
+  unregistered URI is refused without redirecting. See the
+  [OIDC RP scope decision](../../adr/oidc-rp-scope-umaxica-tlds-only.md).
 
 Sources:
 [authentication contract](../../.agents/harnesses/rules/generic/authentication-boundaries.mdc),

@@ -1,5 +1,13 @@
 # Persisted State And Transition Inventory
 
+> **Terminology and removal (2026-11-27):** sign-in states `GUARDRAIL_PENDING` and
+> `CHECKPOINT_PENDING` are now `ELIGIBILITY_PENDING` and `REQUIREMENTS_PENDING` (ids 40 and 60
+> unchanged; see `adr/sign-flow-terminology.md`). Their transition helpers had no caller and were
+> removed, so those transitions have no writer. Sign-up flows keep the old names because `state` and
+> `step` store them. `SignInSequenceCarrier`, `SignInSequence`, `SignInStateMachine`,
+> `SignUpStateMachine` and the sign-in participants were removed as unused; rows naming them below
+> are history.
+
 > **Current route scope (2026-11-14):** Access retains Auth APP/ORG, Visa APP/ORG, and operator
 > tools. Visa App and Org expose the validated OIDC authorization start and pending handoff; Auth
 > sentries/credential ceremonies and Visa result/cancellation/switch completion remain unavailable.
@@ -95,23 +103,25 @@ table as a current boundary in a new row.
 Axis: the per-realm Rails session fields managed by `SignOidcLogout`; the completed marker is
 presentation/retry state, not an authority record. Diagram:
 [Visa logout session](./idp-shared-oidc-logout-session.mmd). The pending payload contains the device
-public ID, the verified grant public ID when a hint was provided, the optional registered return URI
-and state, and a five-minute expiry. A stored payload at or past expiry is treated as stale; expiry
-does not mutate the cookie by itself.
+public ID and verified grant public ID when resolved, the optional registered return URI and state,
+and a five-minute expiry. Visa APP can stage validated hint claims without a visible device at GET
+and binds the current device at confirmation POST. Visa ORG still requires the current device before
+staging. A stored payload at or past expiry is treated as stale without mutating the cookie.
 
-| From      | To        | Public boundary and effect                                                                                                                                                                                                                                                                                         |
-| --------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| empty     | pending   | A validated end-session GET/POST with the current device stages a request; a hint must identify a grant of that device.                                                                                                                                                                                            |
-| pending   | pending   | Same resolved request or context-only redirect continuation renders the original confirmation; a distinct client, grant, return URI, OIDC state, `ui_locales` or legacy return-region claim is refused with 403 and leaves the original payload unchanged. A rolled-back stop or unknown commit also preserves it. |
-| pending   | expired   | The stored expiry is reached; the parser no longer accepts the pending payload.                                                                                                                                                                                                                                    |
-| pending   | completed | A committed stop or an already-revoked stored device clears browser state and records the completion marker.                                                                                                                                                                                                       |
-| pending   | empty     | Browser session reset or expiry removes its transport fields.                                                                                                                                                                                                                                                      |
-| expired   | expired   | A stale confirmation is refused without changing authority.                                                                                                                                                                                                                                                        |
-| expired   | pending   | A new valid end-session request replaces the expired payload.                                                                                                                                                                                                                                                      |
-| expired   | empty     | Browser session reset or expiry removes its transport fields.                                                                                                                                                                                                                                                      |
-| completed | completed | A repeated confirmation without a current session reports already signed out.                                                                                                                                                                                                                                      |
-| completed | pending   | A new valid request clears the completion marker before staging.                                                                                                                                                                                                                                                   |
-| completed | empty     | Browser session reset or expiry removes the marker.                                                                                                                                                                                                                                                                |
+| From      | To        | Public boundary and effect                                                                                                                                                                  |
+| --------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| empty     | pending   | Visa APP stages validated protocol requests with or without a visible root. Visa ORG requires the current device and verifies the hinted grant at entry.                                    |
+| pending   | pending   | A matching protocol request or canonical continuation renders the original confirmation. A distinct validated request is refused with 403 and does not replace the payload.                 |
+| pending   | pending   | An unbound Visa APP confirmation binds the current root only after validating the device and any hint. A rolled-back stop or unknown commit preserves that binding for retry.               |
+| pending   | expired   | The stored expiry is reached. The parser no longer accepts the pending payload.                                                                                                             |
+| pending   | completed | A committed stop or an already-revoked bound device clears browser state and records the completion marker.                                                                                 |
+| pending   | empty     | Visa APP confirms with no usable OP session and no hint, or refuses a hint after failing to bind it. A successful cancel, browser session reset or expiry also removes the pending request. |
+| expired   | expired   | A stale confirmation is refused without changing authority.                                                                                                                                 |
+| expired   | pending   | A new valid end-session request replaces the expired payload.                                                                                                                               |
+| expired   | empty     | Browser session reset or expiry removes its transport fields.                                                                                                                               |
+| completed | completed | A repeated confirmation without a current session reports already signed out.                                                                                                               |
+| completed | pending   | A new valid request clears the completion marker before staging.                                                                                                                            |
+| completed | empty     | Browser session reset or expiry removes the marker.                                                                                                                                         |
 
 Sources: `app/controllers/concerns/sign_oidc_logout.rb`, `app/services/oidc_end_session_request.rb`.
 Public coverage: `test/integration/oidc_current_device_logout_test.rb` and the three Visa logout
@@ -1416,9 +1426,9 @@ writes to credential/contact status are side effects, not ceremony states. Passk
 linked to step-up through a RESTRICT FK; committed by Base operations.
 
 Auth APP settings passkey registration also has short-lived, browser-bound staging records in
-ClientSettingsPasskeyEnrollment and ClientSettingsPasskeyCandidate. They are separate from this
-Base result-consumption status axis and have no persisted status column. User cancellation destroys
-the candidate and live enrollment under the enrollment row lock, then removes the session binding;
+ClientSettingsPasskeyEnrollment and ClientSettingsPasskeyCandidate. They are separate from this Base
+result-consumption status axis and have no persisted status column. User cancellation destroys the
+candidate and live enrollment under the enrollment row lock, then removes the session binding;
 missing, expired and repeated requests refuse. This staging cancellation does not mutate a passkey
 credential or emit a credential-lifecycle audit event. Base records the passkey registration audit
 fact only when its credential mutation commits.
@@ -1933,8 +1943,8 @@ already-committed `access_denied`. No target external_result event is inferred.
 
 [Diagram](./idp-client-oidc-session-resolution.mmd). Storage is
 `client_oidc_session_resolutions.status`. The partial unique index allows one pending row per App
-subject. The Visa result finalizer takes the subject lock before authorization and binding rows; this
-orders a replacement against selection and cancellation. The former APP Governance push writer,
+subject. The Visa result finalizer takes the subject lock before authorization and binding rows;
+this orders a replacement against selection and cancellation. The former APP Governance push writer,
 which used this subject lock, was removed on 2026-11-23; no pull replacement exists.
 
 | From    | Event                                | To        | Effect                                                                                                |
@@ -3610,14 +3620,14 @@ later terminal-flow reconciliation. Credential claim reconciliation and collecti
 lifecycle continuation phase so unresolved claims or held credentials do not block later source
 rows. Each continuation rechecks the purge suspension flag and existing operation guards.
 
-| Transition ID                   | Mutation kind         | From                                      | Event / Trigger                                    | To                                          | Guard                                                                                                                                                                          | Side effect                                                                                                                                                                                | Source file                                                                                                                         | Confidence |
-| ------------------------------- | --------------------- | ----------------------------------------- | -------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| idp-client-secret-issuance:T008 | DOCUMENTED_TRANSITION | signup batch; activation absent           | signup cancel, expiry or failure                   | signup batch discarded                      | Source Client lock then durable terminal Ticket flow lock; no signup completion; no candidate claim                                                                            | Retire all candidates and issuance, clear payload, persist reason-bearing discarded outboxes in source transaction; reservation count excludes discarded issuance                          | app/operations/client_secret_passkey_reservation_issuer.rb                                                                          | CONFIRMED  |
-| idp-client-secret-issuance:T007 | DOCUMENTED_TRANSITION | confirmed signup batch; activation absent | completed signup reconciliation                    | confirmed signup batch; activation recorded | Locked durable completed app signup flow; same Client; saved batch; source Client lock; source status ACTIVE or VERIFIED_WITH_SIGN_UP and login allowed                        | Source completion fact and secret.signup_completed outbox commit together; retries preserve original fact                                                                                  | app/operations/client_secret_passkey_reservation_issuer.rb                                                                          | CONFIRMED  |
-| idp-client-secret-issuance:T001 | DOCUMENTED_TRANSITION | pending_confirmation                      | storage confirmation                               | confirmed                                   | Bound Base actor/session; scoped step-up; matching audited presentation set; owner lock                                                                                        | Confirm issuance and candidates; erase encrypted payload                                                                                                                                   | app/operations/client_secret_storage_confirmation_committer.rb                                                                      | CONFIRMED  |
-| idp-client-secret-issuance:T002 | DOCUMENTED_TRANSITION | pending_presentation                      | manual cancel                                      | canceled                                    | Owner lock; context binding; manual issuance; terminal refusal; audit written first                                                                                            | Cancel timestamp; discard candidates and erase payload                                                                                                                                     | app/operations/client_secret_manual_issuance_invalidator.rb                                                                         | CONFIRMED  |
-| idp-client-secret-issuance:T014 | DOCUMENTED_TRANSITION | pending_presentation                      | protected presentation rejects unavailable payload | canceled                                    | Existing owner, session and scoped Step-Up checks repeated by invalidator; unconfirmed candidate set only; source audit in same transaction                                    | Cancel and discard with existing payload_unavailable reason; erase payload and release reservation; no replacement generation                                                              | app/controllers/base/app/secret_presentations_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb            | CONFIRMED  |
-| idp-client-secret-issuance:T015 | DOCUMENTED_TRANSITION | pending_presentation                      | signup presentation rejects unavailable payload    | canceled                                    | Original signup flow, browser nonce, pending Client and saved Passkey verified through existing delivery boundary; unpresented unconfirmed set only; explicit finite retention | Audited payload_unavailable cancellation and candidate discard in Source transaction; reserve count zero; saved Passkey retained and requirement uncleared; subsequent confirmation denied | app/controllers/auth/app/sign/up/check/telephone/secrets_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb | CONFIRMED  |
+| Transition ID                   | Mutation kind         | From                                      | Event / Trigger                                    | To                                          | Guard                                                                                                                                                                          | Side effect                                                                                                                                                                                | Source file                                                                                                                                | Confidence |
+| ------------------------------- | --------------------- | ----------------------------------------- | -------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| idp-client-secret-issuance:T008 | DOCUMENTED_TRANSITION | signup batch; activation absent           | signup cancel, expiry or failure                   | signup batch discarded                      | Source Client lock then durable terminal Ticket flow lock; no signup completion; no candidate claim                                                                            | Retire all candidates and issuance, clear payload, persist reason-bearing discarded outboxes in source transaction; reservation count excludes discarded issuance                          | app/operations/client_secret_passkey_reservation_issuer.rb                                                                                 | CONFIRMED  |
+| idp-client-secret-issuance:T007 | DOCUMENTED_TRANSITION | confirmed signup batch; activation absent | completed signup reconciliation                    | confirmed signup batch; activation recorded | Locked durable completed app signup flow; same Client; saved batch; source Client lock; source status ACTIVE or VERIFIED_WITH_SIGN_UP and login allowed                        | Source completion fact and secret.signup_completed outbox commit together; retries preserve original fact                                                                                  | app/operations/client_secret_passkey_reservation_issuer.rb                                                                                 | CONFIRMED  |
+| idp-client-secret-issuance:T001 | DOCUMENTED_TRANSITION | pending_confirmation                      | storage confirmation                               | confirmed                                   | Bound Base actor/session; scoped step-up; matching audited presentation set; owner lock                                                                                        | Confirm issuance and candidates; erase encrypted payload                                                                                                                                   | app/operations/client_secret_storage_confirmation_committer.rb                                                                             | CONFIRMED  |
+| idp-client-secret-issuance:T002 | DOCUMENTED_TRANSITION | pending_presentation                      | manual cancel                                      | canceled                                    | Owner lock; context binding; manual issuance; terminal refusal; audit written first                                                                                            | Cancel timestamp; discard candidates and erase payload                                                                                                                                     | app/operations/client_secret_manual_issuance_invalidator.rb                                                                                | CONFIRMED  |
+| idp-client-secret-issuance:T014 | DOCUMENTED_TRANSITION | pending_presentation                      | protected presentation rejects unavailable payload | canceled                                    | Existing owner, session and scoped Step-Up checks repeated by invalidator; unconfirmed candidate set only; source audit in same transaction                                    | Cancel and discard with existing payload_unavailable reason; erase payload and release reservation; no replacement generation                                                              | app/controllers/base/app/secret_presentations_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb                   | CONFIRMED  |
+| idp-client-secret-issuance:T015 | DOCUMENTED_TRANSITION | pending_presentation                      | signup presentation rejects unavailable payload    | canceled                                    | Original signup flow, browser nonce, pending Client and saved Passkey verified through existing delivery boundary; unpresented unconfirmed set only; explicit finite retention | Audited payload_unavailable cancellation and candidate discard in Source transaction; reserve count zero; saved Passkey retained and requirement uncleared; subsequent confirmation denied | app/controllers/auth/app/sign/up/requirements/telephone/secrets_controller.rb; app/operations/client_secret_manual_issuance_invalidator.rb | CONFIRMED  |
 
 T013 also accepts T015's original `payload_unavailable` audit after the Ticket flow is terminal. The
 immutable cancellation must equal the Source discard time, and allocation/candidate events must
@@ -4043,6 +4053,8 @@ permissiveness); restore does not reactivate. Model inherits semantic OrgRpRecor
 connection owner is OrgZenithRecord; SQL topology is org_zenith. No clock expiry/cancel.
 
 ## idp-shared-sequence-carrier
+
+Removed on 2026-11-27: `SignInSequenceCarrier` had no caller. The rows below are history.
 
 Implementation: `SignInSequenceCarrier / SignInSequence`. Storage: `None (session / Valkey)` /
 `state / terminal_state`.
@@ -5189,11 +5201,11 @@ Implementation: `app/controllers/concerns/sign_email_registrable.rb`. Storage: R
 
 Sources: `app/controllers/concerns/sign_email_registrable.rb`,
 `app/controllers/auth/app/sign/up/emails_controller.rb`,
-`app/controllers/auth/app/sign/up/check/email/otps_controller.rb`.
+`app/controllers/auth/app/sign/up/requirements/email/otps_controller.rb`.
 
 Tests read: `test/controllers/concerns/sign/email_registrable_included_do_test.rb`,
 `test/controllers/concerns/sign/email_registration_flow_test.rb`,
-`test/controllers/auth/app/sign/up/check/email/otps_controller_test.rb`.
+`test/controllers/auth/app/sign/up/requirements/email/otps_controller_test.rb`.
 
 | Transition ID                              | Mutation kind         | From           | Event / Trigger                                | To             | Guard                                                                                           | Side effect                                                   | Source file                                        | Confidence |
 | ------------------------------------------ | --------------------- | -------------- | ---------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------- | ---------- |
@@ -5235,11 +5247,11 @@ Implementation: `app/controllers/auth/com/sign/up/emails_controller.rb`. Storage
 `auth_com_up_email_flow_state`; no SQL table, PK, FK, default or CHECK.
 
 Sources: `app/controllers/auth/com/sign/up/emails_controller.rb`,
-`app/controllers/auth/com/sign/up/check/email/otps_controller.rb`.
+`app/controllers/auth/com/sign/up/requirements/email/otps_controller.rb`.
 
 Tests read: `test/controllers/concerns/sign/email_registrable_included_do_test.rb`,
 `test/controllers/concerns/sign/email_registration_flow_test.rb`,
-`test/controllers/auth/com/sign/up/check/email/otps_controller_test.rb`.
+`test/controllers/auth/com/sign/up/requirements/email/otps_controller_test.rb`.
 
 | Transition ID                               | Mutation kind         | From           | Event / Trigger               | To             | Guard                                                                                           | Side effect                                                   | Source file                                           | Confidence |
 | ------------------------------------------- | --------------------- | -------------- | ----------------------------- | -------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------- | ---------- |

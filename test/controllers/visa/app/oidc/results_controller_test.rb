@@ -67,7 +67,7 @@ class Visa::App::Oidc::ResultsControllerTest < ActionDispatch::IntegrationTest
       )
       root.update!(authentication_context: "normal") if type == "operator"
       refresh_token = root.rotate_refresh_token!
-      finalized = Visa::App::OidcAuthorizationResultFinalizer::Result.new(
+      finalized = VisaAppOidcAuthorizationResultFinalizer::Result.new(
         root_token: root, access_token: "test-access", access_expires_at: 1.minute.from_now,
         refresh_token: refresh_token, authorization_code: "test-code", code_expires_at: 1.minute.from_now,
       )
@@ -144,7 +144,7 @@ class Visa::App::Oidc::ResultsControllerTest < ActionDispatch::IntegrationTest
       transaction_class.stub(:includes, relation) do
         BaseAuthAdmissionCoordinator.stub(:validate_result_browser_binding!, Object.new) do
           BaseAuthAdmissionCoordinator.stub(:consume_result_reference!, Object.new) do
-            Visa::App::OidcAuthorizationResultFinalizer.stub(:call!, finalized) { yield }
+            VisaAppOidcAuthorizationResultFinalizer.stub(:call!, finalized) { yield }
           end
         end
       end

@@ -55,12 +55,8 @@ module AuthIoKeys
 
   module Session
     DEFAULT_PT = :user_email_authentication_pt
-    CHECKPOINT = :sign_in_checkpoint
-    BULLETIN = CHECKPOINT
 
     public_constant :DEFAULT_PT
-    public_constant :CHECKPOINT
-    public_constant :BULLETIN
   end
 
   module Env

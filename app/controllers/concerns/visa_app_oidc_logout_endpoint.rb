@@ -31,9 +31,9 @@ module VisaAppOidcLogoutEndpoint
 
   # APP owns its ERB logout confirmation page and registered RP redirect target through this controller.
   def render_oidc_end_session_confirmation
-    return refuse_oidc_logout_entry!(:unusable_device) unless sign_out_active_context_present?
+    return refuse_oidc_logout_entry!(:unusable_device) unless oidc_logout_pending_request
 
-    # The confirmation answers with a redirect through Jump to the RP's post-logout URI.
+    # The confirmation redirects directly to the RP's post-logout URI.
     allow_registered_rp_form_targets!(realm: "client", uri_kind: :post_logout)
     @sign_out_confirmation_form_path = sign_out_confirmation_form_path
     @oidc_logout_cancel_label = oidc_logout_cancel_label

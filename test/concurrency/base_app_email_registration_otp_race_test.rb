@@ -12,7 +12,7 @@ class BaseAppEmailRegistrationOtpRaceTest < ActiveSupport::TestCase
   setup do
     @destination = "signup-#{SecureRandom.hex(8)}@example.test"
     @binding, @ceremony, @parent = AuthAdmissionTestFactory.admit!(intent: "sign_up")
-    @otp = BaseAppEmailRegistrationOtp.new(ceremony: @ceremony)
+    @otp = BaseAppEmailRegistrationOtpOperation.new(ceremony: @ceremony)
     @initial = @otp.issue(destination: @destination)
     @initial.update_column(:updated_at, 31.seconds.ago)
     @generation = @initial.otp_generation
@@ -26,10 +26,10 @@ class BaseAppEmailRegistrationOtpRaceTest < ActiveSupport::TestCase
   end
 
   test "a resend blocked on cancellation cannot issue another generation" do
-    resend = ->(ceremony) { BaseAppEmailRegistrationOtp.new(ceremony:).issue(destination: @destination) }
+    resend = ->(ceremony) { BaseAppEmailRegistrationOtpOperation.new(ceremony:).issue(destination: @destination) }
 
     assert_no_enqueued_jobs do
-      assert_raises(BaseAppEmailRegistrationOtp::Refused) do
+      assert_raises(BaseAppEmailRegistrationOtpOperation::Refused) do
         with_waiting_ceremony_operation(resend) { @ceremony.cancel! }
       end
     end
@@ -65,7 +65,7 @@ class BaseAppEmailRegistrationOtpRaceTest < ActiveSupport::TestCase
             ready << connection.select_value("SELECT pg_backend_pid()").to_i
             operation.call(ClientAuthCeremonySession.find(@ceremony.id))
           end
-        rescue BaseAppEmailRegistrationOtp::Refused => e
+        rescue BaseAppEmailRegistrationOtpOperation::Refused => e
           e
         end
       pid = Timeout.timeout(5) { ready.pop }

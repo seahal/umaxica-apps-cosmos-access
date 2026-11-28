@@ -317,6 +317,58 @@ describe("Auth WebAuthn binding", () => {
     dispose();
   });
 
+  it("sends the stealth Turnstile token with the options POST and resets the widget", async () => {
+    document.body.innerHTML = `
+      <div data-webauthn-mode="assertion" data-webauthn-options-url="/options"
+           data-webauthn-message-checking="Checking" data-webauthn-message-verified="Verified"
+           data-webauthn-message-failed="Failed" data-webauthn-message-cancelled="Cancelled"
+           data-webauthn-message-already-registered="Already registered" data-webauthn-message-unsupported="Unsupported"
+           data-webauthn-message-ended="Ended" data-webauthn-message-input-error="Input error">
+        <input type="radio" name="identifier_type" value="email" checked>
+        <input type="email" name="email" value="person@example.test">
+        <div data-webauthn-turnstile><input type="hidden" name="cf-turnstile-response" value="fixture-token"></div>
+        <button type="button" data-webauthn-begin>Begin</button>
+        <p data-webauthn-status></p>
+        <form data-webauthn-submit="form">
+          <input type="hidden" name="authenticity_token" value="page-token">
+          <input type="hidden" name="challenge_id" value="">
+          <input type="hidden" name="assertion_json" value="">
+          <button type="submit" data-webauthn-result disabled>Continue</button>
+        </form>
+      </div>
+    `;
+    const reset = vi.fn();
+    vi.stubGlobal("turnstile", { reset });
+    /** @type {BodyInit | null | undefined} */
+    let requestBody;
+    const fetcher = vi.fn(
+      /** @param {RequestInfo | URL} _url @param {RequestInit} [options] */
+      async (_url, options = {}) => {
+        requestBody = options.body;
+        return { ok: false, status: 422, json: async () => ({ error: "Verification failed" }) };
+      },
+    );
+    const dispose = bindAuthPasskeyCeremonies(document, {
+      credentials: { get: vi.fn() },
+      fetcher,
+      publicKeyCredential: {},
+    });
+
+    document.querySelector("button").click();
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-webauthn-status]").textContent).toBe(
+        "Verification failed",
+      ),
+    );
+
+    if (!(requestBody instanceof URLSearchParams)) {
+      throw new TypeError("options request body must be URL encoded");
+    }
+    expect(requestBody.get("cf-turnstile-response")).toBe("fixture-token");
+    expect(reset).toHaveBeenCalledWith(document.querySelector("[data-webauthn-turnstile]"));
+    dispose();
+  });
+
   it("does not start a second browser credentials call while the first ceremony is pending", async () => {
     document.body.innerHTML = `
       <div data-webauthn-mode="assertion" data-webauthn-options-url="/options"

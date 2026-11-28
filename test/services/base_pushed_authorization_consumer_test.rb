@@ -6,9 +6,9 @@ class BasePushedAuthorizationConsumerTest < ActiveSupport::TestCase
   self.fixture_table_names = []
 
   INVALID_RETRY_LOCATIONS = [
-    "http://auth.example.test/ceremony_bindings",
-    "https:///ceremony_bindings",
-    "https://auth.example.test@other.example.test/ceremony_bindings",
+    "http://auth.example.test/ceremony",
+    "https:///ceremony",
+    "https://auth.example.test@other.example.test/ceremony",
   ].freeze
 
   test "the echoed browser consumes PAR once and can recover only its own redirect" do
@@ -26,7 +26,7 @@ class BasePushedAuthorizationConsumerTest < ActiveSupport::TestCase
     issuance = BaseVisaCookieBootstrap.issue!(request_uri:, client_id:, realm: "app")
     browser_nonce = issuance.browser_nonce
     consumer = BasePushedAuthorizationConsumer.new(request_uri:, client_id:, browser_nonce:, realm: "app")
-    location = "https://auth.example.test/ceremony_bindings"
+    location = "https://auth.example.test/ceremony"
 
     assert ClientOidcPushedRequest.exists?(pending.id)
     assert_raises(BaseVisaCookieBootstrap::Refused) do
@@ -81,7 +81,7 @@ class BasePushedAuthorizationConsumerTest < ActiveSupport::TestCase
     end
 
     consumer = BasePushedAuthorizationConsumer.new(request_uri:, client_id:, browser_nonce:, realm: "org")
-    location = "https://auth.example.test/ceremony_bindings"
+    location = "https://auth.example.test/ceremony"
 
     assert OperatorOidcPushedRequest.exists?(pending.id)
     assert_raises(BaseVisaCookieBootstrap::Refused) do
@@ -140,7 +140,7 @@ class BasePushedAuthorizationConsumerTest < ActiveSupport::TestCase
         request_uri:, client_id:, browser_nonce: issuance.browser_nonce, realm:,
       )
 
-      consumer.call { "https://auth.example.test/ceremony_bindings" }
+      consumer.call { "https://auth.example.test/ceremony" }
 
       receipt = receipt_model.find_by!(reference_digest: pending.id)
       transaction = transaction_model.find(receipt.transaction_id)

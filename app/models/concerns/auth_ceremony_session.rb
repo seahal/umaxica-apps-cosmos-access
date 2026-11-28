@@ -341,7 +341,8 @@ module AuthCeremonySession
         subject_ref.match?(/\A[A-Za-z0-9_-]{21}\z/)
       raise InvalidTransition, "subject is not accepted for this ceremony"
     end
-    raise InvalidTransition, "authentication subject storage is unavailable" unless has_attribute?(:authentication_subject_ref)
+    raise InvalidTransition,
+          "authentication subject storage is unavailable" unless has_attribute?(:authentication_subject_ref)
     return if authentication_epoch.is_a?(Integer) && authentication_epoch >= 0 && has_attribute?(:authentication_epoch)
 
     raise InvalidTransition, "authentication epoch storage is unavailable"

@@ -52,7 +52,7 @@ module Visa
           auth_host = Rails.configuration.x.boot_config.fetch(:hosts).auth_service.host
           URI::HTTPS.build(
             host: auth_host,
-            path: "/ceremony_bindings",
+            path: "/ceremony",
             query: URI.encode_www_form(entry_ref: issuance.reference),
           ).to_s
         end

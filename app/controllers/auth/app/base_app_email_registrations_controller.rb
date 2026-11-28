@@ -32,10 +32,10 @@ module Auth
         scope: "auth_app_sign_up_email", name: "email_sustained", only: :create,
       )
 
-      rescue_from BaseAppEmailRegistrationOtp::Refused, ActiveRecord::RecordNotFound,
+      rescue_from BaseAppEmailRegistrationOtpOperation::Refused, ActiveRecord::RecordNotFound,
                   BaseAuthAdmissionCoordinator::Denied, ArgumentError, with: :refuse
       rescue_from JitSecurityJwtRegistry::ConfigurationError, ActiveRecord::ConnectionNotEstablished,
-                  BaseAppEmailRegistrationOtp::DeliveryUnavailable, RateLimit::CounterUnavailable, KeyError,
+                  BaseAppEmailRegistrationOtpOperation::DeliveryUnavailable, RateLimit::CounterUnavailable, KeyError,
                   with: :unavailable
 
       public
@@ -47,7 +47,7 @@ module Auth
       end
 
       def new
-        return redirect_to(auth_app_sign_up_check_email_otp_path, status: :see_other) if otp_state
+        return redirect_to(auth_app_sign_up_requirements_email_otp_path, status: :see_other) if otp_state
         return unavailable unless SignEntryAvailabilityResolver.call(surface: "app", flow: "sign_up").available?
 
         return refuse if registration_in_progress?
@@ -67,7 +67,7 @@ module Auth
         return unless verify_email_turnstile!(resending ? "signup_email_otp" : "signup_email_start")
 
         destination = otp_destination
-        transaction = BaseAppEmailRegistrationOtp.new(ceremony: @auth_session).issue(destination:)
+        transaction = BaseAppEmailRegistrationOtpOperation.new(ceremony: @auth_session).issue(destination:)
         with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, ceremony, _now|
           unless resending
             session[SESSION_KEY] = {
@@ -77,7 +77,7 @@ module Auth
               "email" => destination,
             }
           end
-          redirect_to(auth_app_sign_up_check_email_otp_path, status: :see_other)
+          redirect_to(auth_app_sign_up_requirements_email_otp_path, status: :see_other)
         end
       end
 
@@ -86,13 +86,13 @@ module Auth
         return refuse unless state
         return unless verify_email_turnstile!("signup_email_otp")
 
-        proved_at = BaseAppEmailRegistrationOtp.new(ceremony: @auth_session).verify(
+        proved_at = BaseAppEmailRegistrationOtpOperation.new(ceremony: @auth_session).verify(
           transaction_ref: state.fetch("otp_ref"), destination: state.fetch("email"), code: params.expect(:otp_code),
         )
         with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, _ceremony, _now|
           session[SESSION_KEY] =
             state.except("otp_ref").merge("phase" => "email_verified", "proved_at" => proved_at.to_i)
-          redirect_to(auth_app_sign_up_check_email_birthdate_path, status: :see_other)
+          redirect_to(auth_app_sign_up_requirements_email_birthdate_path, status: :see_other)
         end
       end
 

@@ -28,7 +28,7 @@ class VisaParQueryCopiesTest < ActionDispatch::IntegrationTest
 
         handoff = response.location
 
-        assert_equal "/ceremony_bindings", URI(handoff).path
+        assert_equal "/ceremony", URI(handoff).path
         receipt = receipt_model.find_by!(reference_digest: pending.reference_digest)
         transaction = transaction_model.find(receipt.transaction_id)
 
@@ -76,13 +76,65 @@ class VisaParQueryCopiesTest < ActionDispatch::IntegrationTest
         assert_response :see_other
         follow_bootstrap unless bound
 
-        assert_equal "/ceremony_bindings", URI(response.location).path
+        assert_equal "/ceremony", URI(response.location).path
         assert_not request_model.exists?(pending.id)
         reset!
         host! OidcIssuer.host_for_resource_type(resource_type)
         https!
       end
     end
+  end
+
+  test "the refusal names parameters that are not part of the pushed request" do
+    host! OidcIssuer.host_for_resource_type("client")
+    https!
+    pending, query = push_request("app", "client", ClientOidcPushedRequest)
+
+    authorize(query + [["state", "outside"], ["nonce", "outside"]])
+
+    assert_response :bad_request
+    assert_equal I18n.t("visa.authorization_request.unexpected_parameters", names: "nonce, state", locale: :ja),
+                 response.body
+    assert_not_includes response.body, "outside"
+    assert ClientOidcPushedRequest.exists?(pending.id)
+  end
+
+  test "the refusal does not echo parameter names outside the reportable pattern" do
+    host! OidcIssuer.host_for_resource_type("client")
+    https!
+    _, query = push_request("app", "client", ClientOidcPushedRequest)
+
+    authorize(query + [["<script>", "x"], ["state", "outside"]])
+
+    assert_response :bad_request
+    assert_equal I18n.t("visa.authorization_request.unexpected_parameters", names: "state", locale: :ja),
+                 response.body
+    assert_not_includes response.body, "<script>"
+  end
+
+  test "the refusal explains an unusable request_uri" do
+    host! OidcIssuer.host_for_resource_type("client")
+    https!
+    _, query = push_request("app", "client", ClientOidcPushedRequest)
+    unknown = query.to_h.merge(
+      "request_uri" => "#{OidcPushedAuthorizationRequestCoordinator::REQUEST_URI_PREFIX}#{SecureRandom.urlsafe_base64(32)}",
+    )
+
+    authorize(unknown.to_a)
+
+    assert_response :bad_request
+    assert_equal I18n.t("visa.authorization_request.request_uri_invalid", locale: :ja), response.body
+  end
+
+  test "a malformed query without extra parameters keeps the generic refusal" do
+    host! OidcIssuer.host_for_resource_type("client")
+    https!
+    _, query = push_request("app", "client", ClientOidcPushedRequest)
+
+    authorize(query + query.take(1))
+
+    assert_response :bad_request
+    assert_equal I18n.t("visa.authorization_request.invalid", locale: :ja), response.body
   end
 
   private

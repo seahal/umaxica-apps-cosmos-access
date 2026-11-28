@@ -18,7 +18,7 @@ scope(module: :visa, as: :visa) do
         resource(
           :ceremony_binding_confirmation,
           only: :show,
-          path: "ceremony_bindings/:binding_ref/confirmation",
+          path: "ceremony/:binding_ref/confirmation",
           controller: "/visa/#{surface_namespace}/ceremony_binding_confirmations",
         )
 
@@ -111,15 +111,6 @@ scope(module: :visa, as: :visa) do
 
         namespace :dbsc do
           resource :session, only: :create
-        end
-
-        namespace :edge do
-          namespace :v0 do
-            namespace :token do
-              resource :status, only: :show, path: "check", controller: :checks, as: :check
-              resource :refresh, only: :create
-            end
-          end
         end
       end
     end

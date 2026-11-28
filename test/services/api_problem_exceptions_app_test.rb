@@ -62,8 +62,7 @@ class ApiProblemExceptionsAppTest < ActiveSupport::TestCase
   end
 
   test "the legacy edge and web namespaces are not claimed" do
-    # They still render their own error shapes from controllers, so answering their routing misses
-    # with Problem Details would give one endpoint two different error formats.
+    # Retired namespace routing misses remain HTML, just like other non-API paths.
     _status, edge_headers, _body = call(status: 404, original_path: "/edge/v0/token/check")
     _status, web_headers, _body = call(status: 404, original_path: "/web/v0/in/email/otp")
 

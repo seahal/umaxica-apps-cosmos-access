@@ -8,7 +8,8 @@ class BaseAppGoogleRegistrationStepsControllerTest < ActionDispatch::Integration
     https!
     headers = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
 
-    [auth_app_sign_up_check_google_confirmation_path, auth_app_sign_up_check_google_birthdate_path].each do |path|
+    [auth_app_sign_up_requirements_google_confirmation_path,
+     auth_app_sign_up_requirements_google_birthdate_path,].each do |path|
       get(path, headers:)
 
       assert_response :bad_request

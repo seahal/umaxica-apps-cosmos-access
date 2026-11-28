@@ -111,6 +111,7 @@ class ChronicleTest < ActiveSupport::TestCase
   end
 
   test "sanitizes forbidden metadata and changeset keys recursively" do
+    digest = "a" * 64
     policy =
       ChronicleRetentionPolicy.find_or_create_by!(code: "security") do |record|
         record.name = "Security"
@@ -129,7 +130,7 @@ class ChronicleTest < ActiveSupport::TestCase
       erasable_at: 365.days.from_now,
       metadata: {
         password: "secret_credential",
-        session_id_digest: "digest-ok",
+        session_id_digest: digest,
         password_digest: "password-digest",
         token_digest: "token-digest",
         nested: { otp: "123456", reason: "bad-password" },
@@ -142,7 +143,7 @@ class ChronicleTest < ActiveSupport::TestCase
     )
 
     assert_nil chronicle.metadata["password"]
-    assert_equal "digest-ok", chronicle.metadata["session_id_digest"]
+    assert_equal digest, chronicle.metadata["session_id_digest"]
     assert_nil chronicle.metadata["password_digest"]
     assert_nil chronicle.metadata["token_digest"]
     assert_nil chronicle.metadata.dig("nested", "otp")

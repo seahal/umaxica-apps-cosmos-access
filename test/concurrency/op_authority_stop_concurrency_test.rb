@@ -13,7 +13,10 @@ class OpAuthorityStopConcurrencyTest < ActiveSupport::TestCase
   setup do
     @principal_public_id = PublicId.generate
     device = ClientDeviceSession.create!(subject_public_id: @principal_public_id)
-    @root = ClientToken.create!(authentication_epoch: 0, subject_public_id: device.subject_public_id, device_session: device)
+    @root = ClientToken.create!(
+      authentication_epoch: 0, subject_public_id: device.subject_public_id,
+      device_session: device,
+    )
     @grant = OpAppGrant.create!(
       authentication_epoch: 0,
       client_token_id: @root.id, client_device_session: @root.device_session,

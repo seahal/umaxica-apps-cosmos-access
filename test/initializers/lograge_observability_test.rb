@@ -57,7 +57,7 @@ class LogrageObservabilityTest < ActiveSupport::TestCase
     assert_equal "/callback", result.fetch(:path)
     assert_equal "/callback", result.fetch(:location)
     assert_equal "[FILTERED] [FILTERED] https://example.test/callback", result.fetch(:exception).last
-    assert_equal "/ceremony_bindings/[FILTERED]/confirmation",
-                 ObservabilityRedactor.scrub_path("/ceremony_bindings/private-reference/confirmation?code=private")
+    assert_equal "/ceremony/[FILTERED]/confirmation",
+                 ObservabilityRedactor.scrub_path("/ceremony/private-reference/confirmation?code=private")
   end
 end

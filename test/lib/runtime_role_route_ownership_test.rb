@@ -42,7 +42,7 @@ class RuntimeRoleRouteOwnershipTest < ActiveSupport::TestCase
   test "Visa roots and logout completion and credential endpoints are OP owned in every realm" do
     # two.md WU-3: the corporate Visa host no longer routes, so it owns no protocol controller.
     %w(app org).each do |realm|
-      %w(roots oidc/logouts/completions edge/v0/token/checks edge/v0/token/refreshes).each do |path|
+      %w(roots oidc/logouts/completions dbsc/sessions).each do |path|
         controller = "visa/#{realm}/#{path}"
 
         assert_equal "op-base-#{realm}", RuntimeRole.route_owner(controller)

@@ -4,11 +4,11 @@
 # Host sets mirror the Auth/Visa route boundaries; public metadata is outside these path sets.
 class AccessPersonalResponseCacheControl
   SETTINGS_PATH = %r{\A/settings(?:/|\.|\z)}
-  AUTH_CEREMONY_PATH = %r{\A/(?:sign|ceremony_bindings)(?:/|\.|\z)}
+  AUTH_CEREMONY_PATH = %r{\A/(?:sign|ceremony)(?:/|\.|\z)}
   APP_SOCIAL_PATH = %r{\A/social/(?:google|apple)(?:/(?:session|registration|callback))?(?:\.[^/]+)?/?\z}
   ORG_SOCIAL_PATH = %r{\A/social/entra(?:/(?:session(?:/new)?|callback|failure))?(?:\.[^/]+)?/?\z}
   VISA_OAUTH_PATH = %r{\A/oauth/(?:authorize|par|token)(?:/|\.|\z)}
-  VISA_CEREMONY_PATH = %r{\A/(?:oidc/(?:result|cancellation|toggle)|sign/in|ceremony_bindings)(?:/|\.|\z)}
+  VISA_CEREMONY_PATH = %r{\A/(?:oidc/(?:result|cancellation|toggle)|sign/in|ceremony)(?:/|\.|\z)}
 
   public
 

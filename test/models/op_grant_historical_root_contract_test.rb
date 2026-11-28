@@ -17,10 +17,10 @@ class OpGrantHistoricalRootContractTest < ActiveSupport::TestCase
       device_ids =
         2.times.map do
           device_class.insert_all!(
-            [{ :public_id => PublicId.generate,
-               :subject_public_id => "creation-contract-principal",
-               :created_at => Time.current,
-               :updated_at => Time.current, }],
+            [{ public_id: PublicId.generate,
+               subject_public_id: "creation-contract-principal",
+               created_at: Time.current,
+               updated_at: Time.current, }],
           ).rows.first.first
         end
       root_id = root_class.insert_all!(
@@ -97,10 +97,10 @@ class OpGrantHistoricalRootContractTest < ActiveSupport::TestCase
       root_ids =
         2.times.map do
           device_id = device_class.insert_all!(
-            [{ :public_id => PublicId.generate,
-               :subject_public_id => "immutable-contract-principal",
-               :created_at => Time.current,
-               :updated_at => Time.current, }],
+            [{ public_id: PublicId.generate,
+               subject_public_id: "immutable-contract-principal",
+               created_at: Time.current,
+               updated_at: Time.current, }],
           ).rows.first.first
           device_ids << device_id
           root_class.insert_all!(
@@ -145,10 +145,10 @@ class OpGrantHistoricalRootContractTest < ActiveSupport::TestCase
         "org" => [:staff_token_kind_id, OperatorTokenKind::BROWSER_WEB],
       }.fetch(realm)
       device_id = device_class.insert_all!(
-        [{ :public_id => PublicId.generate,
-           :subject_public_id => "sql-contract-principal",
-           :created_at => Time.current,
-           :updated_at => Time.current, }],
+        [{ public_id: PublicId.generate,
+           subject_public_id: "sql-contract-principal",
+           created_at: Time.current,
+           updated_at: Time.current, }],
       ).rows.first.first
       root_id = root_class.insert_all!(
         [{ actor_key => "sql-contract-principal",
@@ -192,11 +192,11 @@ class OpGrantHistoricalRootContractTest < ActiveSupport::TestCase
     [
       ["app", ClientDeviceSession, ClientToken, OpAppGrant, :subject_public_id, :client_token_id, "core-app-jp"],
       ["org", OperatorDeviceSession, OperatorToken, OpOrgGrant, :subject_public_id, :operator_token_id, "core-org-jp"],
-    ].each do |realm, devices, roots, grants, actor_key, root_key, client_id|
-      device = devices.create!(:subject_public_id => "purged-history-principal")
+    ].each do |realm, devices, roots, grants, _actor_key, root_key, client_id|
+      device = devices.create!(subject_public_id: "purged-history-principal")
       root = roots.create!(
-        :subject_public_id => device.subject_public_id, :device_session => device, :authentication_epoch => 0,
-        :discard_at => 1.day.from_now,
+        subject_public_id: device.subject_public_id, device_session: device, authentication_epoch: 0,
+        discard_at: 1.day.from_now,
       )
       grant = grants.create!(
         root_key => root.id,
@@ -211,10 +211,10 @@ class OpGrantHistoricalRootContractTest < ActiveSupport::TestCase
       assert_predicate rotation, :success?
       assert_equal 1, roots.where(id: root.id).delete_all
       assert_not_predicate grant.reload, :revoked?
-      foreign_device = devices.create!(:subject_public_id => "foreign-principal")
+      foreign_device = devices.create!(subject_public_id: "foreign-principal")
       foreign_root = roots.create!(
-        :subject_public_id => foreign_device.subject_public_id, :device_session => foreign_device, :authentication_epoch => 0,
-        :discard_at => 1.day.from_now,
+        subject_public_id: foreign_device.subject_public_id, device_session: foreign_device, authentication_epoch: 0,
+        discard_at: 1.day.from_now,
       )
       device.update!(current_refresh_token_id: foreign_root.id)
 

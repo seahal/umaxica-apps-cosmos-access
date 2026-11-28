@@ -1,13 +1,15 @@
 # Visa DBSC completion
 
-Status: implementing (accepted by owner, 2026-11-22). T-1 through T-7 are implemented locally.
-The owner approved the U-1 root ownership decision and the U-3 local migration scope.
-Windows TPM and end-to-end RP evidence remain open. See [Implementation handoff](#implementation-handoff).
+Status: implementing (accepted by owner, 2026-11-22). T-1 through T-7 are implemented locally. The
+owner approved the U-1 root ownership decision and the U-3 local migration scope. Windows TPM and
+end-to-end RP evidence remain open. See [Implementation handoff](#implementation-handoff).
 
-Governing decision: [`adr/dbsc-scope-authentication-refresh-tokens.md`](../../adr/dbsc-scope-authentication-refresh-tokens.md)
+Governing decision:
+[`adr/dbsc-scope-authentication-refresh-tokens.md`](../../adr/dbsc-scope-authentication-refresh-tokens.md)
 (DBSC applies to Visa OP login sessions; once a session is bound, every refresh verifies the DBSC
 proof and a failure refuses the refresh and revokes the session; binding is decided by the recorded
-binding, never by the request). Protocol context: [`docs/architecture/dbsc.md`](../../docs/architecture/dbsc.md).
+binding, never by the request). Protocol context:
+[`docs/architecture/dbsc.md`](../../docs/architecture/dbsc.md).
 
 ## Purpose
 
@@ -17,9 +19,9 @@ alone. Today DBSC never activates, and its enforcement could be bypassed if it d
 
 Users: people signing in through Visa (App) and operators signing in through Visa (Org).
 
-DBSC is a required capability of this site, applied as progressive enhancement (owner,
-2026-11-22): a browser that supports DBSC uses it; a browser that does not support it, or that
-declines registration, keeps exactly the same behavior as an unbound session today. DBSC is never a
+DBSC is a required capability of this site, applied as progressive enhancement (owner, 2026-11-22):
+a browser that supports DBSC uses it; a browser that does not support it, or that declines
+registration, keeps exactly the same behavior as an unbound session today. DBSC is never a
 precondition for signing in, staying signed in or using any feature, and the site provides no
 setting to turn DBSC off.
 
@@ -38,11 +40,11 @@ setting to turn DBSC off.
 - O-3: The DBSC endpoint (`Visa::{App,Org}::Edge::V0::Token::DbscController`) inherits the same CSRF
   requirement. A browser-initiated DBSC registration or renewal carries no CSRF token, so it is
   refused (recorded earlier in `plans/backlog/visa-dbsc-registration-csrf.md`).
-- O-4: The bound cookie is forgeable. Its value is always `dbsc_session_id`
-  (`set_dbsc_cookie!`), it never changes, and `dbsc_payload_for` returns that identifier in the
-  authenticated status response (`/edge/v0/token/check`). Refresh of a bound root only compares the
-  cookie with `dbsc_session_id` (`browser_refresh_binding_allowed?`). Anyone holding copied cookies
-  can keep presenting the value without the device key.
+- O-4: The bound cookie is forgeable. Its value is always `dbsc_session_id` (`set_dbsc_cookie!`), it
+  never changes, and `dbsc_payload_for` returns that identifier in the authenticated status response
+  (`/edge/v0/token/check`). Refresh of a bound root only compares the cookie with `dbsc_session_id`
+  (`browser_refresh_binding_allowed?`). Anyone holding copied cookies can keep presenting the value
+  without the device key.
 - O-5: Registration and renewal share one challenge column (`dbsc_challenge`) and one audience.
   Replacement of a bound key is refused since 2026-11-22 (`already_bound`), but a renewal challenge
   is still accepted by the registration proof check.
@@ -71,9 +73,9 @@ setting to turn DBSC off.
   at each successful renewal. The server stores only a digest and its expiry. `dbsc_session_id`
   stays an identifier and is never accepted as proof.
 - D-2: Registration and renewal challenges are distinct: a challenge issued for one purpose cannot
-  satisfy the other, and each is single use and time-bounded. The owner approved accepting a
-  missing `iat` for Visa DBSC proofs. A present `iat` must still pass the existing numeric and
-  time-window checks. The exact endpoint `aud`, live challenge and signature remain required.
+  satisfy the other, and each is single use and time-bounded. The owner approved accepting a missing
+  `iat` for Visa DBSC proofs. A present `iat` must still pass the existing numeric and time-window
+  checks. The exact endpoint `aud`, live challenge and signature remain required.
 - D-3: Visa offers registration at sign-in completion for an unbound root, with a fresh registration
   challenge, on the same origin that holds the session cookies.
 - D-4: The DBSC endpoint accepts browser-initiated requests without a session CSRF token only when
@@ -81,8 +83,8 @@ setting to turn DBSC off.
   proof for the stored challenge. Cross-site requests are refused. No `skip_forgery_protection` or
   `skip_before_action`; the exception is explicit, narrow and registered in the existing
   forgery-protection invariant test with its reason.
-- D-5: Key replacement on a bound session stays refused (`already_bound`); a device that loses its key
-  signs in again (accepted risk in `docs/backlog/2026-11-10-dbsc-verification-experiments.md`).
+- D-5: Key replacement on a bound session stays refused (`already_bound`); a device that loses its
+  key signs in again (accepted risk in `docs/backlog/2026-11-10-dbsc-verification-experiments.md`).
 - D-6: Progressive enhancement. Every unbound root is offered registration; nothing requires the
   browser to accept. A session that is never bound has the same sign-in, refresh, single sign-on,
   sign-out, cookie lifetimes and user-visible behavior as before this change, with no added prompt,
@@ -94,16 +96,17 @@ setting to turn DBSC off.
 
 ## Implementation decisions and remaining questions
 
-- U-1: Resolved (owner, 2026-11-22). Visa roots own DBSC binding in App and Org. Ordinary
-  browser refresh checks the bound credential recorded for the root. The Device Session DBSC
-  enforcement branch was removed and its existing columns retained.
-- U-2: Whether Visa needs a browser caller for `POST /edge/v0/token/refresh` at all, and if so its
-  CSRF treatment. This remains separate and is recorded in the DBSC architecture document.
-- U-3: Resolved for local implementation (owner, 2026-11-22). Each Visa realm stores one
-  NOT NULL bound-cookie credential row per root and one NOT NULL challenge row per root and
-  purpose. The additive migrations need no credential backfill. A previously bound root without
-  a credential can renew using the stored key or will fail closed on token refresh. Shared DB
-  application remains outside the approved local scope.
+- U-1: Resolved (owner, 2026-11-22). Visa roots own DBSC binding in App and Org. Ordinary browser
+  refresh checks the bound credential recorded for the root. The Device Session DBSC enforcement
+  branch was removed and its existing columns retained.
+- U-2: Resolved separately (owner, 2026-11-27). Visa removed the explicit browser refresh and status
+  endpoints without aliases. See the [DBSC architecture document](../../docs/architecture/dbsc.md)
+  for server-side refresh and the retained DBSC endpoint.
+- U-3: Resolved for local implementation (owner, 2026-11-22). Each Visa realm stores one NOT NULL
+  bound-cookie credential row per root and one NOT NULL challenge row per root and purpose. The
+  additive migrations need no credential backfill. A previously bound root without a credential can
+  renew using the stored key or will fail closed on token refresh. Shared DB application remains
+  outside the approved local scope.
 
 ## Acceptance
 
@@ -142,8 +145,8 @@ Each criterion applies to App and Org unless stated.
 - AC-11: `docs/architecture/dbsc.md`, the DBSC ADR (amendment if behavior narrows or extends it),
   `plans/backlog/visa-dbsc-registration-csrf.md` and the DBSC backlog entries reflect the result.
 - AC-12: A browser without DBSC support (the registration offer is ignored) completes sign-in,
-  repeated refresh before, at and after the registration challenge lifetime, single sign-on to an RP,
-  and sign-out with the same responses, cookies and lifetimes as an unbound session before this
+  repeated refresh before, at and after the registration challenge lifetime, single sign-on to an
+  RP, and sign-out with the same responses, cookies and lifetimes as an unbound session before this
   change; the root is never revoked or refused because registration did not happen.
 - AC-13: A browser that starts registration but fails (invalid proof, expired challenge, cross-site)
   leaves the session unbound and fully usable as in AC-12.
@@ -167,27 +170,28 @@ Each criterion applies to App and Org unless stated.
    first.
 2. T-2 (D-2): separated, single-use challenges. Covers AC-6, AC-7.
 3. T-3 (D-4): narrow CSRF treatment of the DBSC endpoint. Covers AC-2.
-4. T-4 (D-3, D-6): registration offer at sign-in completion. Covers AC-1, AC-12, AC-13. Requires
-   T-1 to T-3.
+4. T-4 (D-3, D-6): registration offer at sign-in completion. Covers AC-1, AC-12, AC-13. Requires T-1
+   to T-3.
 5. T-5 (U-1): device-level binding outcome. Covers AC-9.
 6. T-6 (D-7): guard against a DBSC disable switch. Covers AC-14.
 7. T-7: documentation and backlog updates (AC-11); hand the manual checks (AC-10) to the owner.
 
 ## Approved development endpoint cutover (2026-11-22)
 
-App and Org use `POST /dbsc/session` for registration and renewal. New registrations return that
-URL as the refresh destination. Each realm requires its exact endpoint audience. The owner
-approved removing the temporary `POST /edge/v0/token/dbsc` renewal route while development is in
-progress. Browsers registered to that URL must register again after a fresh sign-in.
-[DBSC architecture](../../docs/architecture/dbsc.md#development-cutover)
-Chromium request header compatibility remains pending.
+App and Org use `POST /dbsc/session` for registration and renewal. New registrations return that URL
+as the refresh destination. Each realm requires its exact endpoint audience. The owner approved
+removing the temporary `POST /edge/v0/token/dbsc` renewal route while development is in progress.
+Browsers registered to that URL must register again after a fresh sign-in.
+[DBSC architecture](../../docs/architecture/dbsc.md#development-cutover) Chromium request header
+compatibility remains pending.
 
 ## Verification
 
 - Request-level tests for the DBSC endpoint, refresh endpoint and sign-in completion controllers on
   both realms, using locally generated keys only; follow `generic/testing.mdc` and keep forgery
   protection enabled where AC-2 requires it.
-- Existing suites stay green: `test/services/dbsc`, `test/controllers/op_browser_session_request_test.rb`,
+- Existing suites stay green: `test/services/dbsc`,
+  `test/controllers/op_browser_session_request_test.rb`,
   `test/controllers/dbsc_header_boundary_test.rb`,
   `test/controllers/concerns/dbsc_registration_endpoint_wiring_test.rb`, and the forgery-protection
   invariant tests.
@@ -197,33 +201,34 @@ Chromium request header compatibility remains pending.
 
 ## Traceability
 
-High-risk change: the implementer keeps this table current, naming the tests and evidence that
-cover each criterion and its disposition (`open`, `met`, `blocked`, `excluded`). A named test is not
+High-risk change: the implementer keeps this table current, naming the tests and evidence that cover
+each criterion and its disposition (`open`, `met`, `blocked`, `excluded`). A named test is not
 evidence that it passed; record results in `evidence/`.
 
-| AC | Tests | Evidence | Disposition |
-| --- | --- | --- | --- |
-| AC-1 | `test/controllers/visa/app/oidc/results_controller_test.rb`, `test/controllers/visa/app/sign/in/resolutions_controller_test.rb` | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | met |
-| AC-2 | `test/controllers/dbsc_controller_test.rb`, `test/security/invariants/csrf_verification_strategy_invariant_test.rb` | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | met |
-| AC-3 | `test/services/dbsc/registration_service_test.rb`, `test/controllers/op_browser_session_request_test.rb` | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | met |
-| AC-4 | `test/controllers/op_browser_session_request_test.rb`, `test/controllers/dbsc_controller_test.rb` | [T-1 verification](../../evidence/2026-11-22-visa-dbsc-credential-T1A4.md) | met |
-| AC-5 | `test/controllers/op_browser_session_request_test.rb`, `test/controllers/dbsc_controller_test.rb` | [T-1 verification](../../evidence/2026-11-22-visa-dbsc-credential-T1A4.md) | met |
-| AC-6 | `test/controllers/op_browser_session_request_test.rb`, `test/integration/visa_roots_test.rb` | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | met |
-| AC-7 | `test/controllers/op_browser_session_request_test.rb`, `test/services/dbsc/verification_service_test.rb` | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | met |
-| AC-8 | `test/controllers/op_browser_session_request_test.rb`, `test/models/concerns/refresh_tokenable_test.rb` | [T-1 verification](../../evidence/2026-11-22-visa-dbsc-credential-T1A4.md), [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | met |
-| AC-9 | `test/controllers/op_browser_session_request_test.rb` | [T-5 through T-7 verification](../../evidence/2026-11-22-visa-dbsc-root-ownership-T5R7.md) | met |
-| AC-10 | manual | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | open |
-| AC-11 | documentation | [T-5 through T-7 verification](../../evidence/2026-11-22-visa-dbsc-root-ownership-T5R7.md) | met |
-| AC-12 | `test/controllers/op_browser_session_request_test.rb`, sign-in callback and existing logout tests | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | open |
-| AC-13 | `test/controllers/op_browser_session_request_test.rb`, `test/controllers/dbsc_controller_test.rb` | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | open |
-| AC-14 | `test/security/invariants/visa_dbsc_availability_invariant_test.rb` | [T-5 through T-7 verification](../../evidence/2026-11-22-visa-dbsc-root-ownership-T5R7.md) | met |
+| AC    | Tests                                                                                                                           | Evidence                                                                                                                                                        | Disposition |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| AC-1  | `test/controllers/visa/app/oidc/results_controller_test.rb`, `test/controllers/visa/app/sign/in/resolutions_controller_test.rb` | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)                                                                             | met         |
+| AC-2  | `test/controllers/dbsc_controller_test.rb`, `test/security/invariants/csrf_verification_strategy_invariant_test.rb`             | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)                                                                             | met         |
+| AC-3  | `test/services/dbsc/registration_service_test.rb`, `test/controllers/op_browser_session_request_test.rb`                        | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)                                                                             | met         |
+| AC-4  | `test/controllers/op_browser_session_request_test.rb`, `test/controllers/dbsc_controller_test.rb`                               | [T-1 verification](../../evidence/2026-11-22-visa-dbsc-credential-T1A4.md)                                                                                      | met         |
+| AC-5  | `test/controllers/op_browser_session_request_test.rb`, `test/controllers/dbsc_controller_test.rb`                               | [T-1 verification](../../evidence/2026-11-22-visa-dbsc-credential-T1A4.md)                                                                                      | met         |
+| AC-6  | `test/controllers/op_browser_session_request_test.rb`, `test/integration/visa_roots_test.rb`                                    | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)                                                                             | met         |
+| AC-7  | `test/controllers/op_browser_session_request_test.rb`, `test/services/dbsc/verification_service_test.rb`                        | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)                                                                             | met         |
+| AC-8  | `test/controllers/op_browser_session_request_test.rb`, `test/models/concerns/refresh_tokenable_test.rb`                         | [T-1 verification](../../evidence/2026-11-22-visa-dbsc-credential-T1A4.md), [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md) | met         |
+| AC-9  | `test/controllers/op_browser_session_request_test.rb`                                                                           | [T-5 through T-7 verification](../../evidence/2026-11-22-visa-dbsc-root-ownership-T5R7.md)                                                                      | met         |
+| AC-10 | manual                                                                                                                          | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)                                                                             | open        |
+| AC-11 | documentation                                                                                                                   | [T-5 through T-7 verification](../../evidence/2026-11-22-visa-dbsc-root-ownership-T5R7.md)                                                                      | met         |
+| AC-12 | `test/controllers/op_browser_session_request_test.rb`, sign-in callback and existing logout tests                               | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)                                                                             | open        |
+| AC-13 | `test/controllers/op_browser_session_request_test.rb`, `test/controllers/dbsc_controller_test.rb`                               | [T-2 through T-4 verification](../../evidence/2026-11-22-visa-dbsc-handoff-T4C8.md)                                                                             | open        |
+| AC-14 | `test/security/invariants/visa_dbsc_availability_invariant_test.rb`                                                             | [T-5 through T-7 verification](../../evidence/2026-11-22-visa-dbsc-root-ownership-T5R7.md)                                                                      | met         |
 
 ## Implementation handoff
 
 For the implementing agent:
 
-- Read `AGENTS.md` first and follow its Task Rule Index. At least: `generic/rails-change-discipline.mdc`,
-  `generic/controllers.mdc`, `project/controller-inheritance.mdc`, `project/surfaces.mdc`,
+- Read `AGENTS.md` first and follow its Task Rule Index. At least:
+  `generic/rails-change-discipline.mdc`, `generic/controllers.mdc`,
+  `project/controller-inheritance.mdc`, `project/surfaces.mdc`,
   `generic/authentication-boundaries.mdc`, `generic/absolute-rules.mdc`, `generic/fail-fast.mdc`,
   `generic/no-silent-fallback.mdc`, `project/regression-guards.mdc`, `generic/rails-concerns.mdc`,
   `generic/migrations.mdc`, `generic/data-shape-design.mdc`, `generic/testing.mdc`,
@@ -241,4 +246,3 @@ For the implementing agent:
   Traceability table and this spec's status (`implementing`, then `verified` when acceptance has
   evidence). Report changed files, verification results, and anything failed, skipped or unverified,
   separating pre-existing failures from new ones.
-

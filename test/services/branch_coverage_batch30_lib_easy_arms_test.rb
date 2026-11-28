@@ -132,10 +132,4 @@ class BranchCoverageBatch30LibEasyArmsTest < ActiveSupport::TestCase
     assert_equal issued_at, payload.fetch("iat")
     assert_equal issued_at + 60, payload.fetch("exp")
   end
-
-  test "SignInSequence expired blank expires_at is expired" do
-    seq = SignInSequence.new(id: "1", expires_at: nil)
-
-    assert_predicate seq, :expired?
-  end
 end

@@ -15,60 +15,59 @@ class CrossSurfaceIsolationTest < ActionDispatch::IntegrationTest
 
   # --- positive controls: each surface accepts its own actor ---
 
-  test "client access token authenticates on Visa App token check" do
+  test "client access token authenticates on Visa App logout" do
     token = @client_token
     token.rotate_refresh_token!
     access = access_token_for_root(token, "client")
 
-    get "/edge/v0/token/check", headers: token_check_headers(ENV.fetch("PRIVATE_VISA_SERVICE_URL"), access), as: :json
+    get "/oidc/logout", params: { ri: "jp" },
+                        headers: logout_headers(ENV.fetch("PRIVATE_VISA_SERVICE_URL"), access)
 
     assert_response :ok
-    assert response.parsed_body.fetch("authenticated")
-    assert_equal "client", response.parsed_body.fetch("type")
   end
 
-  test "operator access token authenticates on Visa Org token check" do
+  test "operator access token authenticates on Visa Org logout" do
     token = @operator_token
     token.update!(authentication_context: "normal")
     token.rotate_refresh_token!
     access = access_token_for_root(token, "operator")
 
-    get "/edge/v0/token/check", headers: token_check_headers(ENV.fetch("PRIVATE_VISA_STAFF_URL"), access), as: :json
+    get "/oidc/logout", params: { ri: "jp" },
+                        headers: logout_headers(ENV.fetch("PRIVATE_VISA_STAFF_URL"), access)
 
     assert_response :ok
-    assert response.parsed_body.fetch("authenticated")
-    assert_equal "operator", response.parsed_body.fetch("type")
   end
 
-  # --- isolation matrix: foreign-surface credentials are rejected (redirect to sign-in) ---
+  # --- isolation matrix: foreign-surface credentials are rejected ---
 
-  test "operator access token is rejected on Visa App token check" do
+  test "operator access token is rejected on Visa App logout" do
     token = @operator_token
     token.update!(authentication_context: "normal")
     token.rotate_refresh_token!
     access = access_token_for_root(token, "operator")
 
-    get "/edge/v0/token/check", headers: token_check_headers(ENV.fetch("PRIVATE_VISA_SERVICE_URL"), access), as: :json
+    get "/oidc/logout", params: { ri: "jp" },
+                        headers: logout_headers(ENV.fetch("PRIVATE_VISA_SERVICE_URL"), access)
 
-    assert_response :unauthorized
+    assert_response :forbidden
   end
 
-  test "client access token is rejected on Visa Org token check" do
+  test "client access token is rejected on Visa Org logout" do
     token = @client_token
     token.rotate_refresh_token!
     access = access_token_for_root(token, "client")
 
-    get "/edge/v0/token/check", headers: token_check_headers(ENV.fetch("PRIVATE_VISA_STAFF_URL"), access), as: :json
+    get "/oidc/logout", params: { ri: "jp" },
+                        headers: logout_headers(ENV.fetch("PRIVATE_VISA_STAFF_URL"), access)
 
-    assert_response :unauthorized
+    assert_response :forbidden
   end
 
   private
 
-  def token_check_headers(host, access_token)
+  def logout_headers(host, access_token)
     {
       "Host" => host,
-      "Accept" => "application/json",
       "Authorization" => "Bearer #{access_token}",
     }
   end
@@ -76,7 +75,7 @@ class CrossSurfaceIsolationTest < ActionDispatch::IntegrationTest
   def access_token_for_root(root, resource_type)
     payload = AuthorizationTokenClaims.build(
       resource: nil,
-      subject: root.public_send((resource_type == "client") ? :subject_public_id : :subject_public_id).to_s,
+      subject: root.subject_public_id.to_s,
       resource_type: resource_type,
       issued_at: Time.current,
       access_token_ttl: 60.seconds,

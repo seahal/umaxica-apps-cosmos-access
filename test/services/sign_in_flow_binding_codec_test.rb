@@ -7,7 +7,7 @@ class SignInFlowBindingCodecTest < ActiveSupport::TestCase
   setup do
     @flow = ClientSignInFlow.new(
       public_id: "signin-flow-binding-test",
-      state_id: ClientSignInFlow.state_id_for("CHECKPOINT_PENDING"),
+      state_id: ClientSignInFlow.state_id_for("REQUIREMENTS_PENDING"),
       issued_at: Time.utc(2026, 10, 10, 11, 0, 0, 123_456),
       updated_at: Time.utc(2026, 10, 10, 12, 0, 0, 123_456),
       expires_at: Time.utc(2026, 10, 10, 13, 0, 0, 123_456),
@@ -18,14 +18,14 @@ class SignInFlowBindingCodecTest < ActiveSupport::TestCase
     encoded = SignInFlowBindingCodec.encode(
       flow: @flow,
       surface: :app,
-      phase: "CHECKPOINT_PENDING",
+      phase: "REQUIREMENTS_PENDING",
     )
 
     binding = SignInFlowBindingCodec.decode(encoded)
 
     assert_equal "app", binding.surface
     assert_equal @flow.public_id, binding.flow_public_id
-    assert_equal "CHECKPOINT_PENDING", binding.phase
+    assert_equal "REQUIREMENTS_PENDING", binding.phase
     assert_equal @flow.issued_at.utc.iso8601(6), binding.generation
     assert_equal @flow.expires_at.to_i, binding.expires_at
   end
@@ -34,7 +34,7 @@ class SignInFlowBindingCodecTest < ActiveSupport::TestCase
     encoded = SignInFlowBindingCodec.encode(
       flow: @flow,
       surface: :app,
-      phase: "CHECKPOINT_PENDING",
+      phase: "REQUIREMENTS_PENDING",
     )
 
     assert_nil SignInFlowBindingCodec.decode("#{encoded}tampered")
@@ -43,7 +43,7 @@ class SignInFlowBindingCodecTest < ActiveSupport::TestCase
         { "k" => "sign_in",
           "s" => "org",
           "f" => @flow.public_id,
-          "p" => "CHECKPOINT_PENDING",
+          "p" => "REQUIREMENTS_PENDING",
           "g" => @flow.issued_at.utc.iso8601(6),
           "e" => @flow.expires_at.to_i, },
         purpose: "sign_in_flow_binding",
@@ -54,7 +54,7 @@ class SignInFlowBindingCodecTest < ActiveSupport::TestCase
     wrong_surface = SignInFlowBindingCodec.encode(
       flow: @flow,
       surface: :com,
-      phase: "CHECKPOINT_PENDING",
+      phase: "REQUIREMENTS_PENDING",
     )
 
     assert_equal "com", SignInFlowBindingCodec.decode(wrong_surface).surface

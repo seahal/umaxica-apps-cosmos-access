@@ -12,14 +12,6 @@ class StandardErrorRescueInventoryTest < ActiveSupport::TestCase
       count: 2,
       classification: "logout transaction boundary resolves commit outcome and raises when it remains unknown",
     },
-    "app/controllers/concerns/social_callback_guard.rb" => {
-      count: 1,
-      classification: "callback boundary; clears state and re-raises",
-    },
-    "app/controllers/concerns/social_omniauth_callback_flow.rb" => {
-      count: 1,
-      classification: "callback boundary; clears intent and re-raises",
-    },
     "app/controllers/concerns/authentication_audit_writer.rb" => {
       count: 3,
       classification: "best-effort audit side effect with outbox/fallback recovery",

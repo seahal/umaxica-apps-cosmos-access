@@ -127,5 +127,4 @@ class AnomalyReportingAndAuthorizeFailuresTest < ActiveSupport::TestCase
     assert_operator payload.fetch(:iss).length, :<=, 255
     assert_not_includes payload.to_json, raw_jwt
   end
-
 end

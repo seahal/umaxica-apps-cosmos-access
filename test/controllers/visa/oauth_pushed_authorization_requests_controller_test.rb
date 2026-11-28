@@ -764,7 +764,7 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
           assert_equal "login_required", returned.fetch("error")
           assert_equal fields.fetch("state"), returned.fetch("state")
         else
-          assert_equal "/ceremony_bindings", target.path
+          assert_equal "/ceremony", target.path
           assert URI.decode_www_form(target.query).to_h.key?("entry_ref")
         end
       end

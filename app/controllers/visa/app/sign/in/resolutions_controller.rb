@@ -11,7 +11,7 @@ module Visa
           class InvalidRequest < StandardError; end
 
           SELECTION_PATTERN = /\A[0-9a-f]{64}\z/
-          Finalizer = Visa::App::OidcAuthorizationResultFinalizer
+          Finalizer = VisaAppOidcAuthorizationResultFinalizer
 
           AUTHENTICATION_MODE = :open
           declare_authentication_mode! :open
@@ -24,7 +24,7 @@ module Visa
 
           rescue_from InvalidRequest,
                       BaseAuthAdmissionCoordinator::Denied,
-                      Visa::App::OidcAuthorizationResultFinalizer::Refused,
+                      VisaAppOidcAuthorizationResultFinalizer::Refused,
                       with: :render_invalid_resolution
           rescue_from Finalizer::Superseded, with: :render_superseded_resolution
           rescue_from ActiveRecord::ActiveRecordError, with: :render_resolution_unavailable

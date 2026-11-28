@@ -8,11 +8,11 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
   test "an expired admission cannot issue or enqueue a sign-up code" do
     binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
     email = "expired-signup@example.test"
-    otp = BaseAppEmailRegistrationOtp.new(ceremony:)
+    otp = BaseAppEmailRegistrationOtpOperation.new(ceremony:)
     deadline = binding.class.database_now
     binding.update_column(:curfew_at, deadline)
 
-    [deadline, deadline + 1.0 / 1_000_000].each do |decision_time|
+    [deadline, deadline + (1.0 / 1_000_000)].each do |decision_time|
       error = nil
 
       binding.class.stub(:database_now, decision_time) do
@@ -30,7 +30,7 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
   test "resend keeps the transaction and invalidates its previous delivery generation" do
     destination = "signup-#{SecureRandom.hex(8)}@example.test"
     _binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
-    otp = BaseAppEmailRegistrationOtp.new(ceremony:)
+    otp = BaseAppEmailRegistrationOtpOperation.new(ceremony:)
     initial = nil
     assert_enqueued_jobs 1 do
       initial = otp.issue(destination:)
@@ -39,7 +39,7 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
     initial_code = queued_signup_code
 
     assert_no_enqueued_jobs do
-      assert_raises(BaseAppEmailRegistrationOtp::Refused) { otp.issue(destination:) }
+      assert_raises(BaseAppEmailRegistrationOtpOperation::Refused) { otp.issue(destination:) }
     end
 
     initial.update_column(:updated_at, 31.seconds.ago)
@@ -53,7 +53,7 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
       destination:,
     }
     if initial_code != replacement_code
-      assert_raises(BaseAppEmailRegistrationOtp::Refused) do
+      assert_raises(BaseAppEmailRegistrationOtpOperation::Refused) do
         otp.verify(**expected_verification, code: initial_code)
       end
     end
@@ -62,7 +62,7 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
 
     assert_equal proved_at, replacement.reload.otp_consumed_at
     assert_predicate proved_at, :present?
-    assert_raises(BaseAppEmailRegistrationOtp::Refused) do
+    assert_raises(BaseAppEmailRegistrationOtpOperation::Refused) do
       otp.verify(**expected_verification, code: replacement_code)
     end
     assert_equal initial.transaction_id, replacement.transaction_id
@@ -73,7 +73,7 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
   test "the queued mailer delivers only the current generation to the test transport" do
     destination = "signup-#{SecureRandom.hex(8)}@example.test"
     _binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
-    otp = BaseAppEmailRegistrationOtp.new(ceremony:)
+    otp = BaseAppEmailRegistrationOtpOperation.new(ceremony:)
     initial = otp.issue(destination:)
     initial.update_column(:updated_at, 31.seconds.ago)
     otp.issue(destination:)
@@ -90,12 +90,12 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
   test "cancellation refuses resend and suppresses queued delivery" do
     destination = "signup-#{SecureRandom.hex(8)}@example.test"
     _binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
-    otp = BaseAppEmailRegistrationOtp.new(ceremony:)
+    otp = BaseAppEmailRegistrationOtpOperation.new(ceremony:)
     otp.issue(destination:).update_column(:updated_at, 31.seconds.ago)
     ceremony.cancel!
 
     assert_no_enqueued_jobs do
-      assert_raises(BaseAppEmailRegistrationOtp::Refused) { otp.issue(destination:) }
+      assert_raises(BaseAppEmailRegistrationOtpOperation::Refused) { otp.issue(destination:) }
     end
 
     Email::App::OtpMailer.stub(:delivery_method, :test) do

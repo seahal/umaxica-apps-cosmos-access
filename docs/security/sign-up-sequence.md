@@ -117,12 +117,12 @@ until a separate ADR changes that policy.
 
 ## App Sign-Up Route Matrix
 
-| route         | controller                                                                                             | challenge/provider        | state object                                  | completion gate                     | abnormal behavior                                                                   | tests                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------------------ | ------------------------- | --------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Email OTP     | `Auth::App::Sign::Up::EmailsController` -> `Auth::App::Sign::Up::Check::Email::OtpsController`         | Email OTP                 | `ClientSignUpFlow` + `ClientEmail`            | `finalize_sign_up_from_checkpoint!` | blank/wrong/locked/expired/stale OTP fails closed; retry stays on ticket-owned flow | `test/controllers/auth/app/sign/up/check/email/otps_controller_test.rb`     |
-| Telephone OTP | `Auth::App::Sign::Up::TelephonesController` -> `Auth::App::Sign::Up::Check::Telephone::OtpsController` | Telephone OTP             | `ClientSignUpFlow` + `ClientTelephone`        | `finalize_sign_up_from_checkpoint!` | blank/wrong/locked/expired/stale OTP fails closed; retry stays on ticket-owned flow | `test/controllers/auth/app/sign/up/check/telephone/otps_controller_test.rb` |
-| Google social | `Auth::App::Social::RegistrationsController` + `Auth::App::Omniauth::OmniauthCallbacksController`      | Google provider assertion | `ClientSignUpFlow` + social callback evidence | `finalize_sign_up_from_checkpoint!` | state/nonce/provider errors and replay fail closed                                  | `test/controllers/auth/app/omniauth/omniauth_callbacks_controller_test.rb`  |
-| Apple social  | `Auth::App::Social::RegistrationsController` + `Auth::App::Omniauth::OmniauthCallbacksController`      | Apple provider assertion  | `ClientSignUpFlow` + social callback evidence | `finalize_sign_up_from_checkpoint!` | state/nonce/provider errors and replay fail closed                                  | `test/controllers/auth/app/omniauth/omniauth_callbacks_controller_test.rb`  |
+| route         | controller                                                                                             | challenge/provider        | state object                                  | completion gate                     | abnormal behavior                                                                   | tests                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------ | ------------------------- | --------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Email OTP     | `Auth::App::Sign::Up::EmailsController` -> `Auth::App::Sign::Up::Check::Email::OtpsController`         | Email OTP                 | `ClientSignUpFlow` + `ClientEmail`            | `finalize_sign_up_from_checkpoint!` | blank/wrong/locked/expired/stale OTP fails closed; retry stays on ticket-owned flow | `test/controllers/auth/app/sign/up/requirements/email/otps_controller_test.rb`     |
+| Telephone OTP | `Auth::App::Sign::Up::TelephonesController` -> `Auth::App::Sign::Up::Check::Telephone::OtpsController` | Telephone OTP             | `ClientSignUpFlow` + `ClientTelephone`        | `finalize_sign_up_from_checkpoint!` | blank/wrong/locked/expired/stale OTP fails closed; retry stays on ticket-owned flow | `test/controllers/auth/app/sign/up/requirements/telephone/otps_controller_test.rb` |
+| Google social | `Auth::App::Social::RegistrationsController` + `Auth::App::Omniauth::OmniauthCallbacksController`      | Google provider assertion | `ClientSignUpFlow` + social callback evidence | `finalize_sign_up_from_checkpoint!` | state/nonce/provider errors and replay fail closed                                  | `test/controllers/auth/app/omniauth/omniauth_callbacks_controller_test.rb`         |
+| Apple social  | `Auth::App::Social::RegistrationsController` + `Auth::App::Omniauth::OmniauthCallbacksController`      | Apple provider assertion  | `ClientSignUpFlow` + social callback evidence | `finalize_sign_up_from_checkpoint!` | state/nonce/provider errors and replay fail closed                                  | `test/controllers/auth/app/omniauth/omniauth_callbacks_controller_test.rb`         |
 
 Current surface terminology and inventory:
 
@@ -224,7 +224,7 @@ destination; an external RP owns its post-authentication navigation.
 ## Guardrail, Checkpoint, Selector, And RP Handoff
 
 `/sign/up/guard` is the sign-up stop point for cases where the current sign-up sequence must not
-continue. It is distinct from `/sign/up/check`:
+continue. It is distinct from `/sign/up/requirements`:
 
 - Guardrail blocks continuation and returns only plain text.
 - Checkpoint collects or clears required setup before finalization.
@@ -280,11 +280,11 @@ Expected state-machine path:
   - Create or resume pending email verification.
   - Move the sequence to the email OTP step.
 
-- OTP form: `GET /sign/up/check/email/otp`
+- OTP form: `GET /sign/up/requirements/email/otp`
   - Show the pass-code form only while the sequence is waiting for email OTP.
   - Reject direct access when the sequence is missing, expired, or no longer at the OTP step.
 
-- OTP submission: `PATCH /sign/up/check/email/otp`
+- OTP submission: `PATCH /sign/up/requirements/email/otp`
   - Verify the submitted pass code.
   - Existing-account sign-up attempts should leave the sign-up sequence and return to sign-in.
   - New-account sign-up should move the sequence toward guardrail/checkpoint without allowing a
@@ -296,8 +296,8 @@ Expected state-machine path:
   - It returns plain text and does not redirect.
   - If no guardrail content is required, the sequence advances to checkpoint.
 
-- Sign-up check: `GET /sign/up/check/email/birthdate`
-  - This is a sign-up sequence checkpoint, not the current private `/sign/in/check`.
+- Sign-up check: `GET /sign/up/requirements/email/birthdate`
+  - This is a sign-up sequence checkpoint, not the current private `/sign/in/requirements`.
   - For email sign-up, the checkpoint must require birthdate.
   - Birthdate collection happens inside the checkpoint.
   - The checkpoint validates the exact `YYYY-MM-DD` text form.
@@ -341,16 +341,16 @@ Current implementation path:
   - Calls `initiate_email_verification!`.
   - Creates or resumes the pending sign-up email verification.
   - Stores registration progress in session.
-  - Redirects to `GET /sign/up/check/email/otp`.
+  - Redirects to `GET /sign/up/requirements/email/otp`.
 
-- OTP form: `GET /sign/up/check/email/otp`
+- OTP form: `GET /sign/up/requirements/email/otp`
   - `Auth::App::Sign::Up::Check::Email::OtpsController#show`
   - Loads `current_registration_email`.
   - Rejects the request and resets the flow if the pending email session is missing, expired, or
     mismatched.
   - Renders the pass-code form when the session is valid.
 
-- OTP submission: `PATCH /sign/up/check/email/otp`
+- OTP submission: `PATCH /sign/up/requirements/email/otp`
   - `Auth::App::Sign::Up::Check::Email::OtpsController#update`
   - Requires `user_email.pass_code`.
   - Calls `process_verification_code`.
@@ -359,7 +359,7 @@ Current implementation path:
   - New-account sign-up verifies the OTP ceremony, marks email verified, advances the sign-up flow
     to checkpoint, and then redirects to birthdate.
 
-- Birthdate checkpoint: `GET /sign/up/check/email/birthdate`
+- Birthdate checkpoint: `GET /sign/up/requirements/email/birthdate`
   - `Auth::App::Sign::Up::Check::Email::BirthdatesController#show`
   - The checkpoint owns the remaining birthdate requirement before finalization.
 
@@ -419,8 +419,8 @@ Recorded historical design (not an implementation target):
   - It returns plain text and does not redirect.
   - If no guardrail content is required, the sequence advances to checkpoint.
 
-- Sign-up check: `GET /sign/up/check`
-  - This is a sign-up sequence checkpoint, not the current private `/sign/in/check`.
+- Sign-up check: `GET /sign/up/requirements`
+  - This is a sign-up sequence checkpoint, not the current private `/sign/in/requirements`.
   - For com email sign-up, the checkpoint must require birthdate.
   - Birthdate collection happens inside the checkpoint.
   - The checkpoint validates the exact `YYYY-MM-DD` text form.
@@ -463,7 +463,8 @@ Recorded historical path:
 10. The flow calls the sign-in post-authentication sequence.
 11. Target behavior is that guardrail, checkpoint, and selector are evaluated before session
     issuance.
-12. In the current implementation, the actor reaches `/sign/in/check` if checkpoint content exists.
+12. In the current implementation, the actor reaches `/sign/in/requirements` if checkpoint content
+    exists.
 13. Otherwise, or after checkpoint and selector completion, the actor receives the active session,
     continues to dashboard, and then the safe `rt` return path when present.
 
@@ -501,7 +502,7 @@ Expected state-machine path:
   - It returns plain text and does not redirect.
   - If no guardrail content is required, the sequence advances to checkpoint.
 
-- Sign-up check: `GET /sign/up/check`
+- Sign-up check: `GET /sign/up/requirements`
   - This checkpoint owns all required post-contact setup before account finalization.
   - For SMS sign-up, the checkpoint must require all of:
     - accepted birthdate;
@@ -513,7 +514,7 @@ Expected state-machine path:
     the sequence state should remain `CHECKPOINT_PENDING` until both are complete.
 
 - Birthdate setup requirement
-  - Birthdate collection happens inside `/sign/up/check`.
+  - Birthdate collection happens inside `/sign/up/requirements`.
   - The checkpoint validates the exact `YYYY-MM-DD` text form.
   - The checkpoint rejects future values.
   - The checkpoint persists the encrypted birthdate and marks the birthdate requirement as cleared.
@@ -561,19 +562,20 @@ Current path (state-machine implementation):
    and pending `ClientTelephone`, issues a `ClientSignUpFlow` ticket with
    `entry_method: "telephone"` and `principal_id` pointing to the pending client, stores the flow
    locator in session, and redirects to edit.
-3. `GET /sign/up/check/telephone/otp` renders the OTP form when the registration session is valid.
-4. `PATCH /sign/up/check/telephone/otp` validates the OTP and marks the telephone as
+3. `GET /sign/up/requirements/telephone/otp` renders the OTP form when the registration session is
+   valid.
+4. `PATCH /sign/up/requirements/telephone/otp` validates the OTP and marks the telephone as
    `VERIFIED_WITH_SIGN_UP`.
 5. The state machine advances the ticket through `verify_contact` → `enter_checkpoint` →
    `clear_requirement(:otp)` and redirects to `GET /sign/up/guard/telephone`.
 6. `GET /sign/up/guard/telephone` evaluates guardrail content; if none is required the flow
-   redirects to `GET /sign/up/check/telephone/passkey`.
-7. `GET /sign/up/check/telephone/passkey` renders the passkey registration UI. `POST` begins the
-   WebAuthn ceremony; `PATCH` finalizes it and marks the `passkey` requirement as cleared.
-8. The flow redirects to `GET /sign/up/check/telephone/passcode`, which marks the `passcode`
+   redirects to `GET /sign/up/requirements/telephone/passkey`.
+7. `GET /sign/up/requirements/telephone/passkey` renders the passkey registration UI. `POST` begins
+   the WebAuthn ceremony; `PATCH` finalizes it and marks the `passkey` requirement as cleared.
+8. The flow redirects to `GET /sign/up/requirements/telephone/passcode`, which marks the `passcode`
    requirement as cleared after the user confirms storage.
-9. The flow redirects to `GET /sign/up/check/telephone/birthdate`, which collects and validates the
-   birthdate and marks the `birthdate` requirement as cleared.
+9. The flow redirects to `GET /sign/up/requirements/telephone/birthdate`, which collects and
+   validates the birthdate and marks the `birthdate` requirement as cleared.
 10. When all requirements are cleared the state machine runs `finalize`: the pending client is
     promoted to `VERIFIED_WITH_SIGN_UP`, the sign-up audit entry is written, and the sign-in
     boundary issues the authenticated session.
@@ -632,9 +634,9 @@ Expected state-machine path:
   - It returns plain text and does not redirect.
   - If no guardrail content is required, the sequence advances to checkpoint.
 
-- Sign-up check: `GET /sign/up/check`
+- Sign-up check: `GET /sign/up/requirements`
   - For Google sign-up, the checkpoint must require birthdate.
-  - Birthdate collection happens inside `/sign/up/check`.
+  - Birthdate collection happens inside `/sign/up/requirements`.
   - The checkpoint validates the exact `YYYY-MM-DD` text form.
   - The checkpoint rejects future values.
   - The checkpoint persists the encrypted birthdate and marks the birthdate requirement as cleared.
@@ -705,9 +707,9 @@ Expected state-machine path:
   - It returns plain text and does not redirect.
   - If no guardrail content is required, the sequence advances to checkpoint.
 
-- Sign-up check: `GET /sign/up/check`
+- Sign-up check: `GET /sign/up/requirements`
   - For Apple sign-up, the checkpoint must require birthdate.
-  - Birthdate collection happens inside `/sign/up/check`.
+  - Birthdate collection happens inside `/sign/up/requirements`.
   - The checkpoint validates the exact `YYYY-MM-DD` text form.
   - The checkpoint rejects future values.
   - The checkpoint persists the encrypted birthdate and marks the birthdate requirement as cleared.
@@ -787,7 +789,7 @@ Recorded historical design (not an implementation target):
   - It returns plain text and does not redirect.
   - If no guardrail content is required, the sequence advances to checkpoint.
 
-- Sign-up check: `GET /sign/up/check`
+- Sign-up check: `GET /sign/up/requirements`
   - This checkpoint owns all required post-contact setup before account finalization.
   - For com telephone sign-up, the checkpoint must require all of:
     - accepted birthdate;
@@ -798,7 +800,7 @@ Recorded historical design (not an implementation target):
   - Passkey and passcode setup are checkpoint-owned setup steps for the pending visitor.
 
 - Birthdate setup requirement
-  - Birthdate collection happens inside `/sign/up/check`.
+  - Birthdate collection happens inside `/sign/up/requirements`.
   - The checkpoint validates the exact `YYYY-MM-DD` text form.
   - The checkpoint rejects future values.
   - The checkpoint persists the encrypted birthdate and marks the birthdate requirement as cleared.
@@ -849,13 +851,13 @@ Recorded historical path:
 5. The state machine advances the ticket through `verify_contact` → `enter_checkpoint` →
    `clear_requirement(:otp)` and redirects to `GET /sign/up/guard/telephone`.
 6. `GET /sign/up/guard/telephone` evaluates guardrail content; if none is required the flow
-   redirects to `GET /sign/up/check/telephone/passkey`.
-7. `GET /sign/up/check/telephone/passkey` renders the passkey registration UI. `POST` begins the
-   WebAuthn ceremony; `PATCH` finalizes it and marks the `passkey` requirement as cleared.
-8. The flow redirects to `GET /sign/up/check/telephone/passcode`, which marks the `passcode`
+   redirects to `GET /sign/up/requirements/telephone/passkey`.
+7. `GET /sign/up/requirements/telephone/passkey` renders the passkey registration UI. `POST` begins
+   the WebAuthn ceremony; `PATCH` finalizes it and marks the `passkey` requirement as cleared.
+8. The flow redirects to `GET /sign/up/requirements/telephone/passcode`, which marks the `passcode`
    requirement as cleared after the user confirms storage.
-9. The flow redirects to `GET /sign/up/check/telephone/birthdate`, which collects and validates the
-   birthdate and marks the `birthdate` requirement as cleared.
+9. The flow redirects to `GET /sign/up/requirements/telephone/birthdate`, which collects and
+   validates the birthdate and marks the `birthdate` requirement as cleared.
 10. When all requirements are cleared the state machine runs `finalize`: the visitor status is
     confirmed active, the sign-up audit entry is written, and the sign-in boundary issues the
     authenticated session through the shared post-finalization handoff.

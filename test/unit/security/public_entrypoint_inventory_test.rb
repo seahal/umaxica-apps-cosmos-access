@@ -22,7 +22,7 @@ module Security
       PUBLIC_CSP_REPORTS
       PUBLIC_WELL_KNOWN
       PUBLIC_ROBOTS_SITEMAPS
-      PUBLIC_WEB_EDGE
+      PUBLIC_DBSC
       PUBLIC_OAUTH_OIDC_SSO
       PUBLIC_SIGN_IN_UP
       PUBLIC_AUTH_STEP_UP
@@ -37,6 +37,25 @@ module Security
 
       DOCUMENTED_CATEGORY_IDS.each do |category_id|
         assert_includes content, "`#{category_id}`"
+      end
+    end
+
+    test "Visa DBSC registration is public only through the realm-local protocol route" do
+      {
+        "visa/app/dbsc/sessions" => Visa::App::Dbsc::SessionsController,
+        "visa/org/dbsc/sessions" => Visa::Org::Dbsc::SessionsController,
+      }.each do |controller_path, controller_class|
+        routes = Rails.application.routes.routes.select { |route| route.defaults[:controller] == controller_path }
+
+        assert_equal 1, routes.size
+        route = routes.first
+        action = route.defaults.fetch(:action)
+        entry = RouteEntry.new(
+          verb: route.verb, path: route.path.spec.to_s.sub(/\(\.:format\)\z/, ""),
+          controller_path:, action:, mode: authentication_mode(controller_class, action),
+        )
+
+        assert documented_public_category(entry)
       end
     end
 
@@ -79,13 +98,13 @@ module Security
       entries =
         application_route_entries.select do |entry|
           entry.controller_path.match?(%r{\Aauth/(app|org)/unavailable_ceremonies\z}) &&
-            entry.path == "/ceremony_bindings"
+            entry.path == "/ceremony"
         end
 
       assert_equal 2, entries.size
       assert_equal ["GET"], entries.map(&:verb).uniq
       assert_equal ["show"], entries.map(&:action).uniq
-      assert_equal ["/ceremony_bindings"], entries.map(&:path).uniq
+      assert_equal ["/ceremony"], entries.map(&:path).uniq
     end
 
     private
@@ -152,7 +171,7 @@ module Security
         public_csp_report?(entry) ||
         public_well_known?(entry) ||
         public_robots_or_sitemap?(entry) ||
-        public_web_or_edge?(entry)
+        public_dbsc?(entry)
     end
 
     def documented_public_auth?(entry)
@@ -170,9 +189,9 @@ module Security
     def public_local_auth_admission?(entry)
       case entry.controller_path
       when %r{\Aauth/(app|org)/unavailable_ceremonies\z}
-        get?(entry) && entry.path == "/ceremony_bindings" && entry.action == "show"
+        get?(entry) && entry.path == "/ceremony" && entry.action == "show"
       when %r{\Avisa/(app|org)/unavailable_ceremonies\z}
-        get?(entry) && entry.path == "/ceremony_bindings/:binding_ref/confirmation" && entry.action == "show"
+        get?(entry) && entry.path == "/ceremony/:binding_ref/confirmation" && entry.action == "show"
       else
         false
       end
@@ -192,7 +211,10 @@ module Security
 
     def public_robots_or_sitemap?(entry) = get?(entry) && ["/robots.txt", "/sitemap.xml"].include?(entry.path)
 
-    def public_web_or_edge?(entry) = entry.path.start_with?("/web/v0/", "/edge/v0/")
+    def public_dbsc?(entry)
+      post?(entry) && entry.path == "/dbsc/session" && entry.action == "create" &&
+        entry.controller_path.match?(%r{\Avisa/(app|org)/dbsc/sessions\z})
+    end
 
     def public_oauth_oidc_or_sso?(entry)
       entry.path.start_with?("/oauth", "/oidc", "/sso", "/auth/", "/sign/oidc/handoff")

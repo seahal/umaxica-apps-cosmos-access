@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationTest
+class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationTest
   self.fixture_table_names = []
 
   SUBJECT = "a" * 21
@@ -26,7 +26,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
   test "finalizes the Visa root and one database authorization code from a consumed Auth result" do
     result =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -64,8 +64,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     )
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -93,7 +93,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     result =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -117,8 +117,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     )
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -136,8 +136,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     )
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -157,7 +157,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     result =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -174,7 +174,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     result =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -199,8 +199,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     )
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction:, binding:, result_payload: payload, current_root: nil,
         )
       end
@@ -215,7 +215,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     transaction, binding, payload = create_authorized_org_result(state: "", nonce: "", dpop_jkt: "")
     result =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction:, binding:, result_payload: payload, current_root: nil,
         )
       end
@@ -243,7 +243,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     result =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction:, binding:, result_payload: payload, current_root: nil,
         )
       end
@@ -268,8 +268,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     )
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction:, binding:, result_payload: payload, current_root: nil,
         )
       end
@@ -287,8 +287,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     )
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction:, binding:, result_payload: payload, current_root: nil,
         )
       end
@@ -308,7 +308,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     result =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction:, binding:, result_payload: payload, current_root: nil,
         )
       end
@@ -326,7 +326,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     result =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction:, binding:, result_payload: payload, current_root: nil,
         )
       end
@@ -339,9 +339,9 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     roots_before = ClientToken.where(subject_public_id: SUBJECT).count
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
         SecurityJwtAuthAccessTokenCodec.stub(:encode, nil) do
-          Visa::App::OidcAuthorizationResultFinalizer.call!(
+          VisaAppOidcAuthorizationResultFinalizer.call!(
             transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
           )
         end
@@ -365,16 +365,16 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
   test "refuses a repeated finalization after the first code was issued" do
     with_access_token do
-      Visa::App::OidcAuthorizationResultFinalizer.call!(
+      VisaAppOidcAuthorizationResultFinalizer.call!(
         transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
       )
     end
     code_digest = ClientOidcAuthorizationTransaction.includes(:authorization_code)
       .find(@transaction.id).authorization_code.code_digest
 
-    assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
+    assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -392,8 +392,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     assert_no_difference -> { ClientToken.where(subject_public_id: SUBJECT).count } do
       assert_no_difference -> { ClientOidcAuthorizationCode.where(transaction_id: @transaction.id).count } do
-        assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-          Visa::App::OidcAuthorizationResultFinalizer.call!(
+        assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+          VisaAppOidcAuthorizationResultFinalizer.call!(
             transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
           )
         end
@@ -406,8 +406,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     ClientAuthAdmissionBinding.find(@binding.id).update_column(:curfew_at, ClientAuthAdmissionBinding.database_now)
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -418,7 +418,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
   end
 
   test "logs a finalizer refusal once using only the reason realm and reference digest" do
-    finalizer = Visa::App::OidcAuthorizationResultFinalizer
+    finalizer = VisaAppOidcAuthorizationResultFinalizer
     events = []
     Rails.logger.stub(:warn, ->(message) { events << message }) do
       error =
@@ -446,7 +446,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
   end
 
   test "reports a replaced session selection with a distinct refusal code" do
-    finalizer = Visa::App::OidcAuthorizationResultFinalizer
+    finalizer = VisaAppOidcAuthorizationResultFinalizer
     Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
     finalizer.call!(transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil)
     replacement = create_authorized_result
@@ -470,8 +470,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     other_root, = create_existing_root("b" * 21)
     roots_before = ClientToken.where(subject_public_id: SUBJECT).count
 
-    assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-      Visa::App::OidcAuthorizationResultFinalizer.call!(
+    assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+      VisaAppOidcAuthorizationResultFinalizer.call!(
         transaction: @transaction, binding: @binding, result_payload: @payload, current_root: other_root,
       )
     end
@@ -486,8 +486,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     root, = create_existing_root(SUBJECT)
     root.revoke!
 
-    assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-      Visa::App::OidcAuthorizationResultFinalizer.call!(
+    assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+      VisaAppOidcAuthorizationResultFinalizer.call!(
         transaction: @transaction, binding: @binding, result_payload: @payload, current_root: root,
       )
     end
@@ -518,7 +518,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
       ClientOidcParContext.find_by!(transaction_id: @transaction.id).update!(dpop_jkt: jkt)
       finalized =
         with_access_token do
-          Visa::App::OidcAuthorizationResultFinalizer.call!(
+          VisaAppOidcAuthorizationResultFinalizer.call!(
             transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
           )
         end
@@ -766,7 +766,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     finalized =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -823,7 +823,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     ).update!(code_challenge: code_challenge)
     ClientOidcParContext.find_by!(transaction_id: @transaction.id).update!(dpop_jkt: jkt)
     roots = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    pending = Visa::App::OidcAuthorizationResultFinalizer.call!(
+    pending = VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
 
@@ -1000,7 +1000,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     ClientOidcParContext.find_by!(transaction_id: @transaction.id).update!(dpop_jkt: jkt)
     finalized =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -1049,7 +1049,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     ClientOidcParContext.find_by!(transaction_id: @transaction.id).update!(dpop_jkt: jkt)
     finalized =
       with_access_token do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -1100,7 +1100,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
       ClientOidcParContext.find_by!(transaction_id: @transaction.id).update!(dpop_jkt: jkt)
       finalized =
         with_access_token do
-          Visa::App::OidcAuthorizationResultFinalizer.call!(
+          VisaAppOidcAuthorizationResultFinalizer.call!(
             transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
           )
         end
@@ -1164,7 +1164,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     finalized =
       SecurityJwtAuthAccessTokenCodec.stub(:encode, "signed-browser-access-token") do
-        Visa::App::OidcAuthorizationResultFinalizer.call!(
+        VisaAppOidcAuthorizationResultFinalizer.call!(
           transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
         )
       end
@@ -1178,11 +1178,11 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
   test "at the App limit waits without issuance and stops only the selected session on continuation" do
     kept, selected = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
 
-    pending = Visa::App::OidcAuthorizationResultFinalizer.call!(
+    pending = VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
 
-    assert_instance_of Visa::App::OidcAuthorizationResultFinalizer::PendingResolution, pending
+    assert_instance_of VisaAppOidcAuthorizationResultFinalizer::PendingResolution, pending
     assert_predicate kept.reload, :active?
     assert_predicate selected.reload, :active?
     assert_not ClientOidcAuthorizationCode.exists?(transaction_id: @transaction.id)
@@ -1196,7 +1196,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
     finalized =
       SecurityJwtAuthAccessTokenCodec.stub(:encode, "signed-browser-access-token") do
-        Visa::App::OidcAuthorizationResultFinalizer.continue!(
+        VisaAppOidcAuthorizationResultFinalizer.continue!(
           transaction: @transaction, binding: @binding, current_root: nil, selected_session_refs: [selected.public_id],
         )
       end
@@ -1209,10 +1209,72 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     assert_equal 1, ClientOidcAuthorizationCode.where(transaction_id: @transaction.id).count
   end
 
+  # The SameSite=Strict root is hidden on the cross-site initial result and visible on the
+  # same-origin continuation; replacing it keeps the actor's session count unchanged.
+  test "at the App limit a root of the same actor visible only at continuation is replaced" do
+    own_root, = create_existing_root(SUBJECT)
+    others = Array.new(2) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
+    VisaAppOidcAuthorizationResultFinalizer.call!(
+      transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
+    )
+
+    finalized =
+      with_access_token do
+        VisaAppOidcAuthorizationResultFinalizer.continue!(
+          transaction: @transaction, binding: @binding, current_root: own_root,
+          selected_session_refs: [others.first.public_id],
+        )
+      end
+
+    assert_not_equal own_root.id, finalized.root_token.id
+    assert_not_nil own_root.reload.rotated_at
+    assert_predicate finalized.root_token, :active?
+    others.each { |root| assert_predicate root.reload, :active? }
+    assert_equal 3, ClientToken.active_status.where(subject_public_id: SUBJECT, rotated_at: nil).count
+    assert_equal "resolved", ClientOidcSessionResolution.find_by!(transaction_id: @transaction.id).status
+    assert_predicate @transaction.reload, :base_finalized?
+  end
+
+  test "at the App limit a root of another actor visible at continuation is refused" do
+    roots = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
+    other_root, = create_existing_root("b" * 21)
+    VisaAppOidcAuthorizationResultFinalizer.call!(
+      transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
+    )
+
+    error =
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.continue!(
+          transaction: @transaction, binding: @binding, current_root: other_root,
+          selected_session_refs: [roots.first.public_id],
+        )
+      end
+
+    assert_equal "browser_identity_changed", error.reason_code
+    (roots + [other_root]).each { |root| assert_predicate root.reload, :active? }
+    assert_equal "pending", ClientOidcSessionResolution.find_by!(transaction_id: @transaction.id).status
+    assert_not @transaction.reload.base_finalized?
+  end
+
+  test "at the App limit a root of the same actor visible at cancellation still cancels" do
+    own_root, = create_existing_root(SUBJECT)
+    Array.new(2) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
+    VisaAppOidcAuthorizationResultFinalizer.call!(
+      transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
+    )
+
+    assert_equal :cancelled, VisaAppOidcAuthorizationResultFinalizer.cancel!(
+      transaction: @transaction, binding: @binding, current_root: own_root,
+    )
+    assert_predicate own_root.reload, :active?
+    assert_nil own_root.rotated_at
+    assert_equal "cancelled", ClientOidcSessionResolution.find_by!(transaction_id: @transaction.id).status
+  end
+
   test "a verified App sign-in replaces an abandoned selection without ending any existing sessions" do
     host! ENV.fetch("PUBLIC_VISA_SERVICE_URL")
     https!
-    finalizer = Visa::App::OidcAuthorizationResultFinalizer
+    finalizer = VisaAppOidcAuthorizationResultFinalizer
     roots = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
     old = @transaction
     old_binding = @binding
@@ -1267,7 +1329,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
   end
 
   test "an expired selection is retired when a new verified App sign-in arrives" do
-    finalizer = Visa::App::OidcAuthorizationResultFinalizer
+    finalizer = VisaAppOidcAuthorizationResultFinalizer
     Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
     finalizer.call!(transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil)
     expired = ClientOidcSessionResolution.find_by!(transaction_id: @transaction.id)
@@ -1286,13 +1348,13 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
   test "a foreign or missing session choice at the App limit leaves all roots active" do
     own_roots = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
     foreign = ClientToken.create!(subject_public_id: "b" * 21, authentication_epoch: 0)
-    Visa::App::OidcAuthorizationResultFinalizer.call!(
+    VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
 
     [foreign.public_id, nil].each do |choice|
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.continue!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.continue!(
           transaction: @transaction, binding: @binding, current_root: nil, selected_session_refs: Array(choice),
         )
       end
@@ -1305,13 +1367,13 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
   test "a stop is rolled back when issuing the replacement App browser token fails" do
     kept, selected = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    Visa::App::OidcAuthorizationResultFinalizer.call!(
+    VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
 
-    assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
+    assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
       SecurityJwtAuthAccessTokenCodec.stub(:encode, nil) do
-        Visa::App::OidcAuthorizationResultFinalizer.continue!(
+        VisaAppOidcAuthorizationResultFinalizer.continue!(
           transaction: @transaction, binding: @binding, current_root: nil, selected_session_refs: [selected.public_id],
         )
       end
@@ -1326,14 +1388,14 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
   test "an expired App choice cannot stop a different session when capacity is still full" do
     retained, expiring = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    Visa::App::OidcAuthorizationResultFinalizer.call!(
+    VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
     expiring.update!(discard_at: ClientToken.database_now)
     newer = ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0)
 
-    assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-      Visa::App::OidcAuthorizationResultFinalizer.continue!(
+    assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+      VisaAppOidcAuthorizationResultFinalizer.continue!(
         transaction: @transaction, binding: @binding, current_root: nil, selected_session_refs: [expiring.public_id],
       )
     end
@@ -1347,14 +1409,14 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
   test "continues without stopping another App session after an existing session expires" do
     retained, expiring = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    Visa::App::OidcAuthorizationResultFinalizer.call!(
+    VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
     expiring.update!(discard_at: ClientToken.database_now)
 
     finalized =
       SecurityJwtAuthAccessTokenCodec.stub(:encode, "signed-browser-access-token") do
-        Visa::App::OidcAuthorizationResultFinalizer.continue!(
+        VisaAppOidcAuthorizationResultFinalizer.continue!(
           transaction: @transaction, binding: @binding, current_root: nil, selected_session_refs: [],
         )
       end
@@ -1370,7 +1432,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     host! ENV.fetch("PUBLIC_VISA_SERVICE_URL")
     https!
     kept, selected = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    Visa::App::OidcAuthorizationResultFinalizer.call!(
+    VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
 
@@ -1388,8 +1450,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     assert_equal OidcIssuer.for_resource_type("client"), parameters.fetch("iss")
     assert_not parameters.key?("code")
 
-    assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-      Visa::App::OidcAuthorizationResultFinalizer.continue!(
+    assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+      VisaAppOidcAuthorizationResultFinalizer.continue!(
         transaction: @transaction, binding: @binding, current_root: nil, selected_session_refs: [selected.public_id],
       )
     end
@@ -1403,7 +1465,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     host! ENV.fetch("PUBLIC_VISA_SERVICE_URL")
     https!
     roots = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    Visa::App::OidcAuthorizationResultFinalizer.call!(
+    VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
 
@@ -1443,7 +1505,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
   test "an account stop committed after authentication prevents the waiting selection" do
     roots = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    Visa::App::OidcAuthorizationResultFinalizer.call!(
+    VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
     OpAppGovernanceRevocationReceipt.create!(
@@ -1456,8 +1518,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
       committed_at: ClientToken.database_now,
     )
 
-    assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-      Visa::App::OidcAuthorizationResultFinalizer.continue!(
+    assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+      VisaAppOidcAuthorizationResultFinalizer.continue!(
         transaction: @transaction, binding: @binding, current_root: nil, selected_session_refs: [roots.first.public_id],
       )
     end
@@ -1467,7 +1529,7 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
   test "an App principal cutoff committed after initial admission prevents the waiting selection" do
     roots = Array.new(3) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    Visa::App::OidcAuthorizationResultFinalizer.call!(
+    VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
     OpAuthorityStopCommitter.stop_principal(
@@ -1476,8 +1538,8 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
     )
 
     error =
-      assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-        Visa::App::OidcAuthorizationResultFinalizer.continue!(
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        VisaAppOidcAuthorizationResultFinalizer.continue!(
           transaction: @transaction, binding: @binding, current_root: nil,
           selected_session_refs: roots.first(2).map(&:public_id),
         )
@@ -1490,20 +1552,20 @@ class Visa::App::OidcAuthorizationResultFinalizerTest < ActionDispatch::Integrat
 
   test "at the App model ceiling only the two explicitly selected sessions are stopped" do
     roots = Array.new(4) { ClientToken.create!(subject_public_id: SUBJECT, authentication_epoch: 0) }
-    pending = Visa::App::OidcAuthorizationResultFinalizer.call!(
+    pending = VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
     )
 
     assert_equal 2, pending.selections_required
-    assert_raises(Visa::App::OidcAuthorizationResultFinalizer::Refused) do
-      Visa::App::OidcAuthorizationResultFinalizer.continue!(
+    assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+      VisaAppOidcAuthorizationResultFinalizer.continue!(
         transaction: @transaction, binding: @binding, current_root: nil, selected_session_refs: [roots.first.public_id],
       )
     end
     roots.each { |root| assert_predicate root.reload, :active? }
 
     SecurityJwtAuthAccessTokenCodec.stub(:encode, "signed-browser-access-token") do
-      Visa::App::OidcAuthorizationResultFinalizer.continue!(
+      VisaAppOidcAuthorizationResultFinalizer.continue!(
         transaction: @transaction, binding: @binding, current_root: nil,
         selected_session_refs: roots.first(2).map(&:public_id),
       )

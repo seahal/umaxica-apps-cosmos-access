@@ -34,7 +34,7 @@ class VisaAuthenticationSessionResetTest < ActionDispatch::IntegrationTest
         authentication_epoch: 0,
       )
       root.update!(authentication_context: "normal") if type == "operator"
-      finalized = Visa::App::OidcAuthorizationResultFinalizer::Result.new(
+      finalized = VisaAppOidcAuthorizationResultFinalizer::Result.new(
         root_token: root, access_token: "test-access", access_expires_at: 1.minute.from_now,
         refresh_token: root.rotate_refresh_token!, authorization_code: "test-code-#{realm}",
         code_expires_at: 1.minute.from_now,
@@ -56,7 +56,7 @@ class VisaAuthenticationSessionResetTest < ActionDispatch::IntegrationTest
         transaction_class.stub(:includes, relation) do
           BaseAuthAdmissionCoordinator.stub(:validate_result_browser_binding!, browser_binding_check) do
             BaseAuthAdmissionCoordinator.stub(:consume_result_reference!, Object.new) do
-              Visa::App::OidcAuthorizationResultFinalizer.stub(:call!, finalized) do
+              VisaAppOidcAuthorizationResultFinalizer.stub(:call!, finalized) do
                 get(
                   public_send(result_route),
                   params: { result_ref:, transaction_ref: },
@@ -91,7 +91,7 @@ class VisaAuthenticationSessionResetTest < ActionDispatch::IntegrationTest
       intent: "sign_in", login_challenge_expires_at: 5.minutes.from_now, expires_at: 5.minutes.from_now,
     )
     transaction.par_context = ClientOidcParContext.new(issuer: OidcIssuer.for_resource_type("client"), realm: "app")
-    pending = Visa::App::OidcAuthorizationResultFinalizer::PendingResolution.new(sessions: [], selections_required: 1)
+    pending = VisaAppOidcAuthorizationResultFinalizer::PendingResolution.new(sessions: [], selections_required: 1)
     result_ref = SecureRandom.uuid
     browser_nonce = Base64.urlsafe_encode64(SecureRandom.random_bytes(32), padding: false)
     session[BaseAdmissionBrowserBinding::BROWSER_NONCE_SESSION_KEY] = browser_nonce
@@ -103,7 +103,7 @@ class VisaAuthenticationSessionResetTest < ActionDispatch::IntegrationTest
       ClientOidcAuthorizationTransaction.stub(:includes, relation) do
         BaseAuthAdmissionCoordinator.stub(:validate_result_browser_binding!, Object.new) do
           BaseAuthAdmissionCoordinator.stub(:consume_result_reference!, Object.new) do
-            Visa::App::OidcAuthorizationResultFinalizer.stub(:call!, pending) do
+            VisaAppOidcAuthorizationResultFinalizer.stub(:call!, pending) do
               get visa_app_oidc_result_path,
                   params: { result_ref:, transaction_ref: },
                   headers: { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }

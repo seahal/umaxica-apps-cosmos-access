@@ -139,14 +139,14 @@ validate the submitted `cf-turnstile-response` in the controller before changing
 
 Current visible placement policy:
 
-| Surface | Browser entry                               | Protected mutation                   | Placement        |
-| ------- | ------------------------------------------- | ------------------------------------ | ---------------- |
-| app     | `/sign/up/email/new`                        | `POST /sign/up/email`                | visible required |
-| app     | `/sign/up/telephone/new`                    | `POST /sign/up/telephone`            | visible required |
-| app     | `/sign/up/check/email/otp`                  | `PATCH /sign/up/check/email/otp`     | visible required |
-| app     | `/sign/up/check/telephone/otp`              | `PATCH /sign/up/check/telephone/otp` | visible required |
-| app     | `/sign/in/email/new`, `/sign/in/email/edit` | `POST/PATCH /sign/in/email`          | visible required |
-| org     | `/sign/up/invitations/new`                  | `POST /sign/up/invitations`          | visible required |
+| Surface | Browser entry                               | Protected mutation                          | Placement        |
+| ------- | ------------------------------------------- | ------------------------------------------- | ---------------- |
+| app     | `/sign/up/email/new`                        | `POST /sign/up/email`                       | visible required |
+| app     | `/sign/up/telephone/new`                    | `POST /sign/up/telephone`                   | visible required |
+| app     | `/sign/up/requirements/email/otp`           | `PATCH /sign/up/requirements/email/otp`     | visible required |
+| app     | `/sign/up/requirements/telephone/otp`       | `PATCH /sign/up/requirements/telephone/otp` | visible required |
+| app     | `/sign/in/email/new`, `/sign/in/email/edit` | `POST/PATCH /sign/in/email`                 | visible required |
+| org     | `/sign/up/invitations/new`                  | `POST /sign/up/invitations`                 | visible required |
 
 The table is the implementation checklist for visible Turnstile on retained Auth routes. If a new
 public browser-rendered entry form is added to sign-up, sign-in, invitation, or credential recovery,
@@ -172,6 +172,18 @@ define any challenge requirement.
 
 Do not use visible Turnstile for passkey sign-in. Passkey sign-in uses the passkey/WebAuthn flow and
 the stealth Turnstile path where Turnstile is required.
+
+### Stealth Placement
+
+| Surface | Browser entry      | Protected mutation              | Placement        |
+| ------- | ------------------ | ------------------------------- | ---------------- |
+| app     | `/sign/in/passkey` | `POST /sign/in/passkey/options` | stealth required |
+
+The App passkey page renders the stealth widget inside the WebAuthn container. The page module sends
+the current `cf-turnstile-response` with the options request and resets the widget after every
+request, because a token is single-use. The server verifies the token with action `signin_passkey`,
+the admitted ceremony and the transaction-bound cdata before resolving the identifier or issuing a
+WebAuthn challenge. A refused token returns `422` and leaves the ceremony unchanged.
 
 Do not add an extra Turnstile challenge to sign-up checkpoint `birthdate`, `passcode`, or `passkey`
 actions when those actions are reachable only through a valid Turnstile-protected sign-up sequence.

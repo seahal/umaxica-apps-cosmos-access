@@ -35,11 +35,11 @@ module Auth
         scope: "auth_app_sign_in_email", name: "email_sustained", only: :create,
       )
 
-      rescue_from BaseAppEmailSignInOtp::Refused, ActiveRecord::RecordNotFound,
+      rescue_from BaseAppEmailSignInOtpOperation::Refused, ActiveRecord::RecordNotFound,
                   BaseAuthAdmissionCoordinator::Denied, AuthCeremonySession::InvalidTransition,
                   ActionController::ParameterMissing, ArgumentError, with: :refuse
       rescue_from JitSecurityJwtRegistry::ConfigurationError, ActiveRecord::ConnectionNotEstablished,
-                  BaseAppEmailSignInOtp::Unavailable, RateLimit::CounterUnavailable, KeyError,
+                  BaseAppEmailSignInOtpOperation::Unavailable, RateLimit::CounterUnavailable, KeyError,
                   Umaxica::Valkey::Unavailable, Umaxica::Valkey::OperationError, with: :unavailable
 
       public
@@ -150,13 +150,13 @@ module Auth
           return true if result["success"] == true
         end
 
-        @error_message = t("sign.app.authentication.email.create.turnstile_validation_failed", default: "確認を完了してください")
+        @error_message = t("sign.app.authentication.email.create.turnstile_validation_failed")
         template = otp_state ? "edit" : "new"
         render "auth/app/base_app_email_sign_ins/#{template}", layout: false, status: :unprocessable_content
         false
       end
 
-      def otp = BaseAppEmailSignInOtp.new(ceremony: @auth_session)
+      def otp = BaseAppEmailSignInOtpOperation.new(ceremony: @auth_session)
 
       def otp_state
         state = session[SIGN_IN_KEY]

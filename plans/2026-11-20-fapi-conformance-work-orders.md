@@ -67,7 +67,7 @@ A8/C3  DPoP mandatory: PAR must bind dpop_jkt; token issuance must refuse reques
 A3/C4  app/operations/oidc_refresh_token_issuer.rb and oidc_token_exchange_coordinator.rb: stop
        rotating OAuth refresh tokens; refresh requires client authentication and a valid DPoP
        proof; bind the new access token to that proof; remove the pin to the original dpop_jkt in
-       validate_refresh_dpop_proof. The browser cookie refresh (/edge/v0/token/refresh) keeps its
+       validate_refresh_dpop_proof. Visa server-side browser cookie refresh keeps its
        rotation unchanged. Record the revision of D-25 for OAuth clients in the governing ADR.
 A7/C8  Remove public-client support (token_endpoint_auth_method "none", public_client? in
        app/values/oidc_client_registry.rb, and any unauthenticated client path); a client

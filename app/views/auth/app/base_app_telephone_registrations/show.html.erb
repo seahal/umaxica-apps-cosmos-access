@@ -3,18 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title><%= t("sign.app.registration.telephone.edit.page_title", default: "SMS を確認") %></title>
+  <title><%= t("sign.app.registration.telephone.edit.page_title") %></title>
   <%= render "auth/app/sign/method_choice_style" %>
   <%= javascript_include_tag "https://challenges.cloudflare.com/turnstile/v0/api.js",
                              async: true, defer: true, nonce: true, extname: false %>
   <%= auth_ceremony_history(:app, provider_script_sources: ["https://challenges.cloudflare.com"]) %>
 </head>
 <body>
+  <%= render "auth/app/sign/mark" %>
   <main class="auth-app-main">
     <div class="auth-app-page">
       <header>
-        <%= render "auth/app/sign/mark" %>
-        <h1><%= t("sign.app.registration.telephone.edit.page_title", default: "SMS を確認") %></h1>
+        <h1><%= t("sign.app.registration.telephone.edit.page_title") %></h1>
+        <p class="auth-app-description"><%= t("sign.app.registration.telephone.edit.code_instructions") %></p>
       </header>
       <div class="auth-app-body">
         <% if flash[:notice] %>
@@ -23,9 +24,8 @@
         <% if @error_message %>
           <p role="alert"><%= @error_message %></p>
         <% end %>
-        <p class="auth-app-description"><%= t("sign.app.registration.telephone.edit.code_instructions", default: "SMS で届いた確認コードを入力してください") %></p>
         <%# Use a session CSRF token because the buttons submit to POST and PATCH on the same path. %>
-        <%= form_with url: auth_app_sign_up_check_telephone_otp_path, method: :post, local: true,
+        <%= form_with url: auth_app_sign_up_requirements_telephone_otp_path, method: :post, local: true,
                       authenticity_token: form_authenticity_token, class: "auth-app-fields" do |form| %>
           <%= form.label :otp_code, "確認コード" %>
           <%= form.text_field :otp_code, required: true, inputmode: "numeric", autocomplete: "one-time-code" %>
@@ -34,7 +34,7 @@
                           name: "_method", value: "patch", class: "auth-app-primary" %>
           <%= form.button t("otp.resend.button"), formnovalidate: true, class: "auth-app-link" %>
         <% end %>
-        <%= render "auth/app/sign/cancel", path: auth_app_sign_up_check_telephone_otp_path, method: :delete %>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_up_requirements_telephone_otp_path, method: :delete %>
       </div>
     </div>
   </main>

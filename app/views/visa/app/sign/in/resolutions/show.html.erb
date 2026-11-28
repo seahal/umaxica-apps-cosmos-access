@@ -11,10 +11,10 @@
   ) %>
 </head>
 <body>
+  <%= render "auth/app/sign/mark" %>
   <main class="auth-app-main">
     <div class="auth-app-page">
       <header>
-        <%= render "auth/app/sign/mark" %>
         <h1><%= t("visa.app.sign.in.resolution.title") %></h1>
         <p class="auth-app-description">
           <% if pending.selections_required.zero? %>
@@ -33,44 +33,35 @@
             <%= form.hidden_field name, value: %>
           <% end %>
           <% if pending.selections_required.positive? %>
-            <fieldset>
+            <fieldset class="auth-app-choices">
               <legend><%= t("visa.app.sign.in.resolution.session_label") %></legend>
               <% choices.each_with_index do |(selection, session), index| %>
-                <div class="auth-app-policy">
+                <label class="auth-app-choice" for="session-choice-<%= index %>">
                   <% if pending.selections_required == 1 %>
                     <%= radio_button_tag "sessions[]", selection, false, id: "session-choice-#{index}", required: true %>
                   <% else %>
                     <%= check_box_tag "sessions[]", selection, false, id: "session-choice-#{index}" %>
                   <% end %>
-                  <%= label_tag "session-choice-#{index}" do %>
+                  <span>
                     <%= t("visa.app.sign.in.resolution.session_option", number: index + 1, created_at: l(session.created_at, format: :long)) %>
                     <% if session.last_used_at %>
-                      <%= t("visa.app.sign.in.resolution.last_used", time: l(session.last_used_at, format: :long)) %>
+                      <small><%= t("visa.app.sign.in.resolution.last_used", time: l(session.last_used_at, format: :long)) %></small>
                     <% end %>
-                  <% end %>
-                </div>
+                  </span>
+                </label>
               <% end %>
             </fieldset>
           <% end %>
-          <div class="auth-app-actions is-stacked">
+          <div class="auth-app-submit">
             <% if pending.selections_required.zero? %>
               <%= form.submit t("visa.app.sign.in.resolution.continue"), class: "auth-app-primary" %>
             <% else %>
               <%= form.submit t("visa.app.sign.in.resolution.end_sessions_and_continue"), class: "auth-app-primary" %>
             <% end %>
-            <button type="button" class="auth-app-link is-muted" popovertarget="auth-app-cancel-confirm"><%= t("actions.cancel") %></button>
           </div>
         <% end %>
-        <div id="auth-app-cancel-confirm" class="auth-app-confirm" popover role="alertdialog" aria-labelledby="auth-app-cancel-confirm-title">
-          <div class="auth-app-confirm-body">
-            <h2 id="auth-app-cancel-confirm-title"><%= t("sign.app.common.cancel_confirmation.title") %></h2>
-            <p><%= t("visa.app.sign.in.resolution.cancel_description") %></p>
-          </div>
-          <div class="auth-app-confirm-actions">
-            <button type="button" popovertarget="auth-app-cancel-confirm" popovertargetaction="hide"><%= t("sign.app.common.cancel_confirmation.keep") %></button>
-            <%= button_to t("sign.app.common.cancel_confirmation.confirm"), resolution_path, method: :delete, params: form_values %>
-          </div>
-        </div>
+        <%= render "auth/app/sign/cancel", path: resolution_path, method: :delete, params: form_values,
+                   description: t("visa.app.sign.in.resolution.cancel_description") %>
       </div>
     </div>
   </main>

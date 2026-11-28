@@ -55,9 +55,9 @@ this decision can be applied.
    `umaxica.org` senders. The DKIM records belong in the `umaxica.app` and `umaxica.org` Cloudflare
    zones as DNS-only (unproxied) CNAMEs.
 
-8. AWS Organizations manages the accounts as described in "Organization Structure". The
-   management account runs no workloads, and people reach every account through IAM Identity Center
-   rather than root or long-lived IAM user credentials.
+8. AWS Organizations manages the accounts as described in "Organization Structure". The management
+   account runs no workloads, and people reach every account through IAM Identity Center rather than
+   root or long-lived IAM user credentials.
 
 ## Organization Structure
 
@@ -76,14 +76,14 @@ Root
 ```
 
 - Start with one account per environment OU. Nested OUs (AWS allows five levels under Root) are
-  added inside an environment OU only when a concrete need appears, for example separating mail
-  from application workloads under `Prod`.
+  added inside an environment OU only when a concrete need appears, for example separating mail from
+  application workloads under `Prod`.
 - Service control policies attach at OU level. A policy on `Prod` applies to every OU and account
   below it; lower levels can restrict further but cannot relax it.
 - Bootstrap order: create the management account with root MFA, enable IAM Identity Center, create
   the owner's user and confirm a working access-portal sign-in including MFA registration, then
-  create the OUs and environment accounts. Enable centralized root access management only after
-  that sign-in is confirmed, because it removes member-account root recovery.
+  create the OUs and environment accounts. Enable centralized root access management only after that
+  sign-in is confirmed, because it removes member-account root recovery.
 - Each account uses a distinct email address that the owner can receive. With plus addressing, the
   tag follows the mailbox name (`mailbox+prod@example.com`), never precedes it.
 
@@ -126,3 +126,11 @@ Owner decision (2026-11-19). Set these variables before Access boots.
 Verify only the development sender subdomains (`dev.umaxica.app` and `dev.umaxica.org`) in the
 development SES account. Tests use example addresses. For local file delivery, set
 `ACCESS_DEVELOPMENT_EMAIL_FILE_DELIVERY=1` in `.envrc.local`; otherwise development uses SMTP.
+
+To try separate OTP SMTP relays in development, set `ACCESS_DEVELOPMENT_EMAIL_SURFACE_SMTP=1` and
+configure `ACCESS_DEVELOPMENT_APP_SMTP_HOST`, `ACCESS_DEVELOPMENT_APP_SMTP_USERNAME`,
+`ACCESS_DEVELOPMENT_ORG_SMTP_HOST` and `ACCESS_DEVELOPMENT_ORG_SMTP_USERNAME` in `.envrc.local`.
+Store `ACCESS_DEVELOPMENT_APP_SMTP_PASSWORD` and `ACCESS_DEVELOPMENT_ORG_SMTP_PASSWORD` in the
+ignored `.envrc.credential`. Both relays must support implicit TLS on port 465 and SMTP LOGIN.
+Configure each OTP sender address for its relay. Unset the experiment flag to use development SES
+again. File delivery still takes precedence, and production uses its existing SES configuration.

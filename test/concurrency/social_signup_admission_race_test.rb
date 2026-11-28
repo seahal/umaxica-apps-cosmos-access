@@ -114,10 +114,7 @@ class SocialSignupAdmissionRaceTest < ActiveSupport::TestCase
                     raise SignUpCycleLocator::OwnershipMismatch, "ceremony was canceled"
                   end
 
-                  SignUpStateMachine.call(
-                    ticket: flow, event: :start_social_callback,
-                    actor_context: Actor.authn,
-                  )
+                  flow.start_sign_up_social_callback!
                 end
               end
               outcome << :created

@@ -17,7 +17,10 @@ class BaseRelyingPartyJwksClientTest < ActiveSupport::TestCase
     client = BaseRelyingPartyJwksClient.new(
       surface: "app",
       cache: @cache,
-      fetcher: ->(uri) { requested_uri = uri.to_s; keyset },
+      fetcher: ->(uri) {
+        requested_uri = uri.to_s
+        keyset
+      },
     )
 
     public_key = client.public_key_for(kid: "base-app-test")
@@ -33,7 +36,10 @@ class BaseRelyingPartyJwksClientTest < ActiveSupport::TestCase
     client = BaseRelyingPartyJwksClient.new(
       surface: "org",
       cache: @cache,
-      fetcher: ->(uri) { requested_uri = uri.to_s; keyset },
+      fetcher: ->(uri) {
+        requested_uri = uri.to_s
+        keyset
+      },
     )
 
     client.public_key_for(kid: "base-org-test")
@@ -47,7 +53,10 @@ class BaseRelyingPartyJwksClientTest < ActiveSupport::TestCase
     client = BaseRelyingPartyJwksClient.new(
       surface: "app",
       cache: @cache,
-      fetcher: ->(_uri) { fetch_count += 1; keyset },
+      fetcher: ->(_uri) {
+        fetch_count += 1
+        keyset
+      },
     )
 
     2.times do
@@ -124,12 +133,14 @@ class BaseRelyingPartyJwksClientTest < ActiveSupport::TestCase
   test "fetches the JWKS through the fixed HTTPS outbound connection" do
     uri = "https://www.umaxica.app/.well-known/jwks.json"
     keyset = JSON.generate(keys: [JitSecurityJwtJwk.export_public(@key, kid: "base-app-http")])
-    stubs = Faraday::Adapter::Test::Stubs.new do |stub|
-      stub.get(uri) { [200, { "Content-Type" => "application/json" }, keyset] }
-    end
-    connection = Faraday.new do |builder|
-      builder.adapter(:test, stubs)
-    end
+    stubs =
+      Faraday::Adapter::Test::Stubs.new do |stub|
+        stub.get(uri) { [200, { "Content-Type" => "application/json" }, keyset] }
+      end
+    connection =
+      Faraday.new do |builder|
+        builder.adapter(:test, stubs)
+      end
 
     TestSupport::OutboundHttpGuard.allow do
       OutboundHttp::Connection.stub(:build, connection) do
@@ -148,7 +159,10 @@ class BaseRelyingPartyJwksClientTest < ActiveSupport::TestCase
     fetch_count = 0
     assert_raises(ArgumentError) do
       BaseRelyingPartyJwksClient.new(
-        surface: "com", cache: @cache, fetcher: ->(_uri) { fetch_count += 1; { "keys" => [] } },
+        surface: "com", cache: @cache, fetcher: ->(_uri) {
+          fetch_count += 1
+          { "keys" => [] }
+        },
       )
     end
 

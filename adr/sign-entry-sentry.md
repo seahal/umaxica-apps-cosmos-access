@@ -2,6 +2,10 @@
 
 ## Status
 
+Terminology note (2026-11-25): current vocabulary and paths follow `adr/sign-flow-terminology.md`;
+`/sign/up/check` and `/sign/in/check` are now `/sign/up/requirements` and `/sign/in/requirements`,
+and `/sign/up/sentry` is now `/sign/up/ingress`.
+
 **Accepted (2026-10-22); implemented in the current Rails slice 2026-10-24 (WU-29).** This ADR
 records the Owner decisions and the current implementation: the original decisions (items 1–16), the
 Sentry GET placement and paths (item 9), and, later on 2026-10-22, enforcement points, names,
@@ -16,8 +20,8 @@ proposals are not accepted by this record. The investigation behind it is
 monitoring SDK (`sentry-ruby`, `sentry-rails`, `config/initializers/sentry.rb`), whose top-level
 `::Sentry` constant this application already loads.
 
-> Current terminology: [Sign Entry Availability](sign-flow-terminology.md). The flag keys
-> remain the same. The paths below describe the original deployment.
+> Current terminology: [Sign Entry Availability](sign-flow-terminology.md). The flag keys remain the
+> same. The paths below describe the original deployment.
 
 ## Context
 

@@ -142,23 +142,23 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
 
     assert_recognizes(
       { controller: "auth/app/base_app_google_registration_steps", action: "destroy" },
-      { path: "http://#{AUTH_APP_HOST}/sign/up/check/apple/confirmation", method: :delete },
+      { path: "http://#{AUTH_APP_HOST}/sign/up/requirements/apple/confirmation", method: :delete },
     )
 
     assert_recognizes(
       { controller: "auth/app/base_app_google_registration_steps", action: "destroy" },
-      { path: "http://#{AUTH_APP_HOST}/sign/up/check/apple/birthdate", method: :delete },
+      { path: "http://#{AUTH_APP_HOST}/sign/up/requirements/apple/birthdate", method: :delete },
     )
 
     cancellation = Rails.application.routes.recognize_path(
-      "http://#{AUTH_APP_HOST}/sign/up/check/email/otp", method: :delete,
+      "http://#{AUTH_APP_HOST}/sign/up/requirements/email/otp", method: :delete,
     )
 
     assert_equal "auth/app/sign/cancellations", cancellation.fetch(:controller)
     assert_equal "destroy", cancellation.fetch(:action)
 
     cancellation = Rails.application.routes.recognize_path(
-      "http://#{AUTH_APP_HOST}/sign/up/check/email/birthdate", method: :delete,
+      "http://#{AUTH_APP_HOST}/sign/up/requirements/email/birthdate", method: :delete,
     )
 
     assert_equal "auth/app/sign/cancellations", cancellation.fetch(:controller)
@@ -166,17 +166,17 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
 
     assert_recognizes(
       { controller: "auth/app/sign/cancellations", action: "destroy" },
-      { path: "http://#{AUTH_APP_HOST}/sign/up/check/telephone/otp", method: :delete },
+      { path: "http://#{AUTH_APP_HOST}/sign/up/requirements/telephone/otp", method: :delete },
     )
 
     assert_recognizes(
       { controller: "auth/app/sign/cancellations", action: "destroy" },
-      { path: "http://#{AUTH_APP_HOST}/sign/up/check/telephone/passkey", method: :delete },
+      { path: "http://#{AUTH_APP_HOST}/sign/up/requirements/telephone/passkey", method: :delete },
     )
 
     assert_recognizes(
       { controller: "auth/app/sign/cancellations", action: "destroy" },
-      { path: "http://#{AUTH_APP_HOST}/sign/up/check/telephone/birthdate", method: :delete },
+      { path: "http://#{AUTH_APP_HOST}/sign/up/requirements/telephone/birthdate", method: :delete },
     )
 
     %w(email telephone).each do |method|
@@ -193,7 +193,10 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
     end
 
     assert_raises(ActionController::RoutingError) do
-      Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}/sign/up/check/email/cancellation", method: :post)
+      Rails.application.routes.recognize_path(
+        "http://#{AUTH_APP_HOST}/sign/up/requirements/email/cancellation",
+        method: :post,
+      )
     end
 
     assert_recognizes(
@@ -233,12 +236,12 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
 
     assert_recognizes(
       { controller: "auth/app/sign/in/checks", action: "show" },
-      { path: "http://#{AUTH_APP_HOST}/sign/in/check", method: :get },
+      { path: "http://#{AUTH_APP_HOST}/sign/in/requirements", method: :get },
     )
 
     %i(patch delete).each do |method|
       assert_raises(ActionController::RoutingError) do
-        Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}/sign/in/check", method: method)
+        Rails.application.routes.recognize_path("http://#{AUTH_APP_HOST}/sign/in/requirements", method: method)
       end
     end
 
@@ -546,12 +549,12 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
 
     assert_recognizes(
       { controller: "auth/org/sign/in/checks", action: "show" },
-      { path: "http://#{AUTH_ORG_HOST}/sign/in/check", method: :get },
+      { path: "http://#{AUTH_ORG_HOST}/sign/in/requirements", method: :get },
     )
 
     %i(patch delete).each do |method|
       assert_raises(ActionController::RoutingError) do
-        Rails.application.routes.recognize_path("http://#{AUTH_ORG_HOST}/sign/in/check", method: method)
+        Rails.application.routes.recognize_path("http://#{AUTH_ORG_HOST}/sign/in/requirements", method: method)
       end
     end
 

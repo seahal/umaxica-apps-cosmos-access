@@ -8,10 +8,10 @@
   <%= auth_ceremony_history %>
 </head>
 <body>
+  <%= render "auth/app/sign/mark" %>
   <main class="auth-app-main">
     <div class="auth-app-page">
       <header>
-        <%= render "auth/app/sign/mark" %>
         <h1><%= t("sign.app.registration.new.page_title") %></h1>
         <p class="auth-app-description"><%= t("sign.app.registration.new.methods.title") %></p>
         <%= render "auth/app/sign/sign_toggle", current: :sign_up if @show_toggle != false %>

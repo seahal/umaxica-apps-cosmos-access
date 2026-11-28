@@ -16,11 +16,11 @@ class BaseAppEmailSignInOtpTest < ActiveSupport::TestCase
 
       ClientAuthApiClient::Result.new(status: :verified, reason: nil, claims: { "contact_ref" => contact_ref })
     end
-    otp = BaseAppEmailSignInOtp.new(ceremony:, api:)
+    otp = BaseAppEmailSignInOtpOperation.new(ceremony:, api:)
     deadline = binding.class.database_now
     binding.update_column(:curfew_at, deadline)
 
-    [deadline, deadline + 1.0 / 1_000_000].each do |decision_time|
+    [deadline, deadline + (1.0 / 1_000_000)].each do |decision_time|
       error = nil
 
       binding.class.stub(:database_now, decision_time) do
@@ -45,7 +45,7 @@ class BaseAppEmailSignInOtpTest < ActiveSupport::TestCase
 
       ClientAuthApiClient::Result.new(status: :verified, reason: nil, claims: { "contact_ref" => contact_ref })
     end
-    otp = BaseAppEmailSignInOtp.new(ceremony:, api:)
+    otp = BaseAppEmailSignInOtpOperation.new(ceremony:, api:)
     transaction_ref = nil
     assert_enqueued_jobs(1, only: OtpMailDeliveryJob) { transaction_ref = otp.issue(destination: email) }
     job = enqueued_jobs.find { |entry| entry.fetch(:job) == OtpMailDeliveryJob }
@@ -68,7 +68,7 @@ class BaseAppEmailSignInOtpTest < ActiveSupport::TestCase
     ClientAuthApiClient.stub(:new, -> { api }) do
       assert_no_difference -> { ActionMailer::Base.deliveries.size } do
         assert_performed_jobs(1, only: OtpMailDeliveryJob) do
-          BaseAppEmailSignInOtp.new(ceremony:, api:).issue(destination: email)
+          BaseAppEmailSignInOtpOperation.new(ceremony:, api:).issue(destination: email)
         end
       end
     end
@@ -84,7 +84,7 @@ class BaseAppEmailSignInOtpTest < ActiveSupport::TestCase
     )
     api = Minitest::Mock.new
     2.times { api.expect(:call, lookup, operation: "email_authentication_lookup", attributes: { email: }) }
-    otp = BaseAppEmailSignInOtp.new(ceremony:, api:)
+    otp = BaseAppEmailSignInOtpOperation.new(ceremony:, api:)
 
     Dir.mktmpdir do |directory|
       transaction_ref = nil
@@ -118,7 +118,7 @@ class BaseAppEmailSignInOtpTest < ActiveSupport::TestCase
     lookup = ClientAuthApiClient::Result.new(status: :verified, reason: nil, claims: { "contact_ref" => contact_ref })
     api = Object.new
     api.define_singleton_method(:call) { |**| lookup }
-    otp = BaseAppEmailSignInOtp.new(ceremony:, api:)
+    otp = BaseAppEmailSignInOtpOperation.new(ceremony:, api:)
     old_ref = otp.issue(destination: email)
     old_job = enqueued_jobs.find { |entry| entry.fetch(:job) == OtpMailDeliveryJob }
     options = ActiveJob::Arguments.deserialize(old_job.fetch(:args)).last.fetch(:params)

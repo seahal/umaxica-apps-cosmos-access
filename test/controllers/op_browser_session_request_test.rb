@@ -7,10 +7,10 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
 
   setup { https! }
 
-  test "each Visa surface reports the real root owner without a retired actor" do
-    [["client", ClientToken, :subject_public_id, "PRIVATE_VISA_SERVICE_URL", :visa_app_edge_v0_token_check_path],
+  test "each Visa surface binds logout to its authenticated root without database writes" do
+    [["client", ClientToken, :subject_public_id, "PRIVATE_VISA_SERVICE_URL", :visa_app_oidc_logout_path],
      ["operator", OperatorToken, :subject_public_id, "PRIVATE_VISA_STAFF_URL",
-      :visa_org_edge_v0_token_check_path,],].each do |type, klass, owner_key, host_key, route|
+      :visa_org_oidc_logout_path,],].each do |type, klass, owner_key, host_key, route|
       root = klass.includes(:device_session).find(ActiveRecord::FixtureSet.identify(:one))
       root.update!(authentication_context: "normal") if type == "operator"
       host! ENV.fetch(host_key)
@@ -32,36 +32,32 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
           writes << event.fetch(:sql) if event.fetch(:sql).match?(/\A\s*(?:INSERT|UPDATE|DELETE)\b/i)
         end
       ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
-        get public_send(route), as: :json
+        get public_send(route), params: { ri: "jp" }
       end
 
       assert_response :ok
-      assert_same true, response.parsed_body.fetch("authenticated")
-      assert_equal root[owner_key], response.parsed_body.fetch("id")
-      assert_equal type, response.parsed_body.fetch("type")
-      assert_equal root.device_session.public_id, response.parsed_body.fetch("sid")
+      assert_equal root.public_id, session.fetch(:oidc_logout_request).fetch("root_public_id")
+      assert_equal root.device_session.public_id, session.fetch(:oidc_logout_request).fetch("device_session_public_id")
       assert_empty writes, "browser status GET must not mint a DBSC challenge or mutate session state"
       root.revoke!
-      get public_send(route), as: :json
+      get public_send(route), params: { ri: "jp" }
 
-      assert_response :unauthorized
-      assert_equal({ "authenticated" => false }, response.parsed_body)
+      assert_response :forbidden
     end
   end
 
   test "browser refresh rotates the verified root and preserves the public JWT subject" do
-    [["client", ClientToken, :subject_public_id, "PRIVATE_VISA_SERVICE_URL", :visa_app_edge_v0_token_refresh_path],
+    [["client", ClientToken, :subject_public_id, "PRIVATE_VISA_SERVICE_URL", :visa_app_oidc_logout_path],
      ["operator", OperatorToken, :subject_public_id, "PRIVATE_VISA_STAFF_URL",
-      :visa_org_edge_v0_token_refresh_path,],].each do |type, klass, owner_key, host_key, route|
+      :visa_org_oidc_logout_path,],].each do |type, klass, owner_key, host_key, route|
       root = klass.includes(:device_session).find(ActiveRecord::FixtureSet.identify(:one))
       root.update!(authentication_context: "normal") if type == "operator"
       host! ENV.fetch(host_key)
       install_browser_cookie(AuthenticationCookieName.refresh, root.rotate_refresh_token!, ENV.fetch(host_key))
 
-      post public_send(route), as: :json
+      get public_send(route), params: { ri: "jp" }
 
       assert_response :ok
-      assert_same true, response.parsed_body.fetch("refreshed")
       assert_predicate root.reload.rotated_at, :present?
       replacement = klass.find(root.device_session.reload.current_refresh_token_id)
 
@@ -86,10 +82,9 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
       ENV.fetch("PRIVATE_VISA_SERVICE_URL"),
     )
 
-    post visa_app_edge_v0_token_refresh_path, as: :json
+    get visa_app_oidc_logout_path, params: { ri: "jp" }
 
-    assert_response :unauthorized
-    assert_equal "invalid_refresh_token", response.parsed_body.fetch("error_code")
+    assert_response :forbidden
     assert_nil root.reload.rotated_at
     assert_predicate root, :revoked?
   end
@@ -108,38 +103,6 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
 
     assert_response :unprocessable_content
     assert_equal before, root.reload.attributes
-  end
-
-  test "status advertises only an existing live DBSC challenge without writing at its expiry boundary" do
-    root = ClientToken.includes(:device_session).find(ActiveRecord::FixtureSet.identify(:one))
-    now = ClientToken.database_now
-    host! ENV.fetch("PRIVATE_VISA_SERVICE_URL")
-    payload = AuthorizationTokenClaims.build(
-      resource: nil, subject: root.subject_public_id.to_s, resource_type: "client",
-      issued_at: now, access_token_ttl: 60.seconds,
-      session_public_id: root.device_session.public_id, oidc_jti: root.oidc_jti,
-      authentication_context: "normal",
-    )
-    credential = JitSecurityJwtKeyring.encode(
-      payload, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
-               issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"),
-    )
-    install_browser_cookie(AuthenticationCookieName.access, credential, ENV.fetch("PRIVATE_VISA_SERVICE_URL"))
-    travel_to(now, with_usec: true) do
-      [[-1, false], [0, false], [1, true]].each do |microseconds, live|
-        root.dbsc_challenges.find_or_initialize_by(purpose: "registration").update!(
-          challenge: "existing-registration-challenge",
-          expires_at: now + Rational(microseconds, 1_000_000),
-        )
-        before = root.attributes
-
-        get visa_app_edge_v0_token_check_path, as: :json
-
-        assert_response :ok
-        assert_equal live, response.headers[AuthIoKeys::Headers::DBSC_REGISTRATION].present?
-        assert_equal before, root.reload.attributes
-      end
-    end
   end
 
   test "DBSC registration binds an existing verified OP root using a real proof signature" do
@@ -331,9 +294,9 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
         )
         root.update!(last_used_at: now - SecurityTokenLifetimes::CLIENT_IDLE_TTL + Rational(microseconds, 1_000_000))
 
-        post visa_app_edge_v0_token_refresh_path, as: :json
+        get visa_app_oidc_logout_path, params: { ri: "jp" }
 
-        assert_response allowed ? :ok : :unauthorized
+        assert_response allowed ? :ok : :forbidden
         assert_equal allowed, root.reload.rotated_at.present?
         assert_equal !allowed, root.revoked?
       end
@@ -346,15 +309,29 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
     before = root.attributes
     host! ENV.fetch("PRIVATE_VISA_SERVICE_URL")
 
-    post visa_app_edge_v0_token_refresh_path, as: :json
+    get visa_app_oidc_logout_path, params: { ri: "jp" }
 
-    assert_response :bad_request
-    assert_equal "missing_refresh_token", response.parsed_body.fetch("error_code")
-    post visa_app_edge_v0_token_refresh_path, params: { refresh_token: secret }, as: :json
+    assert_response :forbidden
+    post visa_app_oidc_logout_path, params: { ri: "jp", refresh_token: secret }
 
-    assert_response :bad_request
-    assert_equal "invalid_refresh_transport", response.parsed_body.fetch("error_code")
+    assert_response :forbidden
     assert_equal before, root.reload.attributes
+  end
+
+  test "an invalid access credential does not fall back to browser refresh" do
+    root = ClientToken.find(ActiveRecord::FixtureSet.identify(:one))
+    host = ENV.fetch("PRIVATE_VISA_SERVICE_URL")
+    host! host
+    refresh = root.rotate_refresh_token!
+    install_browser_cookie(AuthenticationCookieName.refresh, refresh, host)
+    install_browser_cookie(AuthenticationCookieName.access, "invalid-access-cookie", host)
+
+    get visa_app_oidc_logout_path, params: { ri: "jp" }
+
+    assert_response :forbidden
+    assert_nil root.reload.rotated_at
+    assert_equal root.id, root.device_session_record.reload.current_refresh_token_id
+    assert_equal refresh, cookies[AuthenticationCookieName.refresh]
   end
 
   test "missing network HMAC configuration fails before browser credential rotation" do
@@ -367,7 +344,7 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
     current_root_id = root.device_session.current_refresh_token_id
     # This replaces the configuration adapter's value, not HMAC or rotation behavior.
     Rails.app.creds.stub(:option, nil) do
-      post visa_app_edge_v0_token_refresh_path, as: :json
+      get visa_app_oidc_logout_path, params: { ri: "jp" }, headers: { "Accept" => "application/json" }
     end
 
     assert_response :internal_server_error
@@ -376,9 +353,9 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
   end
 
   test "root DBSC refresh preserves binding without consuming a renewal challenge or requiring a JWT" do
-    [[ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_edge_v0_token_refresh_path,
+    [[ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_oidc_logout_path,
       :user_token_binding_method_id, ClientTokenBindingMethod::DBSC, :user_token_dbsc_status_id, ClientTokenDbscStatus::ACTIVE,],
-     [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_edge_v0_token_refresh_path,
+     [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_oidc_logout_path,
       :staff_token_binding_method_id, OperatorTokenBindingMethod::DBSC,
       :staff_token_dbsc_status_id, OperatorTokenDbscStatus::ACTIVE,],].each do |configuration|
       klass, host_key, refresh_path, binding_key, binding, status_key, status = configuration
@@ -402,10 +379,9 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
       install_browser_cookie(AuthenticationCookieName.dbsc, dbsc_cookie, ENV.fetch(host_key))
       count = klass.count
 
-      post "#{public_send(refresh_path)}?ri=jp&lx=en", as: :json
+      get public_send(refresh_path, ri: "jp", lx: "en")
 
       assert_response :ok
-      assert_same true, response.parsed_body.fetch("refreshed")
       assert_predicate root.reload.rotated_at, :present?
       assert_equal count + 1, klass.count
       replacement = klass.find(device.reload.current_refresh_token_id)
@@ -438,10 +414,10 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
   }.each do |scenario, (microseconds, allowed)|
     test "bound browser refresh checks #{scenario} in both Visa realms" do
       [
-        [ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_edge_v0_token_refresh_path,
+        [ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_oidc_logout_path,
          :user_token_binding_method_id, ClientTokenBindingMethod::DBSC,
          :user_token_dbsc_status_id, ClientTokenDbscStatus::ACTIVE,],
-        [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_edge_v0_token_refresh_path,
+        [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_oidc_logout_path,
          :staff_token_binding_method_id, OperatorTokenBindingMethod::DBSC,
          :staff_token_dbsc_status_id, OperatorTokenDbscStatus::ACTIVE,],
       ].each do |klass, host_key, refresh_route, binding_key, binding, status_key, status|
@@ -470,9 +446,9 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
             end
           install_browser_cookie(AuthenticationCookieName.dbsc, cookie, host) unless scenario == :missing_cookie
 
-          post public_send(refresh_route), as: :json
+          get public_send(refresh_route), params: { ri: "jp" }
 
-          assert_response allowed ? :ok : :unauthorized
+          assert_response allowed ? :ok : :forbidden
           assert_equal allowed, root.reload.rotated_at.present?
           assert_equal !allowed, root.revoked?
         end
@@ -484,9 +460,9 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
     test "unbound App and Org roots refresh through registration expiry after a #{registration} offer" do
       [
         [ClientToken, Visa::App::Dbsc::SessionsController, "PRIVATE_VISA_SERVICE_URL",
-         :visa_app_dbsc_session_path, :visa_app_edge_v0_token_refresh_path,],
+         :visa_app_dbsc_session_path, :visa_app_oidc_logout_path,],
         [OperatorToken, Visa::Org::Dbsc::SessionsController, "PRIVATE_VISA_STAFF_URL",
-         :visa_org_dbsc_session_path, :visa_org_edge_v0_token_refresh_path,],
+         :visa_org_dbsc_session_path, :visa_org_oidc_logout_path,],
       ].each do |klass, controller, host_key, dbsc_route, refresh_route|
         host = ENV.fetch(host_key)
         host!(host)
@@ -513,12 +489,18 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
         end
 
         absolute_expiry = root.absolute_session_expiry
+        refresh_secret = cookies[AuthenticationCookieName.refresh]
         [-1, 0, 1].each do |microseconds|
           travel_to(now + DbscProofVerifier::CHALLENGE_TTL + Rational(microseconds, 1_000_000), with_usec: true) do
-            post(public_send(refresh_route), as: :json)
+            reset!
+            https!
+            host! host
+            install_browser_cookie(AuthenticationCookieName.refresh, refresh_secret, host)
+            get public_send(refresh_route), params: { ri: "jp" }
 
             assert_response :ok
-            assert_same true, response.parsed_body.fetch("refreshed")
+            refresh_secret = cookies[AuthenticationCookieName.refresh]
+
             assert_not response.cookies.key?(AuthenticationCookieName.dbsc)
             replacement = klass.find(device.reload.current_refresh_token_id)
 
@@ -533,8 +515,8 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
 
   test "invalid and expired browser refresh tokens clear OP cookies and the Rails session in both realms" do
     [
-      [ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_edge_v0_token_refresh_path],
-      [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_edge_v0_token_refresh_path],
+      [ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_oidc_logout_path],
+      [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_oidc_logout_path],
     ].each do |klass, host_key, refresh_route|
       [
         [:invalid, "unrecognized-refresh-token"],
@@ -554,18 +536,17 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
             root.rotate_refresh_token!
           end
         install_browser_cookie(AuthenticationCookieName.refresh, refresh_secret, host)
-        install_browser_cookie(AuthenticationCookieName.access, "stale-access-cookie", host)
         install_browser_cookie(AuthenticationCookieName.dbsc, "stale-dbsc-cookie", host)
 
         if scenario == :expired
           travel_to(root.discard_at + 1.second) do
-            post public_send(refresh_route), as: :json
+            get public_send(refresh_route), params: { ri: "jp" }
           end
         else
-          post public_send(refresh_route), as: :json
+          get public_send(refresh_route), params: { ri: "jp" }
         end
 
-        assert_response :unauthorized
+        assert_response :forbidden
         assert_nil session[:refresh_boundary_marker]
         assert_predicate cookies[AuthenticationCookieName.access], :blank?
         assert_predicate cookies[AuthenticationCookieName.refresh], :blank?
@@ -576,10 +557,10 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
 
   test "risk-stopped App and Org roots clear OP cookies and the Rails session" do
     [
-      [ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_edge_v0_token_refresh_path,
+      [ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_oidc_logout_path,
        :user_token_binding_method_id, ClientTokenBindingMethod::DBSC,
        :user_token_dbsc_status_id, ClientTokenDbscStatus::ACTIVE,],
-      [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_edge_v0_token_refresh_path,
+      [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_oidc_logout_path,
        :staff_token_binding_method_id, OperatorTokenBindingMethod::DBSC,
        :staff_token_dbsc_status_id, OperatorTokenDbscStatus::ACTIVE,],
     ].each do |klass, host_key, refresh_route, binding_key, binding, status_key, status|
@@ -595,13 +576,12 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
       root.device_session_record.update!(dbsc_bound_at: Time.current)
       get "/"
       session[:refresh_boundary_marker] = "preexisting"
-      install_browser_cookie(AuthenticationCookieName.access, "stale-access-cookie", host)
       install_browser_cookie(AuthenticationCookieName.refresh, root.rotate_refresh_token!, host)
       install_browser_cookie(AuthenticationCookieName.dbsc, "unbound-browser-secret", host)
 
-      post public_send(refresh_route), as: :json
+      get public_send(refresh_route), params: { ri: "jp" }
 
-      assert_response :unauthorized
+      assert_response :forbidden
       assert_predicate root.reload, :revoked?
       assert_nil session[:refresh_boundary_marker]
       assert_predicate cookies[AuthenticationCookieName.access], :blank?

@@ -29,10 +29,10 @@ module Auth
         scope: "auth_app_sign_up_telephone", name: "telephone_sustained", only: :create,
       )
 
-      rescue_from BaseAppTelephoneRegistrationOtp::Refused, ActiveRecord::RecordNotFound,
+      rescue_from BaseAppTelephoneRegistrationOtpOperation::Refused, ActiveRecord::RecordNotFound,
                   BaseAuthAdmissionCoordinator::Denied, ArgumentError, with: :refuse
       rescue_from JitSecurityJwtRegistry::ConfigurationError, ActiveRecord::ConnectionNotEstablished,
-                  BaseAppTelephoneRegistrationOtp::DeliveryUnavailable, RateLimit::CounterUnavailable, KeyError,
+                  BaseAppTelephoneRegistrationOtpOperation::DeliveryUnavailable, RateLimit::CounterUnavailable, KeyError,
                   Umaxica::Valkey::Unavailable, Umaxica::Valkey::OperationError, with: :unavailable
 
       public
@@ -44,7 +44,7 @@ module Auth
       end
 
       def new
-        return redirect_to(auth_app_sign_up_check_telephone_otp_path, status: :see_other) if otp_state
+        return redirect_to(auth_app_sign_up_requirements_telephone_otp_path, status: :see_other) if otp_state
         return unavailable unless SignEntryAvailabilityResolver.call(surface: "app", flow: "sign_up").available?
 
         return refuse if registration_in_progress?
@@ -60,12 +60,12 @@ module Auth
 
         resending = otp_state.present?
         return refuse if (registration_in_progress? && !resending) || (!resending && params[:confirm_policy] != "1")
-        return refuse if !resending && request.path == auth_app_sign_up_check_telephone_otp_path
+        return refuse if !resending && request.path == auth_app_sign_up_requirements_telephone_otp_path
 
         return unless verify_telephone_turnstile!(resending ? "signup_telephone_otp" : "signup_telephone_start")
 
         destination = otp_destination
-        transaction = BaseAppTelephoneRegistrationOtp.new(ceremony: @auth_session).issue(destination:)
+        transaction = BaseAppTelephoneRegistrationOtpOperation.new(ceremony: @auth_session).issue(destination:)
         with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, ceremony, _now|
           unless resending
             session[SESSION_KEY] = {
@@ -75,7 +75,7 @@ module Auth
               "telephone" => destination,
             }
           end
-          redirect_to(auth_app_sign_up_check_telephone_otp_path, status: :see_other)
+          redirect_to(auth_app_sign_up_requirements_telephone_otp_path, status: :see_other)
         end
       end
 
@@ -84,14 +84,14 @@ module Auth
         return refuse unless state
         return unless verify_telephone_turnstile!("signup_telephone_otp")
 
-        proved_at = BaseAppTelephoneRegistrationOtp.new(ceremony: @auth_session).verify(
+        proved_at = BaseAppTelephoneRegistrationOtpOperation.new(ceremony: @auth_session).verify(
           transaction_ref: state.fetch("otp_ref"), destination: state.fetch("telephone"),
           code: params.expect(:otp_code),
         )
         with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, _ceremony, _now|
           session[SESSION_KEY] =
             state.except("otp_ref").merge("phase" => "telephone_verified", "proved_at" => proved_at.to_i)
-          redirect_to(auth_app_sign_up_check_telephone_birthdate_path, status: :see_other)
+          redirect_to(auth_app_sign_up_requirements_telephone_birthdate_path, status: :see_other)
         end
       end
 

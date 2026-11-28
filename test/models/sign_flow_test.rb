@@ -24,12 +24,6 @@ class SignFlowTest < ActiveSupport::TestCase
     assert_operator OperatorSignUpFlow, :<, OpBaseOrgRecord
   end
 
-  test "app sign-up ticket exposes the persisted checkpoint version" do
-    flow = ClientSignUpFlow.new(checkpoint_version: 7)
-
-    assert_equal 7, flow.checkpoint_version
-  end
-
   test "sign-in cycles accept expected protocol boundary states" do
     SIGN_IN_CLASSES.each do |cycle_class|
       states = cycle_class::STATE_MODEL.where(id: cycle_class::STATE_IDS).index_by(&:id)
@@ -66,9 +60,9 @@ class SignFlowTest < ActiveSupport::TestCase
         %w(
           PRIMARY_PENDING
           MFA_PENDING
-          GUARDRAIL_PENDING
+          ELIGIBILITY_PENDING
           SESSION_ISSUANCE_PENDING
-          CHECKPOINT_PENDING
+          REQUIREMENTS_PENDING
           SELECTOR_PENDING
           COMPLETED
           FAILED
@@ -90,9 +84,7 @@ class SignFlowTest < ActiveSupport::TestCase
     predicates = {
       "PRIMARY_PENDING" => :sign_in_primary_pending?,
       "MFA_PENDING" => :sign_in_mfa_pending?,
-      "GUARDRAIL_PENDING" => :sign_in_guardrail_pending?,
       "SESSION_ISSUANCE_PENDING" => :sign_in_session_issuance_pending?,
-      "CHECKPOINT_PENDING" => :sign_in_checkpoint_pending?,
       "SELECTOR_PENDING" => :sign_in_selector_pending?,
       "COMPLETED" => :sign_in_completed?,
       "FAILED" => :sign_in_failed?,
@@ -420,8 +412,6 @@ class SignFlowTest < ActiveSupport::TestCase
 
       %i(
         advance_sign_in_to_mfa!
-        advance_sign_in_to_guardrail!
-        advance_sign_in_to_checkpoint!
         advance_sign_in_to_selector!
         advance_sign_in_to_session_issuance!
         complete_sign_in!
@@ -490,7 +480,7 @@ class SignFlowTest < ActiveSupport::TestCase
       cycle_attrs(ClientSignInFlow).merge(state_id: ClientSignInFlowState::FAILED),
     )
 
-    assert_raises(GovernanceLookupUnavailableError) { failed.advance_sign_in_to_guardrail! }
+    assert_raises(GovernanceLookupUnavailableError) { failed.advance_sign_in_to_mfa! }
   end
 
   test "expired sign-in transition fails closed without changing its state" do
@@ -654,52 +644,6 @@ class SignFlowTest < ActiveSupport::TestCase
 
     assert_raises(GovernanceLookupUnavailableError) { cycle.advance_sign_in_to_mfa! }
     assert_equal ClientSignInFlow.state_id_for("PRIMARY_PENDING"), cycle.reload.state_id
-  end
-
-  test "blocked sign-in participants return their public decision without advancing the cycle" do
-    ClientSignInFlowState.ensure_defaults!
-    blocker = SignInParticipantItem.new(key: :identity_unavailable, blocking: true, cleared: false)
-    checkpoint_flow = ClientSignInFlow.create!(
-      cycle_attrs(ClientSignInFlow).merge(state_id: ClientSignInFlow.state_id_for("CHECKPOINT_PENDING")),
-    )
-    checkpoint_before = checkpoint_flow.reload.attributes
-    checkpoint = SignInCheckpointParticipant.new(
-      cycle: checkpoint_flow,
-      actor: nil,
-      evaluators: [->(**) { blocker }],
-    )
-
-    checkpoint_result = checkpoint.evaluate
-
-    assert_equal :checkpoint, checkpoint_result.participant
-    assert_predicate checkpoint_result, :blocking?
-    assert_equal "SELECTOR_PENDING", checkpoint_result.next_status
-    checkpoint_advance_result = checkpoint.advance_if_clear!
-
-    assert_predicate checkpoint_advance_result, :blocking?
-    assert_equal checkpoint_result.stack, checkpoint_advance_result.stack
-    assert_equal checkpoint_before, checkpoint_flow.reload.attributes
-
-    guardrail_flow = ClientSignInFlow.create!(
-      cycle_attrs(ClientSignInFlow).merge(state_id: ClientSignInFlow.state_id_for("GUARDRAIL_PENDING")),
-    )
-    guardrail_before = guardrail_flow.reload.attributes
-    guardrail = SignInGuardrailParticipant.new(
-      cycle: guardrail_flow,
-      actor: nil,
-      evaluators: [->(**) { blocker }],
-    )
-
-    guardrail_result = guardrail.evaluate
-
-    assert_equal :guardrail, guardrail_result.participant
-    assert_predicate guardrail_result, :blocking?
-    assert_equal "CHECKPOINT_PENDING", guardrail_result.next_status
-    guardrail_advance_result = guardrail.advance_if_clear!
-
-    assert_predicate guardrail_advance_result, :blocking?
-    assert_equal guardrail_result.stack, guardrail_advance_result.stack
-    assert_equal guardrail_before, guardrail_flow.reload.attributes
   end
 
   private

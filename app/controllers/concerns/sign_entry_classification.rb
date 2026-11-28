@@ -5,7 +5,7 @@
 # controller declares statically. The four values, and nothing else:
 #
 # - `sign_in` / `sign_up` - the realm's interactive entry flows; the Sign Entry Availability governs them
-#   and the resolved flow decides which flag the sentry reads.
+#   and the resolved flow decides which flag the availability check reads.
 # - `parent_intent` - continuations whose effective intent comes from the *verified parent*
 #   (provider callbacks, OIDC handoffs); request parameters never decide the classification.
 # - `excluded` - reachable actions the Sign Entry Availability does not govern, always with a stated

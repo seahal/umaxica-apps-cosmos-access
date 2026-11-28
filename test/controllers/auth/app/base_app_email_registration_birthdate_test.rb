@@ -47,7 +47,7 @@ class BaseAppEmailRegistrationBirthdateTest < ActionController::TestCase
 
     assert_equal "awaiting_h2", state.fetch("phase")
     assert_not state.key?("email")
-    assert_equal "/ceremony_bindings/#{ceremony.byteslice(0, 22)}/confirmation", h1_target.path
+    assert_equal "/ceremony/#{ceremony.byteslice(0, 22)}/confirmation", h1_target.path
     assert_equal JumpRtSurface.return_origin("BASE_APP"), h1_target.origin
     assert_signed_h1(h1_target, signer.public_key, recipient, ceremony:)
   end
