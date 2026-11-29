@@ -13,7 +13,9 @@ class ClientAuthApiClient
     end
 
   API_PATH = "/api/v0/client-authentication-proof"
-  SETTINGS_PASSKEY_OPERATIONS = %w(settings_passkey_admission settings_passkey_candidate).freeze
+  ENROLLMENT_OPERATIONS = %w(
+    settings_passkey_admission settings_passkey_candidate first_method_admission first_email_candidate first_totp_candidate
+  ).freeze
   OPEN_TIMEOUT = 1
   READ_TIMEOUT = 3
   MAXIMUM_RESPONSE_BYTES = 32_768
@@ -35,7 +37,7 @@ class ClientAuthApiClient
     token = ClientAuthApiRequestJwt.issue(operation:, attributes:, request_id:, realm: @realm)
     response = post_proof(url, token)
     unless response.success?
-      status = (response.status == 400 && SETTINGS_PASSKEY_OPERATIONS.include?(operation)) ? :invalid : :unavailable
+      status = (response.status == 400 && ENROLLMENT_OPERATIONS.include?(operation)) ? :invalid : :unavailable
       return refused(status, "http_status", destination, response.status)
     end
     return refused(:unavailable, "response_size", destination, response.status) if

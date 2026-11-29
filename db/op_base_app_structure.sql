@@ -570,6 +570,53 @@ ALTER SEQUENCE public.client_emergency_sign_in_operations_id_seq OWNED BY public
 
 
 --
+-- Name: client_first_totp_enrollments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.client_first_totp_enrollments (
+    id bigint NOT NULL,
+    browser_digest character varying(64) NOT NULL,
+    attempt_digest character varying(64) NOT NULL,
+    payload text NOT NULL,
+    status character varying DEFAULT 'pending'::character varying NOT NULL,
+    failures integer DEFAULT 0 NOT NULL,
+    expires_at timestamp(6) with time zone NOT NULL,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    CONSTRAINT first_totp_failures CHECK (((failures >= 0) AND (failures <= 5))),
+    CONSTRAINT first_totp_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'verified'::character varying, 'submitted'::character varying, 'locked'::character varying])::text[])))
+);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN id SET (pg_attver=15757904568);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN browser_digest SET (pg_attver=15757904568);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN attempt_digest SET (pg_attver=15757904568);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN payload SET (pg_attver=15757904568);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN status SET (pg_attver=15757904568);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN failures SET (pg_attver=15757904568);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN expires_at SET (pg_attver=15757904568);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN created_at SET (pg_attver=15757904568);
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN updated_at SET (pg_attver=15757904568);
+
+
+--
+-- Name: client_first_totp_enrollments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.client_first_totp_enrollments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: client_first_totp_enrollments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.client_first_totp_enrollments_id_seq OWNED BY public.client_first_totp_enrollments.id;
+
+
+--
 -- Name: client_oauth_callback_states; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3950,6 +3997,41 @@ ALTER SEQUENCE public.op_app_grants_id_seq OWNED BY public.op_app_grants.id;
 
 
 --
+-- Name: op_app_step_up_refresh_credentials; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.op_app_step_up_refresh_credentials (
+    id bigint NOT NULL,
+    grant_id bigint NOT NULL,
+    verifier_digest character varying(96) NOT NULL,
+    expires_at timestamp(6) with time zone NOT NULL
+);
+ALTER TABLE ONLY public.op_app_step_up_refresh_credentials ALTER COLUMN id SET (pg_attver=15722067144);
+ALTER TABLE ONLY public.op_app_step_up_refresh_credentials ALTER COLUMN grant_id SET (pg_attver=15722067144);
+ALTER TABLE ONLY public.op_app_step_up_refresh_credentials ALTER COLUMN verifier_digest SET (pg_attver=15722067144);
+ALTER TABLE ONLY public.op_app_step_up_refresh_credentials ALTER COLUMN expires_at SET (pg_attver=15722067144);
+
+
+--
+-- Name: op_app_step_up_refresh_credentials_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.op_app_step_up_refresh_credentials_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: op_app_step_up_refresh_credentials_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.op_app_step_up_refresh_credentials_id_seq OWNED BY public.op_app_step_up_refresh_credentials.id;
+
+
+--
 -- Name: op_consumed_jtis; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4263,6 +4345,13 @@ ALTER TABLE ONLY public.client_email_ceremony_transactions ALTER COLUMN id SET D
 --
 
 ALTER TABLE ONLY public.client_emergency_sign_in_operations ALTER COLUMN id SET DEFAULT nextval('public.client_emergency_sign_in_operations_id_seq'::regclass);
+
+
+--
+-- Name: client_first_totp_enrollments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.client_first_totp_enrollments ALTER COLUMN id SET DEFAULT nextval('public.client_first_totp_enrollments_id_seq'::regclass);
 
 
 --
@@ -4701,6 +4790,13 @@ ALTER TABLE ONLY public.op_app_grants ALTER COLUMN id SET DEFAULT nextval('publi
 
 
 --
+-- Name: op_app_step_up_refresh_credentials id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.op_app_step_up_refresh_credentials ALTER COLUMN id SET DEFAULT nextval('public.op_app_step_up_refresh_credentials_id_seq'::regclass);
+
+
+--
 -- Name: op_consumed_jtis id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4813,6 +4909,14 @@ ALTER TABLE ONLY public.client_email_ceremony_transactions
 
 ALTER TABLE ONLY public.client_emergency_sign_in_operations
     ADD CONSTRAINT client_emergency_sign_in_operations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: client_first_totp_enrollments client_first_totp_enrollments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.client_first_totp_enrollments
+    ADD CONSTRAINT client_first_totp_enrollments_pkey PRIMARY KEY (id);
 
 
 --
@@ -5374,6 +5478,14 @@ ALTER TABLE ONLY public.op_app_grant_logout_hints
 
 ALTER TABLE ONLY public.op_app_grants
     ADD CONSTRAINT op_app_grants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: op_app_step_up_refresh_credentials op_app_step_up_refresh_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.op_app_step_up_refresh_credentials
+    ADD CONSTRAINT op_app_step_up_refresh_credentials_pkey PRIMARY KEY (id);
 
 
 --
@@ -5971,6 +6083,20 @@ CREATE INDEX idx_on_expires_at_efa074713c ON public.identity_secret_credential_c
 
 
 --
+-- Name: idx_on_grant_id_expires_at_3a1bbc0ea3; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_on_grant_id_expires_at_3a1bbc0ea3 ON public.op_app_step_up_refresh_credentials USING btree (grant_id, expires_at);
+
+
+--
+-- Name: idx_on_grant_id_verifier_digest_a7459ce3fd; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_on_grant_id_verifier_digest_a7459ce3fd ON public.op_app_step_up_refresh_credentials USING btree (grant_id, verifier_digest);
+
+
+--
 -- Name: idx_on_grant_jti_58e101b1d8; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6297,6 +6423,27 @@ CREATE UNIQUE INDEX index_client_emergency_sign_in_operations_on_client_token_id
 --
 
 CREATE UNIQUE INDEX index_client_emergency_sign_in_operations_on_operation_id ON public.client_emergency_sign_in_operations USING btree (operation_id);
+
+
+--
+-- Name: index_client_first_totp_enrollments_on_attempt_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_client_first_totp_enrollments_on_attempt_digest ON public.client_first_totp_enrollments USING btree (attempt_digest);
+
+
+--
+-- Name: index_client_first_totp_enrollments_on_browser_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_client_first_totp_enrollments_on_browser_digest ON public.client_first_totp_enrollments USING btree (browser_digest);
+
+
+--
+-- Name: index_client_first_totp_enrollments_on_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_client_first_totp_enrollments_on_expires_at ON public.client_first_totp_enrollments USING btree (expires_at);
 
 
 --
@@ -7563,6 +7710,14 @@ ALTER TABLE ONLY public.identity_totp_ceremony_candidates
 
 
 --
+-- Name: op_app_step_up_refresh_credentials fk_rails_5ee03117e7; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.op_app_step_up_refresh_credentials
+    ADD CONSTRAINT fk_rails_5ee03117e7 FOREIGN KEY (grant_id) REFERENCES public.op_app_grants(id) ON DELETE CASCADE;
+
+
+--
 -- Name: client_step_up_sessions fk_rails_64ec203fd3; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8183,6 +8338,8 @@ ALTER TABLE ONLY public.client_settings_passkey_candidates
 
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261129100501'),
+('20261129100500'),
 ('20261124120000'),
 ('20261123161100'),
 ('20261123161000'),

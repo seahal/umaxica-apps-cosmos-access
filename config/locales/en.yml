@@ -379,6 +379,14 @@ en:
     vocabulary_public_id_snapshot: Vocabulary public ID snapshot
     webauthn_id: WebAuthn ID
   auth:
+    first_email_enrollment:
+      title: Register an email for verification
+      address: Email address
+      send: Send verification code
+      code: Six-digit verification code
+      confirm: Verify email
+      invalid_email: Enter a valid email address.
+      invalid_code: The code is incorrect or has expired.
     rp_feature_unavailable: "This feature is temporarily unavailable. Please try again later."
     app:
       dashboards:
@@ -456,6 +464,8 @@ en:
       verification_required: Verification required.
     unauthorized: You are not authorized to access this page.
   visa:
+    oidc_result:
+      continue: "Continue signing in"
     app:
       sign:
         in:
@@ -770,6 +780,13 @@ en:
       verification_failed: Passkey verification failed
       verification_required: Passkey registration must be completed through WebAuthn verification.
   hello: Hello world 2
+  first_totp:
+    title: Set up your authenticator app
+    setup_key: Setup key
+    setup_help:
+      Enter this key in your authenticator app as a time-based key, then enter its six-digit code.
+    code: Authenticator code
+    invalid: The code did not match. Enter the current six-digit code from your app.
   helpers:
     select:
       prompt: Please select
@@ -998,6 +1015,9 @@ en:
       title: "Use an email code"
       contact: "Email address"
       send_code: "Send code"
+      invalid_code: "The code is incorrect or has expired."
+      resend: "Resend code"
+      resend_wait: "A code was just sent. Wait about 30 seconds before resending."
     step_up_totp:
       title: "Use an authenticator code"
       authenticator: "Authenticator"

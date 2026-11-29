@@ -25,7 +25,7 @@ test("settings registers a virtual passkey through the native result form", asyn
   });
 
   try {
-    const completion = "https://www.umaxica.app/identity/passkey_enrollment/completion";
+    const completion = "https://www.umaxica.app/identity/passkey/enrollment/completion";
     await page.route(`${completion}**`, (route) => route.abort("blockedbyclient"));
 
     let optionsRequests = 0;
@@ -70,7 +70,7 @@ test("settings registers a virtual passkey through the native result form", asyn
     const response = await accepted;
     expect(response.status()).toBe(303);
     expect(response.headers()["location"]).toMatch(
-      /^https:\/\/www\.umaxica\.app\/identity\/passkey_enrollment\/completion\?result_ref=[0-9a-f]{64}$/u,
+      /^https:\/\/www\.umaxica\.app\/identity\/passkey\/enrollment\/completion\?result_ref=[0-9a-f]{64}$/u,
     );
     expect(response.request().isNavigationRequest()).toBe(true);
     expect(response.request().headers()["content-type"]).toContain(

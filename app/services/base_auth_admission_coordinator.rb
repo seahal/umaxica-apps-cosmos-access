@@ -127,6 +127,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
     def validate_result_browser_binding!(transaction:, surface:, base_browser_nonce:, base_token:, cancellation: false,
                                          source_auth_session_id: nil, allow_switched: false)
       unless transaction.surface == surface.to_s && base_browser_nonce.is_a?(String) && base_browser_nonce.present?
+        log_result_binding_rejection(surface, "browser_marker_missing_or_wrong_surface")
         raise Denied.new("result browser binding is missing", code: "return_binding_mismatch")
       end
 
@@ -139,20 +140,38 @@ class BaseAuthAdmissionCoordinator < ApplicationService
             candidates = candidates.unscope(where: :status_id)
               .where(status_id: [AuthAdmissionBinding::REDEEMED_STATUS_ID, AuthAdmissionBinding::SWITCHED_STATUS_ID])
           end
+          rejection_reason = "no_redeemed_binding"
           binding =
             candidates.lock.to_a.find do |candidate|
-              next false if source_auth_session_id &&
-                candidate.admitted_auth_ceremony_session_id != source_auth_session_id
+              if source_auth_session_id && candidate.admitted_auth_ceremony_session_id != source_auth_session_id
+                rejection_reason = "source_session_mismatch" if rejection_reason == "no_redeemed_binding"
+                next false
+              end
 
               expected = AuthAdmissionBinding.browser_digest(
                 surface:, entry_ref: candidate.entry_ref, nonce: base_browser_nonce,
               )
-              ActiveSupport::SecurityUtils.secure_compare(candidate.base_browser_digest, expected) &&
-                result_root_context_matches?(candidate, locked_transaction, base_token)
+              unless ActiveSupport::SecurityUtils.secure_compare(candidate.base_browser_digest, expected)
+                rejection_reason = "browser_marker_mismatch" unless rejection_reason.start_with?("root_session_")
+                next false
+              end
+
+              matches_root = result_root_context_matches?(candidate, locked_transaction, base_token)
+              unless matches_root
+                rejection_reason = base_token ? "root_session_mismatch" : "root_session_missing"
+              end
+              matches_root
             end
-          raise ActiveRecord::RecordNotFound unless binding
+          unless binding
+            log_result_binding_rejection(surface, rejection_reason)
+            raise Denied.new(
+              "result browser binding is unavailable", code: "return_binding_mismatch",
+                                                       context: { reason: rejection_reason },
+            )
+          end
 
           unless binding.redeemed? || (allow_switched && binding.switched?)
+            log_result_binding_rejection(surface, "binding_status_mismatch")
             raise Denied.new("result browser binding mismatch", code: "return_binding_mismatch")
           end
           # WU-06 (A06-2): a result issued before the curfew is not accepted at or after it. The
@@ -160,6 +179,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
           # cannot move the decision across the deadline after this check.
           if !cancellation && binding.purpose == "authentication_handoff" &&
               !AdmissionCurfewValue.for(binding).within?
+            log_result_binding_rejection(surface, "admission_expired")
             raise Denied.new("sign-in path curfew has passed", code: "expired_admission")
           end
 
@@ -168,6 +188,12 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       end
     rescue ActiveRecord::RecordNotFound
       raise Denied.new("result browser binding is unavailable", code: "return_binding_mismatch")
+    end
+
+    private def log_result_binding_rejection(surface, reason)
+      Rails.logger.info(
+        JitLogEvent.format("visa.oidc.browser_binding.rejected", surface: surface.to_s, reason:),
+      )
     end
 
     def validate_registration_restart_browser!(binding:, surface:, base_browser_nonce:, base_token:, scope:, method:)
@@ -1576,6 +1602,9 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       if binding.base_token_id.nil? && !transaction.consumed?
         return root_hidden_at_admission?(binding, transaction, token)
       end
+      if binding.parent_kind == :authorization_transaction && transaction.intent == "sign_in" && !transaction.consumed?
+        return refreshed_admission_root?(binding, token)
+      end
       return false unless token && transaction.consumed?
 
       case transaction
@@ -1589,6 +1618,16 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       else
         false
       end
+    end
+
+    def refreshed_admission_root?(binding, token)
+      return false unless token&.device_session_id
+
+      # The result request can refresh the Visa root before checking the admission.
+      admitted_root = admission_base_token_record(binding)
+      admitted_root && admitted_root.class == token.class &&
+        admitted_root.device_session_id == token.device_session_id &&
+        admitted_root.subject_public_id == token.subject_public_id
     end
 
     # The Visa root cookie is SameSite=Strict: an authorization reached through a cross-site redirect

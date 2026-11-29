@@ -40,6 +40,17 @@ public route requires assigning it to an owned category and updating its enforce
 | `PUBLIC_SOCIAL`               | Auth APP/ORG social link and provider callback routes                                                    | Provider/state validation and ceremony records own execution safety.                                                                         |
 | `PUBLIC_APPLE_NOTIFICATIONS`  | Auth APP `POST /apple/notifications`                                                                     | Apple Server Notifications V2 webhook; JWS verified, not session-authenticated.                                                              |
 
+Within `PUBLIC_AUTH_STEP_UP`, Auth APP serves first registration for an existing Base APP client:
+
+| Method | Form                                       | Start                                   | Continuation                                | Submit proof                                    |
+| ------ | ------------------------------------------ | --------------------------------------- | ------------------------------------------- | ----------------------------------------------- |
+| Email  | GET `/verification/registration/email/new` | POST `/verification/registration/email` | GET `/verification/registration/email/edit` | PATCH or PUT `/verification/registration/email` |
+| TOTP   | GET `/verification/registration/totp/new`  | POST `/verification/registration/totp`  | GET `/verification/registration/totp`       | PATCH or PUT `/verification/registration/totp`  |
+
+Both are open ceremony controllers excluded from Sign Entry. The Auth host availability gate runs
+before enrollment. Start requires a Rails authenticity token and signed Base admission. Continuation
+requires Access browser continuity. Base completes its own session-bound credential registration.
+
 The exact host constraints and verb/path inventory are the live Auth and Visa route files under
 `config/routes/`. The PWA offline category and all non-Auth/Visa product surfaces are outside the
 current public-entrypoint inventory.

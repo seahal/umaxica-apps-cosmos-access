@@ -49,7 +49,11 @@ class BaseStepUpAuthorization
         proof.claims["sub"] == root.subject_public_id
       return [] if surface == "app" && proof.claims["authentication_epoch"] != root.authentication_epoch
 
-      BaseStepUpMethodPolicy.for(realm: surface, security_mode_id: proof.claims["security_mode_id"]).keys
+      permitted = BaseStepUpMethodPolicy.for(realm: surface, security_mode_id: proof.claims["security_mode_id"]).keys
+      return permitted unless surface == "app"
+
+      available = proof.claims.fetch("available_methods")
+      permitted.select { |method| available.include?(method.to_s) }
     end
   end
 end

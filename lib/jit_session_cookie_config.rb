@@ -33,7 +33,8 @@ module JitSessionCookieConfig
   # contexts, not a top-level first-party session).
   def session_options(force_secure:)
     {
-      expire_after: 14.days,
+      # Keep the Rails cookie available through the 30-minute Auth ceremony window.
+      expire_after: 31.minutes,
       key: cookie_key(force_secure: force_secure),
       secure: force_secure,
       httponly: true,

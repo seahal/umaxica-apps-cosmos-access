@@ -20,13 +20,13 @@ Models, migrations, and database connections associated with removed RP surfaces
 separate model/database report. Persisted history does not establish that an RP route, controller,
 session writer, or token issuer remains active in Access.
 
-Principal-wide Visa authority stops record a realm-local authentication-epoch cutoff. Browser-session
-resolution reads the matching cutoff on the writer and refuses a root only when its local
-`authentication_epoch` is lower than the cutoff; equality remains eligible. APP and ORG OIDC result
-finalization also checks matching `all_sessions` Governance receipts committed at or after the
-authentication event, along with the authority-stop cutoff, before issuing a root. APP applies the
-same check before admitting a session-resolution flow. These checks govern Access's local session
-authority and do not change external ORG JWT claims.
+Principal-wide Visa authority stops record a realm-local authentication-epoch cutoff.
+Browser-session resolution reads the matching cutoff on the writer and refuses a root only when its
+local `authentication_epoch` is lower than the cutoff; equality remains eligible. APP and ORG OIDC
+result finalization also checks matching `all_sessions` Governance receipts committed at or after
+the authentication event, along with the authority-stop cutoff, before issuing a root. APP applies
+the same check before admitting a session-resolution flow. These checks govern Access's local
+session authority and do not change external ORG JWT claims.
 
 ## Step-up evidence
 
@@ -42,3 +42,14 @@ dated records. They do not change the current local ownership above. See the
 [Visa OP host decision](../../adr/visa-op-host.md), the
 [external RP registration boundary](../architecture/base-auth-seven-rp-boundary.md), and the
 [logout contract](logout-session-management.md).
+
+## Base App refresh credentials after step-up
+
+A successful Base App step-up code exchange returns a successor refresh credential for the existing
+OP grant. Visa stores its digest through the existing grant's expiry. The current credential remains
+valid until the confidential RP completes a refresh with the successor. A lost exchange response
+therefore leaves an already signed-in RP able to refresh. The first successful refresh with a
+successor makes it current under the device, root, and grant locks. Independently issued successors
+are kept until used or expired so concurrent code exchanges can finish at the RP in either order. A
+stopped grant disables every credential for it. Base Org step-up retains its existing ID and access
+token response.

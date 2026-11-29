@@ -38,12 +38,14 @@
                 </button>
                 <p id="passkey-status" role="status" aria-live="polite" data-webauthn-status></p>
                 <%= form_with url: "/verification/passkey", method: :post, local: true, authenticity_token: false,
-                              data: { webauthn_submit: "form" } do %>
+                              data: { webauthn_submit: realm == :app ? "auto-form" : "form" } do %>
                   <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
                   <%= hidden_field_tag :challenge_id, "", id: "passkey-challenge-id" %>
                   <%= hidden_field_tag :assertion_json, "", id: "assertion-json" %>
-                  <button id="submit-assertion" class="auth-app-primary" type="submit" disabled
-                          data-webauthn-result><%= t("sign.step_up_passkey.submit") %></button>
+                  <% if realm == :org %>
+                    <button id="submit-assertion" class="auth-app-primary" type="submit" disabled
+                            data-webauthn-result><%= t("sign.step_up_passkey.submit") %></button>
+                  <% end %>
                 <% end %>
               </div>
             </li>

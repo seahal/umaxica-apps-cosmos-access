@@ -24,7 +24,8 @@ module StepUpEmailChallenge
               transaction: transaction, credential_ref: credential_ref,
               generation: generation, code: code,
             ),
-            email_code_issued_at: now, email_code_expires_at: [now + 10.minutes, transaction.expires_at].min,
+            email_code_issued_at: now,
+            email_code_expires_at: [now + ContactOtpTimingValue::CODE_LIFETIME, transaction.expires_at].min,
             email_code_consumed_at: nil, email_delivery_state: "pending",
           )
           generation

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title><%= t("first_totp.title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history %>
+</head>
+<body>
+  <%= render "auth/app/sign/mark" %>
+  <main class="auth-app-main"><div class="auth-app-page">
+    <h1><%= t("first_totp.title") %></h1>
+    <%= form_with url: auth_app_verification_registration_totp_path(ri: params[:ri]), method: :patch,
+                  authenticity_token: true do %>
+      <% if @enrollment.status == "pending" %>
+        <p><%= t("first_totp.setup_help") %></p>
+        <dl><dt><%= t("first_totp.setup_key") %></dt><dd><code><%= @enrollment.data.fetch("totp_seed") %></code></dd></dl>
+        <% if response.status == 422 %>
+          <p role="alert"><%= t("first_totp.invalid") %></p>
+        <% end %>
+        <%= label_tag :otp_code, t("first_totp.code") %>
+        <%= text_field_tag :otp_code, nil, required: true, maxlength: 6, pattern: "[0-9]{6}", inputmode: "numeric",
+                           autocomplete: "one-time-code" %>
+      <% end %>
+      <%= submit_tag t("actions.continue"), class: "auth-app-primary" %>
+    <% end %>
+  </div></main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

@@ -3,8 +3,9 @@
 class BaseStepUpEmail
   class Refused < StandardError; end
 
-  MAX_ATTEMPTS = 5
-  RESEND_WINDOW = 60.seconds
+  class Unavailable < StandardError; end
+
+  class CoolingDown < StandardError; end
 
   class << self
     public
@@ -18,6 +19,8 @@ class BaseStepUpEmail
       )
       delivered = result.verified? && result.claims["result"] == "delivered"
       recorded = record.mark_bound_email_delivery!(transaction: ceremony, generation:, success: delivered)
+      raise Unavailable if result.unavailable?
+
       delivered && recorded
     end
 
@@ -29,7 +32,7 @@ class BaseStepUpEmail
         ceremony.with_lock do
           record.with_lock do
             next false unless record.step_up_ceremony_transaction_ref == ceremony.transaction_id &&
-              record.attempt_count < MAX_ATTEMPTS
+              record.attempt_count < ContactOtpTimingValue::FAILURE_LIMIT
 
             verified = record.consume_bound_email_code!(
               transaction: ceremony, credential_ref: record.email_credential_ref, code:,
@@ -47,15 +50,17 @@ class BaseStepUpEmail
       OpBaseAppRecord.connected_to(role: :writing) do
         ceremony.with_lock do
           link = ClientOidcStepUpBinding.includes(:grant).find_by!(step_up_ceremony_transaction_id: ceremony.id)
-          root = ClientToken.lock.find(link.grant.client_token_id)
+          root = ClientToken.lock.find_by!(public_id: ceremony.session_ref)
+          device = root.device_session_record
           now = ClientToken.database_now
           raise Refused unless root.public_id == ceremony.session_ref && root.subject_public_id == ceremony.actor_ref &&
-            root.active_status?(now) && link.grant.revoked_at.nil?
+            root.active_status?(now) && device&.usable? && device.current_refresh_token_id == root.id &&
+            OpGrantRootBindingService.matches?(root:, device:, grant: link.grant)
 
           record = ClientStepUpSession.lock.find_or_initialize_by(user_token_id: root.id)
           bind_record!(record, ceremony, now)
-          raise Refused if record.attempt_count >= MAX_ATTEMPTS ||
-            (record.email_code_issued_at && record.email_code_issued_at > now - RESEND_WINDOW)
+          raise Refused if record.attempt_count >= ContactOtpTimingValue::FAILURE_LIMIT
+          raise CoolingDown if record.email_code_issued_at && record.email_code_issued_at > now - ContactOtpTimingValue::SEND_COOLDOWN
 
           generation = record.issue_bound_email_code!(transaction: ceremony, credential_ref: contact_ref, code:)
           [record, generation]

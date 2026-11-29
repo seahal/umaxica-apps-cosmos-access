@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= t("auth.first_email_enrollment.title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history %>
+</head>
+<body>
+  <%= render "auth/app/sign/mark" %>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <h1><%= t("auth.first_email_enrollment.title") %></h1>
+      <% if response.status == 422 %>
+        <p role="alert"><%= t("auth.first_email_enrollment.invalid_code") %></p>
+      <% end %>
+      <%= form_with url: auth_app_verification_registration_email_path(ri: params[:ri]),
+                    method: :patch, authenticity_token: true, class: "auth-app-fields" do |form| %>
+        <%= form.label :otp_code, t("auth.first_email_enrollment.code") %>
+        <%= form.text_field :otp_code, required: true, maxlength: 6, inputmode: "numeric", autocomplete: "one-time-code" %>
+        <%= form.submit t("auth.first_email_enrollment.confirm"), class: "auth-app-primary" %>
+      <% end %>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

@@ -142,6 +142,10 @@ module RpSession
     refresh_token_digest_matches?(verifier)
   end
 
+  def refresh_credential_matches?(verifier, now:)
+    refresh_token_digest_matches?(verifier)
+  end
+
   def refresh_token_digest_matches?(verifier)
     candidate = encoded_refresh_token_digest(verifier)
     secure_compare?(refresh_token_digest, candidate)

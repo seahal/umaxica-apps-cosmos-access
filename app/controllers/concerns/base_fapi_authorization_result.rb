@@ -43,7 +43,18 @@ module BaseFapiAuthorizationResult
       status: :see_other,
       allow_other_host: true,
     )
-  rescue BaseAuthAdmissionCoordinator::Denied, ActiveRecord::RecordNotFound, KeyError, ArgumentError
+  rescue BaseAuthAdmissionCoordinator::Denied => e
+    if e.code == "return_binding_mismatch" && e.context["reason"] == "root_session_missing" &&
+        request.headers["Sec-Fetch-Site"] == "cross-site" &&
+        @op_browser_session_failure_reason == :missing_access_token
+      return render(
+        template: "visa/shared/continue_oidc_result", layout: false,
+        locals: { continuation_path: url_for(action: :show, only_path: true, **parsed) },
+      )
+    end
+
+    render_invalid
+  rescue ActiveRecord::RecordNotFound, KeyError, ArgumentError
     render_invalid
   rescue Umaxica::Valkey::Unavailable, Umaxica::Valkey::OperationError
     render plain: "認証結果を確認できません。ログインを最初からやり直してください",

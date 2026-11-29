@@ -310,19 +310,36 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     assert_equal "invalid_request", response.parsed_body.fetch("error")
   end
 
+  test "App refresh promotes a successor without consuming other pending successors" do
+    root = install_silent_browser_session
+    proof_key = OpenSSL::PKey::RSA.generate(3072)
+    proof_jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
+    grant = create_app_step_up_grant(root, JitSecurityJwtThumbprintCalculator.calculate(proof_jwk))
+    refresh = grant.issue_refresh_token!(expires_at: 10.minutes.from_now)
+    first, second =
+      grant.with_parent_and_self_lock do
+        now = OpAppGrant.database_now
+        [grant.stage_step_up_refresh_token!(now:).first, grant.stage_step_up_refresh_token!(now:).first]
+      end
+
+    assert_existing_app_refresh(refresh, proof_key, proof_jwk)
+    assert_existing_app_refresh(second, proof_key, proof_jwk)
+    assert_equal 1, grant.step_up_refresh_credentials.count
+    post_app_refresh(refresh, proof_key, proof_jwk)
+
+    assert_response :bad_request
+    assert_equal "invalid_grant", response.parsed_body.fetch("error")
+    assert_existing_app_refresh(first, proof_key, proof_jwk)
+    assert_equal 0, grant.step_up_refresh_credentials.count
+  end
+
   test "a live App OP grant completes passkey step-up and redeems the code" do
     root = install_silent_browser_session
     verifier = SecureRandom.urlsafe_base64(32)
     proof_key = OpenSSL::PKey::RSA.generate(3072)
     proof_jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
     thumbprint = JitSecurityJwtThumbprintCalculator.calculate(proof_jwk)
-    grant = OpAppGrant.create!(
-      client_token_id: root.id, oidc_client_id: BASE_CLIENT_ID, authentication_epoch: root.authentication_epoch,
-      dpop_jkt: thumbprint, oidc_jti: SecureRandom.uuid, oidc_scope: "openid",
-      oidc_auth_time: root.authentication_event_at,
-      oidc_acr: "aal2", oidc_amr: JSON.generate(["passkey"]), oidc_nonce: SecureRandom.urlsafe_base64(32),
-      oidc_access_token_max_expires_at: 10.minutes.from_now, refresh_token_expires_at: 10.minutes.from_now,
-    )
+    grant = create_app_step_up_grant(root, thumbprint)
     refresh = grant.issue_refresh_token!(expires_at: 10.minutes.from_now)
     callback = URI.parse(@fields.fetch("redirect_uri"))
     callback.path = AuthBoundaryAuthorityMap.step_up_callback_path_for(BASE_CLIENT_ID)
@@ -344,7 +361,8 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
 
     assert_response :see_other
     assert_equal "/oauth/authorize/bootstrap", URI(response.location).path
-    api = step_up_account_api(root)
+    api = step_up_account_api(root, available_methods: %w(passkey))
+    after_handoff_expiry = nil
     ClientAuthApiClient.stub(:new, ->(realm:) { api }) do
       follow_redirect!(headers: navigation)
 
@@ -352,35 +370,49 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
       assert_equal "/verification/handoff", URI(response.location).path
       entry_ref = URI.decode_www_form(URI(response.location).query).to_h.fetch("entry_ref")
       binding = ClientAuthAdmissionBinding.find_by!(entry_ref:)
-      link = ClientOidcStepUpBinding.find_by!(step_up_ceremony_transaction_id: binding.step_up_ceremony_transaction_id)
+      link = ClientOidcStepUpBinding.includes(:step_up_ceremony_transaction).find_by!(
+        step_up_ceremony_transaction_id: binding.step_up_ceremony_transaction_id,
+      )
 
       assert_equal grant.id, link.grant_id
       assert_equal "step_up_handoff", binding.purpose
       4.times do
         break if URI(response.location).path == "/verification"
 
-        follow_redirect!(headers: navigation)
+        if URI(response.location).host == ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
+          JitSessionCookieConfig.stub(:force_secure?, true) { follow_redirect!(headers: navigation) }
+        else
+          follow_redirect!(headers: navigation)
+        end
 
         assert_response :redirect
       end
       assert_equal "/verification", URI(response.location).path
 
       assert_response :see_other
-      follow_redirect!(headers: navigation)
+      after_handoff_expiry = assert_app_step_up_cookie_lifetime(binding, link.step_up_ceremony_transaction)
+      JitSessionCookieConfig.stub(:force_secure?, true) { follow_redirect!(headers: navigation) }
 
       assert_response :ok
       assert_includes response.body, "/verification/passkey/options"
+      assert_select ".registration-methods > li", count: 1
+      assert_select "a.registration-method[href='/verification/totp']", count: 0
+      assert_select "a.registration-method[href='/verification/email']", count: 0
     end
     api.verify
-    code, root_access_cookie, visa_session = complete_step_up(root:, navigation:, realm: :app)
+    code, root_access_cookie, visa_session =
+      complete_step_up(root:, navigation:, realm: :app, options_at: after_handoff_expiry)
 
     assert_equal visa_session, session.to_hash
     assert_equal Digest::SHA256.hexdigest(root_access_cookie),
                  Digest::SHA256.hexdigest(cookies[AuthenticationCookieName.access].to_s)
     assert_nil session[BaseAdmissionBrowserBinding::BROWSER_NONCE_SESSION_KEY]
     transaction = ClientOidcAuthorizationTransaction.find_by!(state: fields.fetch("state"))
-    exchange_passkey_code(code:, verifier:, proof_key:, proof_jwk:, thumbprint:, transaction:)
+    exchange = exchange_passkey_code(code:, verifier:, proof_key:, proof_jwk:, thumbprint:, transaction:)
+    replacement = exchange.fetch("refresh_token")
 
+    assert_not_equal refresh, replacement
+    assert_equal grant.public_id, ClientToken.parse_refresh_token(replacement).first
     assert_equal previous_authority, step_up_authority_snapshot(root, grant)
     assert_step_up_audit(ClientStepUpAuditOutbox, grant, transaction)
     assert_step_up_admission_refusal(fields, root, grant, "client", ClientStepUpAuditOutbox)
@@ -1143,6 +1175,71 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     assert_equal count, ClientOidcPushedRequest.count
   end
 
+  [0, 1, 3].each do |rotations|
+    test "App step-up redeems a code with the original grant after #{rotations} root refresh rotations" do
+      issued_root = install_silent_browser_session
+      issued_root.update!(refresh_token_generation: 0)
+      verifier = SecureRandom.urlsafe_base64(32)
+      proof_key = OpenSSL::PKey::RSA.generate(3072)
+      proof_jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
+      thumbprint = JitSecurityJwtThumbprintCalculator.calculate(proof_jwk)
+      grant = create_app_step_up_grant(issued_root, thumbprint)
+      grant.issue_refresh_token!(expires_at: 10.minutes.from_now)
+      root = issued_root
+      rotations.times { root = rotate_step_up_root(root) }
+
+      assert_equal rotations, root.refresh_token_generation
+      fields = step_up_binding_fields(root).merge(
+        "code_challenge" => Base64.urlsafe_encode64(Digest::SHA256.digest(verifier), padding: false),
+        "dpop_jkt" => thumbprint,
+      )
+      transaction = prepare_app_step_up_transaction(fields, root, grant: grant.public_id)
+      link = ClientOidcStepUpBinding.find(transaction.id)
+      code = issue_verified_app_step_up_code(transaction, root)
+      transaction.reload
+      exchange = exchange_passkey_code(code:, verifier:, proof_key:, proof_jwk:, thumbprint:, transaction:)
+
+      assert_equal grant.id, link.grant_id
+      assert_equal issued_root.id, grant.reload.client_token_id
+      assert_equal grant.public_id, ClientToken.parse_refresh_token(exchange.fetch("refresh_token")).first
+    end
+  end
+
+  {
+    "full reauthentication in the same family" => :reauthentication,
+    "another refresh token family" => :family,
+    "another device session" => :device,
+    "another OIDC client" => :client,
+    "a revoked grant" => :revoked,
+    "a blank current root family" => :blank_current,
+    "a blank issuance root family" => :blank_issued,
+    "an issuance root from a future generation" => :future_generation,
+  }.each do |description, mismatch|
+    test "App step-up returns login_required for #{description}" do
+      issued_root = install_silent_browser_session
+      issued_root.update!(refresh_token_generation: 0)
+      grant =
+        if mismatch == :client
+          OpAppGrant.create!(
+            client_token_id: issued_root.id, oidc_client_id: "core-app-jp",
+            authentication_epoch: issued_root.authentication_epoch,
+          )
+        else
+          create_app_step_up_grant(issued_root, @fields.fetch("dpop_jkt"))
+        end
+      root = mismatched_step_up_root(issued_root, grant, mismatch)
+      state, request_uri = post_step_up_par(step_up_binding_fields(root), grant: grant.public_id)
+      consumer = BasePushedAuthorizationConsumer.new(
+        client_id: BASE_CLIENT_ID, request_uri:, realm: "app",
+        browser_nonce: SecureRandom.urlsafe_base64(32), step_up_session: -> { root },
+      )
+      location = URI(consumer.call)
+
+      assert_equal "login_required", URI.decode_www_form(location.query).to_h.fetch("error")
+      assert_not ClientOidcAuthorizationTransaction.exists?(state:)
+    end
+  end
+
   private
 
   def par_fields_for(client_id:, resource_type:)
@@ -1220,6 +1317,16 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     result
   end
 
+  def create_app_step_up_grant(root, thumbprint)
+    OpAppGrant.create!(
+      client_token_id: root.id, oidc_client_id: BASE_CLIENT_ID, authentication_epoch: root.authentication_epoch,
+      dpop_jkt: thumbprint, oidc_jti: SecureRandom.uuid, oidc_scope: "openid",
+      oidc_auth_time: root.authentication_event_at,
+      oidc_acr: "aal2", oidc_amr: JSON.generate(["passkey"]), oidc_nonce: SecureRandom.urlsafe_base64(32),
+      oidc_access_token_max_expires_at: 10.minutes.from_now, refresh_token_expires_at: 10.minutes.from_now,
+    )
+  end
+
   def step_up_authority_snapshot(root, grant)
     subject = root.subject_public_id
     [
@@ -1230,6 +1337,13 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
   end
 
   def assert_existing_app_refresh(refresh, proof_key, proof_jwk)
+    post_app_refresh(refresh, proof_key, proof_jwk)
+
+    assert_response :ok
+    assert_equal refresh, response.parsed_body.fetch("refresh_token")
+  end
+
+  def post_app_refresh(refresh, proof_key, proof_jwk)
     endpoint = OidcIssuer.token_endpoint("client")
     proof = JWT.encode(
       { htm: "POST", htu: endpoint, iat: Time.current.to_i, jti: SecureRandom.uuid },
@@ -1244,9 +1358,6 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
         client_assertion: OidcClientAssertionJwt.issue(client_id: BASE_CLIENT_ID, token_url: endpoint),
       }, headers: { "DPoP" => proof },
     )
-
-    assert_response :ok
-    assert_equal refresh, response.parsed_body.fetch("refresh_token")
   end
 
   def assert_step_up_admission_refusal(fields, root, grant, resource_type, audit_model)
@@ -1312,22 +1423,67 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     assert_equal Digest::SHA256.hexdigest(grant.public_id), refusal.session_id_digest
   end
 
-  def post_step_up_par(fields, resource_type: "client")
+  def rotate_step_up_root(root)
+    result = root.class.rotate_refresh!(presented_refresh_digest: root.refresh_token_digest)
+
+    assert_equal :rotated, result.fetch(:status)
+    result.fetch(:token)
+  end
+
+  def step_up_binding_fields(root)
+    callback = URI.parse(@fields.fetch("redirect_uri"))
+    callback.path = AuthBoundaryAuthorityMap.step_up_callback_path_for(BASE_CLIENT_ID)
+    @fields.merge(
+      "step_up_subject" => root.subject_public_id, "redirect_uri" => callback.to_s,
+      "claims" => OidcAuthorizeRequestResolver::STEP_UP_CLAIMS, "prompt" => "login",
+    )
+  end
+
+  def mismatched_step_up_root(issued_root, grant, mismatch)
+    case mismatch
+    when :reauthentication
+      now = ClientToken.database_now
+      root = ClientToken.replace_current_for_reauthentication!(
+        token: issued_root, authentication_event_at: now, established_authentication_method: "passkey", now:,
+      ).fetch(:token)
+
+      assert_equal issued_root.refresh_token_family_id, root.refresh_token_family_id
+      root
+    when :device
+      install_silent_browser_session
+    when :client
+      issued_root
+    when :revoked
+      grant.update!(revoked_at: ClientToken.database_now)
+      issued_root
+    else
+      root = rotate_step_up_root(issued_root)
+      case mismatch
+      when :family then root.update_columns(refresh_token_family_id: SecureRandom.uuid)
+      when :blank_current then root.update_columns(refresh_token_family_id: "")
+      when :blank_issued then issued_root.update_columns(refresh_token_family_id: nil)
+      when :future_generation then issued_root.update_columns(refresh_token_generation: 2)
+      end
+      root
+    end
+  end
+
+  def post_step_up_par(fields, resource_type: "client", grant: nil)
     client_id = fields.fetch("client_id")
     endpoint = OidcIssuer.pushed_authorization_request_endpoint(resource_type)
     state = SecureRandom.urlsafe_base64(32)
     assertion = OidcClientAssertionJwt.issue(client_id:, token_url: endpoint)
     post(
       "/oauth/par",
-      params: signed_step_up_par_fields(fields.merge("state" => state, "client_assertion" => assertion)),
+      params: signed_step_up_par_fields(fields.merge("state" => state, "client_assertion" => assertion), grant:),
     )
 
     assert_response :created
     [state, response.parsed_body.fetch("request_uri")]
   end
 
-  def prepare_app_step_up_transaction(fields, root, security_mode_id: nil)
-    state, request_uri = post_step_up_par(fields)
+  def prepare_app_step_up_transaction(fields, root, security_mode_id: nil, grant: nil)
+    state, request_uri = post_step_up_par(fields, grant:)
     consumer = BasePushedAuthorizationConsumer.new(
       client_id: BASE_CLIENT_ID, request_uri:, realm: "app",
       browser_nonce: SecureRandom.urlsafe_base64(32), step_up_session: -> { root },
@@ -1414,6 +1570,10 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
 
       assert_response :ok
       assert_includes response.body, "/verification/cancellation"
+      if resource_type == "client"
+        assert_select "a.registration-method[href='/verification/totp']", count: 1
+        assert_select "a.registration-method[href='/verification/email']", count: 1
+      end
     end
     api.verify
 
@@ -1532,16 +1692,29 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     assert_equal 1, events.distinct.count(:context_ref)
   end
 
-  def complete_step_up(root:, navigation:, realm:)
-    auth_surface = ClientAuthApiRequestJwt::AUTH_SURFACES.fetch(realm)
-    auth_origin = JumpRtSurface.issuer_origin(auth_surface)
-    post("#{auth_origin}/verification/passkey/options", headers: { "Accept" => "application/json" })
+  def assert_app_step_up_cookie_lifetime(binding, ceremony)
+    admitted = ClientAuthCeremonySession.find(binding.reload.admitted_auth_ceremony_session_id)
+    cookie = Array(response.headers["Set-Cookie"]).find { |header| header.start_with?("__Host-auth_sid=") }
+    expires = cookie.to_s[/; expires=([^;]+)/i, 1]
+    expected_expiry = [ceremony.expires_at, binding.curfew_at, admitted.created_at + AuthCeremonySession::DEFAULT_TTL].min
+    after_handoff_expiry = binding.expires_at + 1.second
 
-    assert_response :ok
-    submit_passkey_assertion(
-      auth_origin:, ceremony: nil, challenge_options: response.parsed_body,
-      subject: root.subject_public_id, step_up: true, realm:,
-    )
+    assert_predicate expires, :present?
+    assert_includes cookie.to_s.split(";").drop(1).map { |attribute| attribute.strip.downcase }, "secure"
+    assert_equal expected_expiry.to_i, Time.httpdate(expires).to_i
+    assert_equal expected_expiry, admitted.expires_at
+    assert_operator after_handoff_expiry, :<, admitted.expires_at
+    after_handoff_expiry
+  end
+
+  def complete_step_up(root:, navigation:, realm:, options_at: nil)
+    if options_at
+      JitSessionCookieConfig.stub(:force_secure?, true) do
+        verify_step_up_passkey(root:, realm:, options_at:)
+      end
+    else
+      verify_step_up_passkey(root:, realm:)
+    end
 
     assert_response :see_other
     completion = response.location
@@ -1564,6 +1737,24 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
 
     assert_response :see_other
     [URI.decode_www_form(URI(response.location).query).to_h.fetch("code"), root_access_cookie, visa_session]
+  end
+
+  def verify_step_up_passkey(root:, realm:, options_at: nil)
+    auth_surface = ClientAuthApiRequestJwt::AUTH_SURFACES.fetch(realm)
+    auth_origin = JumpRtSurface.issuer_origin(auth_surface)
+    request_options =
+      -> { post("#{auth_origin}/verification/passkey/options", headers: { "Accept" => "application/json" }) }
+    if options_at
+      ClientAuthCeremonySession.stub(:database_now, options_at) { request_options.call }
+    else
+      request_options.call
+    end
+
+    assert_response :ok
+    submit_passkey_assertion(
+      auth_origin:, ceremony: nil, challenge_options: response.parsed_body,
+      subject: root.subject_public_id, step_up: true, realm:,
+    )
   end
 
   def assert_step_up_completion_form_target(realm)
@@ -1600,7 +1791,7 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     )
   end
 
-  def step_up_account_api(root, count: 4, security_mode_id: nil)
+  def step_up_account_api(root, count: 4, security_mode_id: nil, available_methods: %w(passkey email_otp totp))
     security_mode_id ||= root.is_a?(OperatorToken) ? SecurityModeConfigurable::ADVANCED : SecurityModeConfigurable::NORMAL
     proof = ClientAuthApiClient::Result.new(
       status: :verified, reason: nil, claims: {
@@ -1609,6 +1800,7 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
         "sub" => root.subject_public_id,
         "authentication_epoch" => root.authentication_epoch,
         "security_mode_id" => security_mode_id,
+        **(root.is_a?(ClientToken) ? { "available_methods" => available_methods } : {}),
       },
     )
     api = Minitest::Mock.new
@@ -1777,8 +1969,11 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     send_exchange.call(nonce)
 
     assert_response :ok
+    exchange = response.parsed_body
+
     assert_exchanged_passkey_tokens(transaction, thumbprint)
     assert_passkey_code_replay(send_exchange, transaction, verifier)
+    exchange
   end
 
   def assert_passkey_code_replay(send_exchange, transaction, verifier)
@@ -1854,7 +2049,7 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     tokens = response.parsed_body
 
     assert_equal "DPoP", tokens.fetch("token_type")
-    if transaction.intent == "step_up"
+    if transaction.intent == "step_up" && transaction.surface == "org"
       assert_not tokens.key?("refresh_token")
       assert_not tokens.key?("refresh_token_expires_in")
     else

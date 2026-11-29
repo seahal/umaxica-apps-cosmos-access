@@ -380,6 +380,14 @@ ja:
     vocabulary_public_id_snapshot: 語彙公開IDのスナップショット
     webauthn_id: WebAuthn ID
   auth:
+    first_email_enrollment:
+      title: 本人確認用のメールアドレスを登録
+      address: メールアドレス
+      send: 確認コードを送信
+      code: メールに届いた6桁の確認コード
+      confirm: メールアドレスを確認
+      invalid_email: 有効なメールアドレスを入力してください。
+      invalid_code: 確認コードが違うか、有効期限が切れています。
     rp_feature_unavailable: "この機能は現在ご利用いただけません。時間をおいてもう一度お試しください。"
     app:
       dashboards:
@@ -457,6 +465,8 @@ ja:
       verification_required: 認証が必要です。
     unauthorized: 権限がありません
   visa:
+    oidc_result:
+      continue: "ログインを続ける"
     app:
       sign:
         in:
@@ -758,6 +768,12 @@ ja:
       verification_failed: パスキーの検証に失敗しました。
       verification_required: パスキーの登録は WebAuthn 認証で完了する必要があります。
   hello: やぁ、せかい
+  first_totp:
+    title: 認証アプリを登録
+    setup_key: 設定キー
+    setup_help: 認証アプリにこのキーを時間ベースで登録し、表示された6桁のコードを入力してください。
+    code: 認証アプリのコード
+    invalid: コードが一致しません。認証アプリに現在表示されている6桁のコードを入力してください。
   helpers:
     select:
       prompt: 選択してください
@@ -973,6 +989,9 @@ ja:
       title: "メールコードを使う"
       contact: "メールアドレス"
       send_code: "コードを送る"
+      invalid_code: "コードが違うか、有効期限が切れています。"
+      resend: "コードを再送する"
+      resend_wait: "コードを送ったばかりです。30秒ほど待ってから再送してください。"
     step_up_totp:
       title: "認証アプリのコードを使う"
       authenticator: "認証器"

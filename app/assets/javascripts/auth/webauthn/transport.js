@@ -72,7 +72,7 @@ export async function fetchOptions({ url, csrfToken, body, signal, fetcher }) {
 
 /**
  * @param {DeliverResultInput} input
- * @returns {Promise<{ form: HTMLFormElement, mode: "form" } | { location: string, mode: "fetch" }>}
+ * @returns {Promise<{ form: HTMLFormElement, mode: "form" | "auto-form" } | { location: string, mode: "fetch" }>}
  */
 export async function deliverResult({
   mode,
@@ -84,7 +84,7 @@ export async function deliverResult({
   fetcher,
   navigate,
 }) {
-  if (mode !== "form" && mode !== "fetch") {
+  if (mode !== "form" && mode !== "auto-form" && mode !== "fetch") {
     throw new TypeError("WebAuthn result delivery mode is unsupported");
   }
   if (typeof challengeId !== "string" || challengeId.length === 0) {
@@ -106,6 +106,15 @@ export async function deliverResult({
       throw new TypeError("WebAuthn result form requires a submit button");
     }
     submitButton.disabled = false;
+    return { form: resultForm, mode };
+  }
+
+  if (mode === "auto-form") {
+    sameOriginUrl(resultForm.action);
+    if (resultForm.method !== "post") {
+      throw new TypeError("WebAuthn automatic form delivery requires POST");
+    }
+    resultForm.requestSubmit();
     return { form: resultForm, mode };
   }
 

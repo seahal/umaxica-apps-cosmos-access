@@ -69,7 +69,7 @@ function isSettingsPasskeyCompletionRedirect(
     !requestUrl ||
     new URL(requestUrl).pathname !== "/verification/registration/passkey" ||
     location?.origin !== "https://www.umaxica.app" ||
-    location.pathname !== "/identity/passkey_enrollment/completion"
+    location.pathname !== "/identity/passkey/enrollment/completion"
   ) {
     return false;
   }

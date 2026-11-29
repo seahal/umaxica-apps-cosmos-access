@@ -7,9 +7,9 @@ class BaseStepUpCodeIssuer
   class PolicyRefused < Refused; end
 
   REALMS = {
-    "app" => [ClientOidcStepUpBinding, ClientToken, ClientOidcAuthorizationCode, "client", :client_token_id].freeze,
+    "app" => [ClientOidcStepUpBinding, ClientToken, ClientOidcAuthorizationCode, "client"].freeze,
     "org" => [
-      OperatorOidcStepUpBinding, OperatorToken, OperatorOidcAuthorizationCode, "operator", :operator_token_id,
+      OperatorOidcStepUpBinding, OperatorToken, OperatorOidcAuthorizationCode, "operator",
     ].freeze,
   }.freeze
 
@@ -17,7 +17,7 @@ class BaseStepUpCodeIssuer
     public
 
     def call(ceremony:)
-      model, token_model, code_model, resource_type, token_key = REALMS.fetch(ceremony.surface)
+      model, token_model, code_model, resource_type = REALMS.fetch(ceremony.surface)
       model.connection_class_for_self.connected_to(role: :writing) do
         link = model.includes(:authorization_transaction, :grant, :step_up_ceremony_transaction)
           .find_by!(step_up_ceremony_transaction_id: ceremony.id)
@@ -28,7 +28,7 @@ class BaseStepUpCodeIssuer
         model.transaction do
           transaction = link.authorization_transaction
           validate_callback!(transaction, resource_type)
-          root = token_model.find_by(id: grant[token_key])
+          root = token_model.find_by(public_id: ceremony.session_ref)
           live = BaseStepUpSessionBinding.call(resource_type:, client_id: transaction.client_id, current_root: root)
           raise Refused unless live && live.grant.id == grant.id
 

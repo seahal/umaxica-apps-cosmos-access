@@ -23,10 +23,22 @@
             <%= form.submit t("sign.step_up_email.send_code"), class: "auth-app-primary" %>
           <% end %>
         <% else %>
+          <% contact_ref = local_assigns[:contact_ref] %>
+          <% if local_assigns[:invalid_code] %>
+            <p role="alert"><%= t("sign.step_up_email.invalid_code") %></p>
+          <% end %>
+          <% if local_assigns[:resend_wait] %>
+            <p role="alert"><%= t("sign.step_up_email.resend_wait") %></p>
+          <% end %>
           <%= form_with url: "/verification/email", method: :post, local: true do |form| %>
+            <%= hidden_field_tag :contact_ref, contact_ref if contact_ref %>
             <%= form.label :otp_code, t("sign.step_up_totp.code") %>
             <%= form.text_field :otp_code, inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, required: true %>
             <%= form.submit t("sign.step_up_totp.verify"), class: "auth-app-primary" %>
+          <% end %>
+          <% if contact_ref %>
+            <%= button_to t("sign.step_up_email.resend"), "/verification/email/delivery", method: :post,
+                          params: { contact_ref: contact_ref }, class: "auth-app-link" %>
           <% end %>
         <% end %>
         <%= link_to t("actions.back"), "/verification", class: "auth-app-link is-muted" %>

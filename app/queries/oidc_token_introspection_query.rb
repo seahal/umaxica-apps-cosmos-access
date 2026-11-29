@@ -62,7 +62,7 @@ class OidcTokenIntrospectionQuery
     return INACTIVE unless verifier
 
     with_active_grant(public_id) do |grant, now, deadline|
-      next INACTIVE unless deadline.to_i > now.to_i && grant.refresh_token_digest_matches?(verifier)
+      next INACTIVE unless deadline.to_i > now.to_i && grant.refresh_credential_matches?(verifier, now:)
 
       {
         active: true,

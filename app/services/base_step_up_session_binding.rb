@@ -4,15 +4,15 @@
 class BaseStepUpSessionBinding
   Binding = Data.define(:root, :grant)
   MODELS = {
-    "client" => [ClientToken, ClientDeviceSession, OpAppGrant, :client_token_id].freeze,
-    "operator" => [OperatorToken, OperatorDeviceSession, OpOrgGrant, :operator_token_id].freeze,
+    "client" => [ClientToken, ClientDeviceSession, OpAppGrant].freeze,
+    "operator" => [OperatorToken, OperatorDeviceSession, OpOrgGrant].freeze,
   }.freeze
 
   class << self
     public
 
     def call(resource_type:, client_id:, current_root:)
-      root_model, device_model, grant_model, root_key = MODELS.fetch(resource_type)
+      root_model, device_model, grant_model = MODELS.fetch(resource_type)
       return unless current_root.is_a?(root_model)
 
       device = device_model.lock.find_by(id: current_root.device_session_id)
@@ -20,10 +20,10 @@ class BaseStepUpSessionBinding
       now = root_model.database_now
       return unless usable?(root, device, now, resource_type:)
 
-      grant = grant_model.lock.find_by(
-        root_key => root.id, :device_session_id => device.id, :oidc_client_id => client_id, :revoked_at => nil,
-      )
-      Binding.new(root:, grant:) if grant
+      grant = grant_model.lock.find_sole_by(device_session_id: device.id, oidc_client_id: client_id, revoked_at: nil)
+      Binding.new(root:, grant:) if OpGrantRootBindingService.matches?(root:, device:, grant:)
+    rescue ActiveRecord::RecordNotFound
+      nil
     end
 
     private

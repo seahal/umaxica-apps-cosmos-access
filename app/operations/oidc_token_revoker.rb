@@ -93,7 +93,7 @@ class OidcTokenRevoker < ApplicationService
     token_record = find_rp_session_by_public_id(public_id, resource_type: client_resource_type)
     return false unless token_record
     return false unless token_record.oidc_client_id == client_id
-    return false unless token_record.refresh_token_digest_matches?(verifier)
+    return false unless token_record.refresh_credential_matches?(verifier, now: token_record.class.database_now)
 
     RpSessionRevoker.call(
       scope: :rp_session, record: token_record, cause: "token_revocation",

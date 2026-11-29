@@ -97,8 +97,8 @@ function bindContainer(container, { credentials, fetcher, navigate, publicKeyCre
   const status = requiredElement(container, "[data-webauthn-status]", "status element");
   const form = requireForm(requiredElement(container, "form[data-webauthn-submit]", "result form"));
   const submitMode = form.dataset.webauthnSubmit;
-  if (submitMode !== "form" && submitMode !== "fetch") {
-    throw new TypeError("WebAuthn binding submit mode must be form or fetch");
+  if (submitMode !== "form" && submitMode !== "auto-form" && submitMode !== "fetch") {
+    throw new TypeError("WebAuthn binding submit mode is unsupported");
   }
   const tokenInput = requiredHiddenInput(form, "authenticity_token");
   const challengeInput = requiredHiddenInput(form, "challenge_id");
@@ -179,7 +179,9 @@ function bindContainer(container, { credentials, fetcher, navigate, publicKeyCre
         fetcher,
         navigate,
       });
-      status.textContent = messages.verified;
+      if (submitMode !== "auto-form") {
+        status.textContent = messages.verified;
+      }
       completed = true;
     } catch (error) {
       if (abortController.signal.aborted) {

@@ -291,6 +291,11 @@ verification results.
   unregistered URI is refused without redirecting. See the
   [OIDC RP scope decision](../../adr/oidc-rp-scope-umaxica-tlds-only.md).
 
+- AUTH-50: After the user approves the App step-up passkey prompt, Auth submits the assertion once
+  to its own origin using the Rails form and its authenticity token. On successful verification, the
+  browser follows Auth's HTTP 303 to the Visa completion page. Cancelling the passkey prompt leaves
+  the App method screen available without submitting an assertion.
+
 Sources:
 [authentication contract](../../.agents/harnesses/rules/generic/authentication-boundaries.mdc),
 [Auth/Visa authority](../architecture/base-auth-seven-rp-boundary.md). Broader scenarios:

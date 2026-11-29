@@ -3,44 +3,39 @@
 require "test_helper"
 
 class SignOtpCeremonyTest < ActiveSupport::TestCase
-  test "Email and Telephone independently bound authentication and confirmation lifetimes" do
-    assert_equal 10.minutes, EmailOtpPolicy::MAX_OOB_TTL
-    assert_equal EmailOtpPolicy::MAX_OOB_TTL, EmailOtpPolicy::AUTHENTICATION_TTL
-    assert_equal EmailOtpPolicy::MAX_OOB_TTL, EmailOtpPolicy::SIGN_UP_CONFIRMATION_TTL
-    assert_equal 10.minutes, TelephoneOtpPolicy::MAX_OOB_TTL
-    assert_equal TelephoneOtpPolicy::MAX_OOB_TTL, TelephoneOtpPolicy::AUTHENTICATION_TTL
-    assert_equal TelephoneOtpPolicy::MAX_OOB_TTL, TelephoneOtpPolicy::SIGN_UP_CONFIRMATION_TTL
-  end
-
   [
     [ClientEmailCeremonyTransaction, :email],
     [ClientTelephoneCeremonyTransaction, :telephone],
-  ].each do |model, channel|
+  ].product(
+    [%w(sign_up sign_up), %w(sign_in sign_in), %w(registration credential_registration)],
+  ).each do |(model, channel), (operation, purpose)|
     { immediately_before: -1, at: 0, immediately_after: 1 }.each do |boundary, offset|
-      test "#{channel} signup proof #{boundary} persisted expiry uses the nearest microsecond" do
+      test "#{channel} #{purpose} proof #{boundary} ten-minute expiry uses the nearest microsecond" do
         candidate_key = (channel == :email) ? :email_candidate_ref : :telephone_candidate_ref
         now = model.database_now
         transaction = model.create_transaction!(
-          :actor_ref => "original-actor", :session_ref => "original-browser", :operation => "sign_up",
+          :actor_ref => "original-actor", :session_ref => "original-browser", :operation => operation,
           candidate_key => "original-candidate", :expires_at => now + 15.minutes,
         )
         code =
-          if channel == :email
-            transaction.issue_email_otp!(purpose: "sign_up")
-          else
-            transaction.issue_telephone_otp!(purpose: "sign_up")
+          model.stub(:database_now, now) do
+            if channel == :email
+              transaction.issue_email_otp!(purpose:)
+            else
+              transaction.issue_telephone_otp!(purpose:)
+            end
           end
         original = transaction.reload.attributes
 
         assert_match(/\A[0-9]{6}\z/, code)
         assert_match(/\A[0-9a-f-]{36}\z/, transaction.otp_generation)
-        assert_operator transaction.otp_expires_at, :<=, transaction.expires_at
+        assert_equal now + 10.minutes, transaction.otp_expires_at
         binding = {
           code: code,
-          purpose: "sign_up",
+          purpose:,
           actor_ref: "original-actor",
           session_ref: "original-browser",
-          operation: "sign_up",
+          operation:,
           candidate_ref: "original-candidate",
         }
         verified =

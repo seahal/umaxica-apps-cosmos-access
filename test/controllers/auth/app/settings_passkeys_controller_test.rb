@@ -84,7 +84,7 @@ class Auth::App::SettingsPasskeysControllerTest < ActionController::TestCase
 
       assert_equal 2, calls.size
       assert_equal calls.first, calls.last
-      assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/passkey_enrollment/completion?" \
+      assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/passkey/enrollment/completion?" \
                            "result_ref=#{result_ref}", status: :see_other
       assert_nil session[Auth::App::SettingsPasskeysController::SESSION_KEY]
       operation, attributes = calls.first
@@ -114,11 +114,49 @@ class Auth::App::SettingsPasskeysControllerTest < ActionController::TestCase
 
     assert_response :see_other
     assert_redirected_to(
-      "#{JumpRtSurface.return_origin("BASE_APP")}/identity/passkey_enrollment/completion?error=access_denied&ri=us",
+      "#{JumpRtSurface.return_origin("BASE_APP")}/identity/passkey/enrollment/completion?error=access_denied&ri=us",
     )
     assert_nil session[Auth::App::SettingsPasskeysController::SESSION_KEY]
     assert_not ClientSettingsPasskeyEnrollment.exists?(enrollment.id)
     assert_not ClientSettingsPasskeyCandidate.exists?(candidate.id)
+  end
+
+  test "registration cancellation from the admission page returns an RP error without an enrollment" do
+    post :cancel, params: { attempt_ref: SecureRandom.urlsafe_base64(32), ri: "jp" }
+
+    assert_response :see_other
+    assert_redirected_to(
+      "#{JumpRtSurface.return_origin("BASE_APP")}/identity/passkey/enrollment/completion?error=access_denied&ri=jp",
+    )
+  end
+
+  test "registration cancellation with an attempt reference still discards a bound enrollment" do
+    enrollment, = create_enrollment
+
+    post :cancel, params: { attempt_ref: SecureRandom.urlsafe_base64(32) }
+
+    assert_response :see_other
+    assert_not ClientSettingsPasskeyEnrollment.exists?(enrollment.id)
+  end
+
+  test "registration cancellation from the admission page refuses a malformed attempt reference" do
+    post :cancel, params: { attempt_ref: "short" }
+
+    assert_response :bad_request
+    assert_equal I18n.t("sign.app.authentication.operation_unavailable"), response.body
+  end
+
+  test "registration admission page posts its attempt reference with the cancellation" do
+    reference = SecureRandom.urlsafe_base64(32)
+    @request.headers["Accept"] = "text/html"
+    @request.headers["Sec-Fetch-Mode"] = "navigate"
+    @request.headers["Sec-Fetch-Dest"] = "document"
+
+    get :new, params: { attempt_ref: reference }, format: :html
+
+    assert_response :success
+    assert_select "form[action*='/verification/registration/passkey/cancellation'] input[name=attempt_ref][value=?]",
+                  reference
   end
 
   test "registration cancellation refuses when the browser binding has no enrollment" do

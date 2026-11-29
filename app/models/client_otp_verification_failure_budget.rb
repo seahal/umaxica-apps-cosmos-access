@@ -1,13 +1,11 @@
 # typed: false
 # frozen_string_literal: true
 
-# Limits OTP verification failures per app-surface destination to FAILURE_LIMIT inside a fixed
-# WINDOW. The window starts at the first failure and is never extended by later failures. Counting
+# Limits OTP verification failures per app-surface destination to the shared limit inside a fixed
+# window. The window starts at the first failure and is never extended by later failures. Counting
 # is one INSERT ... ON CONFLICT statement so concurrent failures serialize on the row lock and the
 # limit cannot be exceeded; a lost counter would reset the limit, which is why this is not in Valkey.
 class ClientOtpVerificationFailureBudget
-  FAILURE_LIMIT = 5
-  WINDOW = 15.minutes
   CHANNELS = %i(email telephone).freeze
   PURPOSES = %i(sign_up authentication credential_registration enforcement_recovery withdrawal_reentry).freeze
   SCOPE_INDEX = :idx_client_otp_verification_failures_scope
@@ -15,7 +13,7 @@ class ClientOtpVerificationFailureBudget
   COUNT_FAILURE_SQL = <<~SQL.squish.freeze
     failure_count = CASE
       WHEN client_otp_verification_failures.window_expires_at <= EXCLUDED.updated_at THEN 1
-      WHEN client_otp_verification_failures.failure_count < #{FAILURE_LIMIT}
+      WHEN client_otp_verification_failures.failure_count < #{ContactOtpTimingValue::FAILURE_LIMIT}
         THEN client_otp_verification_failures.failure_count + 1
       ELSE client_otp_verification_failures.failure_count
     END,
@@ -50,7 +48,7 @@ class ClientOtpVerificationFailureBudget
     locked =
       ClientOtpVerificationFailure.uncached do
         ClientOtpVerificationFailure.where(scope)
-          .where(failure_count: FAILURE_LIMIT..)
+          .where(failure_count: ContactOtpTimingValue::FAILURE_LIMIT..)
           .where(ClientOtpVerificationFailure.arel_table[:window_expires_at].gt(now))
           .exists?
       end
@@ -61,14 +59,15 @@ class ClientOtpVerificationFailureBudget
     now = ClientOtpVerificationFailure.database_now
     # Validations are skipped on purpose: the count must change in this one statement, and the check
     # constraints on the table enforce the row shape.
+    window_expires_at = now + ContactOtpTimingValue::ATTEMPT_WINDOW
     result = ClientOtpVerificationFailure.upsert( # rubocop:disable Rails/SkipsModelValidations
-      scope.merge(failure_count: 1, window_expires_at: now + WINDOW, created_at: now, updated_at: now),
+      scope.merge(failure_count: 1, window_expires_at:, created_at: now, updated_at: now),
       unique_by: SCOPE_INDEX, on_duplicate: Arel.sql(COUNT_FAILURE_SQL), returning: %w(failure_count),
       record_timestamps: false,
     )
     count = result.rows.dig(0, 0)
     raise ActiveRecord::StatementInvalid, "OTP failure budget returned no count" unless count.is_a?(Integer)
 
-    (count >= FAILURE_LIMIT) ? :locked : :invalid_code
+    (count >= ContactOtpTimingValue::FAILURE_LIMIT) ? :locked : :invalid_code
   end
 end

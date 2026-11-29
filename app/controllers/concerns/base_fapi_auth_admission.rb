@@ -227,7 +227,7 @@ module BaseFapiAuthAdmission
           admission_purpose: "step_up_handoff",
           previous_raw_sid: raw_sid,
           step_up_ceremony_transaction_ref: transaction.transaction_id,
-          expires_at: [locked.expires_at, now + AuthCeremonySession::DEFAULT_TTL].min,
+          expires_at: [parent.expires_at, locked.curfew_at, now + AuthCeremonySession::DEFAULT_TTL].min,
         )
         locked.redeem!(auth_session: attached, admitted_auth_session: next_session)
         [next_session, next_sid]

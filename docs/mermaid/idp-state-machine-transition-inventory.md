@@ -18,6 +18,20 @@
 > model/database report and follow-up ownership decision. External RP registrations remain available
 > through Visa, while their local session state and callbacks belong to their owning repositories.
 
+## APP first TOTP enrollment (2026-11-29)
+
+Auth APP owns `client_first_totp_enrollments.status` in the OP Base APP store. The
+[state diagram](./idp-first-totp-enrollment.mmd) covers only Access proof and delivery. Governance
+checks eligibility and commits the credential when the originating Base browser returns.
+
+| Writer                             | Transition                  | Required condition and effect                                                                                                                                                                    |
+| ---------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ClientFirstTotpEnrollment.issue!` | New → pending               | A successful signed first-method admission authorizes the attempt. The browser and attempt digests select one encrypted setup key. A duplicate admission retains the key, deadline and failures. |
+| `confirm_code!`                    | pending → pending or locked | Under the row lock, each invalid input increments the failure count. The fifth erases the setup key and locks the attempt.                                                                       |
+| `confirm_code!`                    | pending → verified          | The Access browser supplies a correct six-digit code before the deadline. Access persists its timestep for transfer to Governance and subsequent replay protection.                              |
+| `acknowledge!`                     | verified → submitted        | A verified Governance response supplies the result reference. Access erases the seed and retains only this reference for repeat delivery to the same browser.                                    |
+| `TotpCeremonyTransactionPurgeJob`  | Any → removed               | At or after the fixed deadline reads and writes refuse the attempt. The retention job removes expired attempts.                                                                                  |
+
 ## Retained step-up evidence presence (2026-11-12)
 
 Owner-approved contract: the
@@ -5457,6 +5471,10 @@ behavior. The transient OP context is deleted with its OIDC authorization transa
 method attribution is the separate root-owned commit fact.
 
 ### idp-client-op-mediated-step-up-context
+
+For both App and Org, the live grant is resolved by device session and OIDC client. After refresh
+rotation, its issuance root is checked against the current root's refresh-token family, generation,
+and authentication event. The grant retains its issuance root ID.
 
 | Transition ID                               | Classification        | From    | Trigger                                       | To        | Guard / effect                                                                                | Source                                                         | Confidence  |
 | ------------------------------------------- | --------------------- | ------- | --------------------------------------------- | --------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------- |

@@ -37,7 +37,10 @@ class ClientAuthApiResponseVerifier
     "step_up_email_deliver" => { "delivered" => [], "not_active" => [] },
     "step_up_totp_choices" => { "available" => %w(choices sub), "not_active" => [] },
     "step_up_totp_verify" => { "verified" => %w(authentication_epoch credential_ref sub), "not_active" => [] },
-    "step_up_account_status" => { "verified" => %w(authentication_epoch security_mode_id sub), "not_active" => [] },
+    "step_up_account_status" => {
+      "verified" => %w(authentication_epoch available_methods security_mode_id sub),
+      "not_active" => [],
+    },
     "admission_account_status" => { "verified" => %w(authentication_epoch sub), "not_active" => [] },
     "secret_authentication" => { "verified" => %w(authentication_epoch sub), "not_active" => [] },
     "email_authentication_commit" => { "verified" => %w(authentication_epoch sub), "not_active" => [] },
@@ -48,6 +51,9 @@ class ClientAuthApiResponseVerifier
       "cancelled" => %w(flow),
       "refused" => %w(flow),
     },
+    "first_method_admission" => { "admitted" => %w(sub deadline) },
+    "first_email_candidate" => { "candidate_received" => %w(result_ref) },
+    "first_totp_candidate" => { "candidate_received" => %w(result_ref) },
     "settings_passkey_admission" => { "admitted" => %w(sub user_handle excluded_credentials deadline) },
     "settings_passkey_candidate" => { "candidate_received" => %w(result_ref) },
     "registration_start" => {
@@ -159,6 +165,7 @@ class ClientAuthApiResponseVerifier
     if %w(
       settings_social_link_admission settings_social_link_candidate
       settings_passkey_admission settings_passkey_candidate
+      first_method_admission first_email_candidate first_totp_candidate
     ).include?(operation)
       return settings_enrollment_result_valid?(claims)
     end
@@ -207,8 +214,10 @@ class ClientAuthApiResponseVerifier
     mode = claims["security_mode_id"]
     return mode == SecurityModeConfigurable::ADVANCED if @realm == :org
 
+    methods = claims["available_methods"]
     SecurityModeConfigurable::MODES.include?(mode) && claims["authentication_epoch"].is_a?(Integer) &&
-      claims["authentication_epoch"] >= 0
+      claims["authentication_epoch"] >= 0 && methods.is_a?(Array) &&
+      (methods - %w(passkey email_otp totp)).empty? && methods.uniq == methods
   end
 
   def credential_result_valid?(claims)
@@ -229,9 +238,12 @@ class ClientAuthApiResponseVerifier
         claims["result_ref"].is_a?(String) && /\A[A-Za-z0-9_-]{43}\z/.match?(claims["result_ref"])
     when ["settings_social_link_candidate", "cancelled"], ["settings_social_link_candidate", "refused"]
       @realm == :app && social_link_flow_valid?(claims["flow"], version: 2)
+    when ["first_method_admission", "admitted"]
+      @realm == :app && public_id?(claims["sub"]) && claims["deadline"].is_a?(Integer) && claims["deadline"] > now
     when ["settings_passkey_admission", "admitted"]
       settings_passkey_admission_valid?(claims)
-    when ["settings_passkey_candidate", "candidate_received"]
+    when ["settings_passkey_candidate", "candidate_received"], ["first_email_candidate", "candidate_received"],
+         ["first_totp_candidate", "candidate_received"]
       @realm == :app && claims["result_ref"].is_a?(String) && /\A[0-9a-f]{64}\z/.match?(claims["result_ref"])
     else false
     end

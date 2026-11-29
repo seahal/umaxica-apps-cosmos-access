@@ -21,7 +21,9 @@ module RailsE2eClientAuthApiFake
     "passkey_identity_lookup" => { "resolved" => %w(sub), "not_active" => [] },
     "credential_lookup" => { "credential" => %w(credential_record sign_count sub), "not_active" => [] },
     "credential_commit" => { "verified" => %w(authentication_epoch sub), "not_active" => [], "replay" => [] },
-    "step_up_account_status" => { "verified" => %w(authentication_epoch security_mode_id sub), "not_active" => [] },
+    "step_up_account_status" => {
+      "verified" => %w(authentication_epoch available_methods security_mode_id sub), "not_active" => [],
+    },
     "settings_passkey_admission" => { "admitted" => %w(deadline excluded_credentials sub user_handle) },
     "settings_passkey_candidate" => { "candidate_received" => %w(result_ref) },
     "registration_start" => {
@@ -306,7 +308,10 @@ module RailsE2eClientAuthApiFake
 
   def step_up_claims(realm, subject)
     claims = { "sub" => subject, "security_mode_id" => ((realm == :org) ? SecurityModeConfigurable::ADVANCED : SecurityModeConfigurable::NORMAL) }
-    claims["authentication_epoch"] = 1 if realm == :app
+    if realm == :app
+      claims["authentication_epoch"] = 1
+      claims["available_methods"] = %w(passkey)
+    end
     claims
   end
 

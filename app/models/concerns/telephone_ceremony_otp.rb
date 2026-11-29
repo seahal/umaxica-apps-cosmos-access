@@ -10,7 +10,6 @@ module TelephoneCeremonyOtp
     "withdrawal" => %w(withdrawal),
     "credential_registration" => %w(registration replacement),
   }.freeze
-  OTP_TTL = 5.minutes
   OTP_VERIFIER_KEYS = {
     "app" => "APP_TELEPHONE_OTP_VERIFIER_KEY",
     "org" => "ORG_TELEPHONE_OTP_VERIFIER_KEY",
@@ -53,7 +52,8 @@ module TelephoneCeremonyOtp
               "telephone OTP purpose does not match operation" unless otp_purpose_operation_valid?(purpose: purpose)
         raise ArgumentError, "telephone OTP purpose cannot change" if self.purpose && self.purpose != purpose
 
-        issue_telephone_otp_locked!(purpose: purpose, deadline: [now + OTP_TTL, expires_at].min)
+        deadline = [now + ContactOtpTimingValue::CODE_LIFETIME, expires_at].min
+        issue_telephone_otp_locked!(purpose: purpose, deadline: deadline)
       end
     end
   end

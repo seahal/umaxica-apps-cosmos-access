@@ -15,16 +15,80 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
       root_login_established_at: now,
     )
     @root.rotate_refresh_token!
-    @ceremony = ClientStepUpCeremonyTransaction.create_transaction!(
-      actor_ref: @root.subject_public_id, session_ref: @root.public_id, required_scope: "oidc_authorization",
-      allowed_methods: %w(passkey email_otp totp),
-    )
-    admit_browser!
+    start_ceremony!
     @credential_ref = PublicId.generate
   end
 
-  test "App email step-up verifies a delivered code only once" do
-    bind_existing_grant!
+  { immediately_before: -1, at: 0, immediately_after: 1 }.each do |boundary, offset|
+    test "App Step-Up email proof #{boundary} ten-minute expiry uses the nearest microsecond" do
+      record = ClientStepUpSession.create!(
+        user_token: @root, step_up_ceremony_transaction_ref: @ceremony.transaction_id,
+        scope: @ceremony.required_scope, method: "email_otp", status: "PENDING", attempt_count: 0,
+        return_to: "/verification/email", discard_at: @ceremony.expires_at,
+        purge_eligible_at: @ceremony.expires_at + 1.day,
+      )
+      now = ClientStepUpCeremonyTransaction.database_now
+      code = "123456"
+      ClientStepUpCeremonyTransaction.stub(:database_now, now) do
+        generation = record.issue_bound_email_code!(transaction: @ceremony, credential_ref: @credential_ref, code:)
+
+        assert record.mark_bound_email_delivery!(transaction: @ceremony, generation:, success: true)
+      end
+
+      assert_equal now + 10.minutes, record.reload.email_code_expires_at
+      decision_time = now + 10.minutes + Rational(offset, 1_000_000)
+
+      ClientStepUpCeremonyTransaction.stub(:database_now, decision_time) do
+        assert_equal offset.negative?, BaseStepUpEmail.verify(ceremony: @ceremony, code:)
+      end
+      assert_equal offset.negative?, record.reload.email_code_consumed_at.present?
+    end
+  end
+
+  test "App navigation has a separate twenty request budget from five verification attempts" do
+    paths = %w(/verification /verification/email /verification/totp)
+    operation =
+      lambda do |operation:, attributes:|
+        assert_includes %w(step_up_email_choices step_up_totp_choices), operation
+        assert_equal @root.subject_public_id, attributes.fetch(:sub)
+        available_choices("Registered method")
+      end
+    with_rate_limit_counters do
+      with_api(operation) do
+        19.times do |index|
+          get paths.fetch(index % paths.size)
+
+          assert_response :ok
+        end
+      end
+      4.times do
+        post "/verification/totp", params: { otp_code: "" }
+
+        assert_response :bad_request
+      end
+      post "/verification/passkey/options", headers: { "Accept" => "application/json" }
+
+      assert_response :ok
+      post "/verification/email", params: { otp_code: "" }
+
+      assert_response :too_many_requests
+      get "/verification"
+
+      assert_response :ok
+      get "/verification"
+
+      assert_response :too_many_requests
+    end
+  end
+
+  test "App email step-up after root refresh rotation verifies a delivered code only once" do
+    issued_root = @root
+    rotation = ClientToken.rotate_refresh!(presented_refresh_digest: issued_root.refresh_token_digest)
+
+    assert_equal :rotated, rotation.fetch(:status)
+    @root = rotation.fetch(:token)
+    start_ceremony!
+    bind_existing_grant!(issued_root:)
     code = nil
     operation =
       lambda do |operation:, attributes:|
@@ -54,6 +118,8 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
       post "/verification/email", params: { otp_code: wrong }
 
       assert_response :unprocessable_content
+      assert_includes response.body, I18n.t("sign.step_up_email.invalid_code")
+      assert_includes response.body, 'name="otp_code"'
       session[:pre_step_up_authentication_state] = "pre-step-up"
       post "/verification/email", params: { otp_code: code }
 
@@ -61,9 +127,7 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
       assert_equal "/verification/completion", URI(response.location).path
       assert_nil session[:pre_step_up_authentication_state]
 
-      auth_sid_cookie_name = JitSessionCookieConfig.force_secure? ? "__Host-auth_sid" : "auth_sid"
-
-      assert_nil cookies[auth_sid_cookie_name]
+      assert_auth_sid_expired
       assert_equal "email_otp", @ceremony.reload.method
       record = ClientStepUpSession.find_by!(step_up_ceremony_transaction_ref: @ceremony.transaction_id)
 
@@ -73,6 +137,86 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
 
       assert_response :bad_request
     end
+  end
+
+  # The window compares against database time while the request runs, so an exact 30-second
+  # boundary cannot be pinned; 29 and 31 seconds bracket it.
+  test "App email step-up resend is refused inside thirty seconds and replaces the code after it" do
+    bind_existing_grant!(issued_root: @root)
+    codes = []
+    operation =
+      lambda do |operation:, attributes:|
+        assert_equal "step_up_email_deliver", operation
+        codes << attributes.fetch(:otp_code)
+        proof("delivered")
+      end
+    with_api(operation) do
+      post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+      assert_response :ok
+      assert_includes response.body, I18n.t("sign.step_up_email.resend")
+      assert_includes response.body, @credential_ref
+      record = ClientStepUpSession.find_by!(step_up_ceremony_transaction_ref: @ceremony.transaction_id)
+
+      issue_code_seconds_ago!(record, 29)
+      post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+      assert_response :too_many_requests
+      assert_includes response.body, I18n.t("sign.step_up_email.resend_wait")
+      assert_includes response.body, 'name="otp_code"'
+      assert_equal 1, codes.size
+
+      issue_code_seconds_ago!(record, 31)
+      post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+      assert_response :ok
+      assert_equal 2, codes.size
+      post "/verification/email", params: { otp_code: codes.last, contact_ref: @credential_ref }
+
+      assert_response :see_other
+      assert_equal "/verification/completion", URI(response.location).path
+    end
+  end
+
+  test "App email step-up wrong code keeps the resend button for the chosen address" do
+    bind_existing_grant!(issued_root: @root)
+    code = nil
+    operation =
+      lambda do |operation:, attributes:|
+        code = attributes.fetch(:otp_code)
+        proof("delivered")
+      end
+    with_api(operation) do
+      post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+      wrong = (code == "000000") ? "000001" : "000000"
+      post "/verification/email", params: { otp_code: wrong, contact_ref: @credential_ref }
+
+      assert_response :unprocessable_content
+      assert_includes response.body, I18n.t("sign.step_up_email.resend")
+
+      post "/verification/email", params: { otp_code: wrong, contact_ref: "malformed" }
+
+      assert_response :unprocessable_content
+      assert_not_includes response.body, I18n.t("sign.step_up_email.resend")
+    end
+  end
+
+  test "App email step-up returns 503 and records failed delivery when Governance is unavailable" do
+    bind_existing_grant!(issued_root: @root)
+    operation =
+      lambda do |operation:, attributes:|
+        assert_equal "step_up_email_deliver", operation
+        assert_equal @credential_ref, attributes.fetch(:contact_ref)
+        ClientAuthApiClient::Result.new(status: :unavailable, reason: "http_status", claims: nil)
+      end
+    with_api(operation) do
+      post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+    end
+
+    assert_response :service_unavailable
+    record = ClientStepUpSession.find_by!(step_up_ceremony_transaction_ref: @ceremony.transaction_id)
+
+    assert_equal "failed", record.email_delivery_state
   end
 
   test "App TOTP step-up accepts the proof for the selected credential and subject" do
@@ -106,14 +250,29 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
       assert_equal "/verification/completion", URI(response.location).path
       assert_nil session[:pre_step_up_authentication_state]
 
-      auth_sid_cookie_name = JitSessionCookieConfig.force_secure? ? "__Host-auth_sid" : "auth_sid"
-
-      assert_nil cookies[auth_sid_cookie_name]
+      assert_auth_sid_expired
       assert_equal "totp", @ceremony.reload.method
     end
   end
 
   private
+
+  def assert_auth_sid_expired
+    name = JitSessionCookieConfig.force_secure? ? "__Host-auth_sid" : "auth_sid"
+    deletion = Array(response.headers["Set-Cookie"]).find { |header| header.start_with?("#{name}=;") }
+
+    assert_predicate cookies[name], :blank?
+    assert_predicate deletion, :present?
+    assert_match(/; max-age=0(?:;|\z)/i, deletion)
+  end
+
+  def start_ceremony!
+    @ceremony = ClientStepUpCeremonyTransaction.create_transaction!(
+      actor_ref: @root.subject_public_id, session_ref: @root.public_id, required_scope: "oidc_authorization",
+      allowed_methods: %w(passkey email_otp totp),
+    )
+    admit_browser!
+  end
 
   def admit_browser!
     _, sid = ClientAuthCeremonySession.rotate_and_admit!(
@@ -123,7 +282,7 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
     cookies[name] = sid
   end
 
-  def bind_existing_grant!
+  def bind_existing_grant!(issued_root:)
     client = OidcClientRegistry.find!("base-app-ww")
     callback = client.redirect_uris.find { |uri| URI.parse(uri).path == "/verification/oidc/callback" }
     authorization = OidcAuthorizationTransactionCoordinator.issue!(
@@ -140,7 +299,7 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
       },
     ).transaction
     grant = OpAppGrant.create!(
-      client_token_id: @root.id, oidc_client_id: client.client_id, authentication_epoch: 0,
+      client_token_id: issued_root.id, oidc_client_id: client.client_id, authentication_epoch: 0,
       dpop_jkt: SecureRandom.urlsafe_base64(32),
     )
     ClientOidcStepUpBinding.create!(
@@ -162,5 +321,12 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
       def call(**args) = operation.call(**args)
     end.new(operation)
     ClientAuthApiClient.stub(:new, ->(**) { api }, &)
+  end
+
+  def issue_code_seconds_ago!(record, seconds)
+    record.reload
+    lifetime = record.email_code_expires_at - record.email_code_issued_at
+    issued_at = ClientStepUpSession.database_now - seconds.seconds
+    record.update!(email_code_issued_at: issued_at, email_code_expires_at: issued_at + lifetime)
   end
 end

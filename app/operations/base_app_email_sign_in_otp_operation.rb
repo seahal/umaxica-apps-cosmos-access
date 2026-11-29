@@ -90,7 +90,7 @@ class BaseAppEmailSignInOtpOperation
     current = requests.where(otp_cancelled_at: nil).order(id: :desc).first
     if current
       raise Refused unless current.normalized_email_digest == digest &&
-        current.updated_at <= EmailOtpPolicy::SEND_COOLDOWN.ago(now) &&
+        current.updated_at <= ContactOtpTimingValue::SEND_COOLDOWN.ago(now) &&
         (!contact_ref || current.email_candidate_ref == contact_ref)
 
       return [current, current.reissue_email_otp!]

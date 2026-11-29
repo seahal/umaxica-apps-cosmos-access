@@ -40,6 +40,28 @@ module Security
       end
     end
 
+    test "first credential registration is limited to the two Auth APP resource contracts" do
+      {
+        "auth/app/verification/registration/emails" => Auth::App::Verification::Registration::EmailsController,
+        "auth/app/verification/registration/totps" => Auth::App::Verification::Registration::TotpsController,
+      }.each do |controller_path, controller_class|
+        routes = Rails.application.routes.routes.select { |route| route.defaults[:controller] == controller_path }
+
+        assert_equal 5, routes.size
+        assert_equal :excluded, controller_class.sign_entry_classification_value
+        assert_equal "auth-app", RuntimeRole.route_owner(controller_path)
+        routes.each do |route|
+          action = route.defaults.fetch(:action)
+          entry = RouteEntry.new(
+            verb: route.verb, path: route.path.spec.to_s.sub(/\(\.:format\)\z/, ""),
+            controller_path:, action:, mode: authentication_mode(controller_class, action),
+          )
+
+          assert documented_public_category(entry), "#{entry.verb} #{entry.path} #{entry.action}"
+        end
+      end
+    end
+
     test "Visa DBSC registration is public only through the realm-local protocol route" do
       {
         "visa/app/dbsc/sessions" => Visa::App::Dbsc::SessionsController,
@@ -239,9 +261,30 @@ module Security
     end
 
     def public_auth_step_up?(entry)
-      public_auth_verification?(entry) ||
+      public_first_method_enrollment?(entry) ||
+        public_auth_verification?(entry) ||
         public_auth_settings_totp?(entry) ||
         public_visa_sensitive_admission?(entry)
+    end
+
+    def public_first_method_enrollment?(entry)
+      case entry.controller_path
+      when "auth/app/verification/registration/emails"
+        base = "/verification/registration/email"
+        return get?(entry) && entry.path == "#{base}/edit" if entry.action == "edit"
+      when "auth/app/verification/registration/totps"
+        base = "/verification/registration/totp"
+        return get?(entry) && entry.path == base if entry.action == "show"
+      else
+        return false
+      end
+
+      case entry.action
+      when "new" then get?(entry) && entry.path == "#{base}/new"
+      when "create" then post?(entry) && entry.path == base
+      when "update" then %w(PATCH PUT).include?(entry.verb) && entry.path == base
+      else false
+      end
     end
 
     def public_auth_verification?(entry)

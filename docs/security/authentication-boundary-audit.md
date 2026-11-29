@@ -133,10 +133,12 @@ the identity is now nullable and unread by sign-in.
 
 All verified as already correct; no change was made.
 
-Session cookies (`lib/jit_session_cookie_config.rb`) are `httponly`, `same_site: :lax` and
-host-only in every environment, with `secure` and the `__Host-session` name outside development and
-test, expiring after 14 days. (Updated 2026-10-21: the session cookie no longer carries
-`partitioned` in production or a shared `Domain` in development and test.) SameSite is **not** weakened to accommodate the OIDC callback: `Lax` already permits the
+Session cookies (`lib/jit_session_cookie_config.rb`) are `httponly`, `same_site: :lax` and host-only
+in every environment, with `secure` and the `__Host-session` name outside development and test. At
+the time of the audit, the cookie expired after 14 days. See the
+[session reset policy](session-reset-policy.md) for the current lifetime. (Updated 2026-10-21: the
+session cookie no longer carries `partitioned` in production or a shared `Domain` in development and
+test.) SameSite is **not** weakened to accommodate the OIDC callback: `Lax` already permits the
 top-level GET redirect back from Microsoft, which is the only cross-site entry the ceremony needs.
 
 Session fixation is handled at the point of privilege transition — `log_in` calls `reset_session`
@@ -224,8 +226,7 @@ application logging boundary and was not changed here.
   legacy authenticity token and is rejected without one. Blanket-enabling the flag would therefore
   exercise CSRF for real; the objection is the cost of threading tokens through tests whose subject
   is not CSRF, not futility. Targeted CSRF boundary tests remain the meaningful coverage, and they
-  exist —
-  `test/controllers/protocol_controller_csrf_boundary_test.rb`,
+  exist — `test/controllers/protocol_controller_csrf_boundary_test.rb`,
   `test/integration/social_completion_cross_host_csrf_test.rb`,
   `test/integration/csrf_notification_emission_test.rb`, and
   `test/integration/preference_web_csrf_test.rb`.

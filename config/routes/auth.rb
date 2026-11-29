@@ -197,6 +197,8 @@ scope(module: :auth, as: :auth) do
         post :email, to: "/auth/app/step_up_passkeys#verify_email_code"
 
         namespace :registration do
+          resource :email, only: %i(new create edit update)
+          resource :totp, only: %i(new create show update)
           post "passkey/options", to: "/auth/app/settings_passkeys#options", as: :passkey_options
           resource :passkey, only: %i(new create), controller: "/auth/app/settings_passkeys"
           post "passkey/cancellation", to: "/auth/app/settings_passkeys#cancel", as: :passkey_cancellation

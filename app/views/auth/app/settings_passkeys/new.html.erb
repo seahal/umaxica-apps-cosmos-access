@@ -55,7 +55,9 @@
           </div>
           <%= javascript_include_tag "auth/webauthn/entry", type: "module", host: ->(_path) { nil }, nonce: false %>
         <% end %>
-        <%= render "auth/app/sign/cancel", path: auth_app_verification_registration_passkey_cancellation_path(ri: params[:ri]), method: :post %>
+        <%= render "auth/app/sign/cancel", path: auth_app_verification_registration_passkey_cancellation_path(ri: params[:ri]),
+                                          method: :post,
+                                          params: admission ? { attempt_ref: attempt_reference } : {} %>
       </div>
     </div>
   </main>

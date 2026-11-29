@@ -112,9 +112,9 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
           get :show
 
           assert_response :ok
-          script_policy = response.headers.fetch("Content-Security-Policy").match(/script-src [^;]+/).to_s
+          script_sources = @controller.request.content_security_policy.directives.fetch("script-src")
 
-          assert_equal "script-src 'self' https://challenges.cloudflare.com", script_policy
+          assert_equal ["'self'", "https://challenges.cloudflare.com"], script_sources
           assert_select ".cf-turnstile", count: 1
           assert_select ".auth-app-description", text: I18n.t("sign.app.registration.email.edit.code_instructions")
           assert_select "form.auth-app-fields[method=post]" do

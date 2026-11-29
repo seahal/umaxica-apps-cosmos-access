@@ -3,15 +3,7 @@
 module EmailOtpPolicy
   extend ActiveSupport::Concern
 
-  MAX_OTP_ATTEMPTS = 5
-  OTP_ATTEMPT_WINDOW = 15.minutes
-  OTP_LOCKOUT_DURATION = 15.minutes
   OTP_UNLOCKED_SENTINEL = -Float::INFINITY
-  MAX_OOB_TTL = 10.minutes
-  AUTHENTICATION_TTL = MAX_OOB_TTL
-  SIGN_UP_CONFIRMATION_TTL = MAX_OOB_TTL
-  SEND_COOLDOWN = 30.seconds
-  REREGISTRATION_OVERWRITE_WINDOW = 10.seconds
   EMAIL_AUTH_RESPONSE_MINIMUM_SECONDS = 0.1
 
   public
@@ -38,7 +30,7 @@ module EmailOtpPolicy
     anchor = otp_window_anchor
     return false if anchor.blank? || anchor == -Float::INFINITY
 
-    anchor > (now || self.class.database_now) - REREGISTRATION_OVERWRITE_WINDOW
+    anchor > (now || self.class.database_now) - ContactOtpTimingValue::REREGISTRATION_OVERWRITE_WINDOW
   end
 
   def increment_attempts!
@@ -49,7 +41,7 @@ module EmailOtpPolicy
           next if lockout_active?(now: decision_time)
 
           self.otp_attempts_count = otp_attempts_count.to_i + 1
-          self.locked_at = decision_time + OTP_LOCKOUT_DURATION if otp_attempts_count >= MAX_OTP_ATTEMPTS
+          self.locked_at = decision_time + ContactOtpTimingValue::LOCKOUT_DURATION if otp_attempts_count >= ContactOtpTimingValue::FAILURE_LIMIT
           save!(validate: false)
         end
         reload
@@ -68,12 +60,12 @@ module EmailOtpPolicy
     anchor = otp_window_anchor
     return false if anchor.blank? || anchor == -Float::INFINITY
 
-    anchor > (now || self.class.database_now) - OTP_ATTEMPT_WINDOW
+    anchor > (now || self.class.database_now) - ContactOtpTimingValue::ATTEMPT_WINDOW
   end
 
   def attempts_locked_without_expiry?(now: nil)
     lockout_expires_at.blank? && attempt_window_active?(now: now) &&
-      otp_attempts_count.to_i >= MAX_OTP_ATTEMPTS
+      otp_attempts_count.to_i >= ContactOtpTimingValue::FAILURE_LIMIT
   end
 
   def otp_window_anchor

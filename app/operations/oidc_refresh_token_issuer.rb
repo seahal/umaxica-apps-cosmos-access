@@ -92,7 +92,12 @@ class OidcRefreshTokenIssuer
 
           decision_time = usage.class.database_now
           return failure(:inactive_token, token: usage) unless usage.active?(decision_time)
-          return failure(:invalid_digest, token: usage) unless usage.refresh_token_digest_matches?(verifier)
+
+          unless usage.refresh_token_digest_matches?(verifier)
+            successor = step_up_successor(usage, verifier, decision_time)
+            return failure(:invalid_digest, token: usage) unless successor
+          end
+
           if response_builder && !scope_resolver
             raise ArgumentError, "refresh response requires a scope resolver"
           end
@@ -102,11 +107,18 @@ class OidcRefreshTokenIssuer
           return failure(:invalid_scope, token: usage) if response_builder && effective_scope_tokens.empty?
           return failure(:invalid_dpop_proof, token: usage) if response_builder && dpop_jkt.blank?
 
+          usage.activate_step_up_refresh_credential!(successor, now: decision_time) if successor
           result = issue_locked!(usage, decision_time, effective_scope_tokens)
         end
       end
     end
     result
+  end
+
+  def step_up_successor(usage, verifier, now)
+    return unless response_builder && usage.is_a?(OpAppGrant)
+
+    usage.pending_step_up_refresh_credential(verifier, now:)
   end
 
   def issue_locked!(usage, decision_time, effective_scope_tokens)

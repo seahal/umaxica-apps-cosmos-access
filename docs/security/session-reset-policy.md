@@ -17,19 +17,24 @@ email cooldown, WebAuthn challenge, etc.) only. `reset_session` regenerates the 
 time of privilege transition and prevents the session ID planted by an attacker from being reused as
 authenticated (defense in depth + temporary state cleaning).
 
+The Rails session cookie expires 31 minutes after it is issued or renewed in every environment. The
+extra minute allows the cookie to remain available through the 30-minute Auth ceremony window. The
+server enforces the ceremony deadline separately. Visa login sessions and tokens have their own
+lifetimes.
+
 ## Reset and cleanup points
 
 Reset the Rails session at committed Auth/Visa authentication transitions and forced sign-out
 boundaries. Each surface owns its own session and cookie cleanup.
 
-| Boundary | Owner and placement |
-| --- | --- |
+| Boundary                                           | Owner and placement                                                                                                                                                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Visa root issuance after `/oidc/result` validation | Build the registered RP callback URL, reset the Visa session, then issue the committed root cookies. App session-limit resolution keeps its browser nonce until its selection is committed. |
-| Auth sign-in handoff | After the Auth ceremony is completed and the Visa result URL is built, delete `auth_sid` and reset the Auth session before redirecting. |
-| Auth step-up completion or cancellation | After the step-up transition is committed and its redirect target is built, delete `auth_sid` and reset the Auth session. Failed or refused transitions do not reset it. |
-| Visa step-up completion | After constructing the completion target, delete only `auth_admission_browser_nonce`. Keep the OP root cookies and unrelated Visa session state. |
-| Visa refresh refusal or risk stop | Clear the OP cookies and reset the Visa session in each refusal branch of `refresh_access_token`; keep session reset out of the shared cookie-clearing helper. |
-| Committed Visa OIDC logout | Clear OP cookies, clear `Actor`, and reset the Visa session before writing the completion marker. |
+| Auth sign-in handoff                               | After the Auth ceremony is completed and the Visa result URL is built, delete `auth_sid` and reset the Auth session before redirecting.                                                     |
+| Auth step-up completion or cancellation            | After the step-up transition is committed and its redirect target is built, delete `auth_sid` and reset the Auth session. Failed or refused transitions do not reset it.                    |
+| Visa step-up completion                            | After constructing the completion target, delete only `auth_admission_browser_nonce`. Keep the OP root cookies and unrelated Visa session state.                                            |
+| Visa refresh refusal or risk stop                  | Clear the OP cookies and reset the Visa session in each refusal branch of `refresh_access_token`; keep session reset out of the shared cookie-clearing helper.                              |
+| Committed Visa OIDC logout                         | Clear OP cookies, clear `Actor`, and reset the Visa session before writing the completion marker.                                                                                           |
 
 Per-request Visa authorization cancellation does not reset the browser session. The browser nonce is
 one shared session value that may still bind another pending PAR flow; clearing it while cancelling

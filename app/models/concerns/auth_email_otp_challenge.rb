@@ -32,7 +32,7 @@ module AuthEmailOtpChallenge
         context.merge!(
           "version" => 1, "generation" => SecureRandom.uuid, "issued_at" => now.utc.iso8601(6),
           "expires_at" => [
-            now + EmailOtpPolicy::AUTHENTICATION_TTL, expires_at, email_otp_parent_deadline(parent),
+            now + ContactOtpTimingValue::CODE_LIFETIME, expires_at, email_otp_parent_deadline(parent),
           ].min.utc.iso8601(6),
           "verified_at" => nil, "result_expires_at" => nil, "cancelled_at" => nil,
         )

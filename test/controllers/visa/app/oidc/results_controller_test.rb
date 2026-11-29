@@ -43,6 +43,47 @@ class Visa::App::Oidc::ResultsControllerTest < ActionDispatch::IntegrationTest
     assert_response :bad_request
   end
 
+  test "a cross-site return with a hidden root offers one same-origin continuation" do
+    transaction_ref = "A" * 21
+    query = { result_ref: SecureRandom.uuid, transaction_ref: }
+    transaction = ClientOidcAuthorizationTransaction.new(
+      client_id: "base-app-ww", response_type: "code", scope: "openid",
+      redirect_uri: OidcClientRegistry.find!("base-app-ww").redirect_uris_by_realm.fetch("client").first,
+      login_challenge_expires_at: 5.minutes.from_now, expires_at: 5.minutes.from_now,
+    )
+    transaction.par_context = ClientOidcParContext.new(issuer: OidcIssuer.for_resource_type("client"), realm: "app")
+    relation = ClientOidcAuthorizationTransaction.all
+    denied =
+      lambda do |**|
+        raise BaseAuthAdmissionCoordinator::Denied.new(
+          code: "return_binding_mismatch", context: { reason: "root_session_missing" },
+        )
+      end
+
+    transaction.stub(:authenticated?, true) do
+      relation.stub(:find_by, transaction) do
+        ClientOidcAuthorizationTransaction.stub(:includes, relation) do
+          BaseAuthAdmissionCoordinator.stub(:validate_result_browser_binding!, denied) do
+            BaseAuthAdmissionCoordinator.stub(:consume_result_reference!, ->(**) { flunk("result was consumed") }) do
+              get visa_app_oidc_result_path, params: query,
+                                             headers: navigation_headers.merge("Sec-Fetch-Site" => "cross-site")
+
+              assert_response :ok
+              assert_equal "private, no-store", response.headers["Cache-Control"]
+              assert_equal "no-referrer", response.headers["Referrer-Policy"]
+              assert_select "main a[href=?]", visa_app_oidc_result_path(**query)
+
+              get visa_app_oidc_result_path, params: query,
+                                             headers: navigation_headers.merge("Sec-Fetch-Site" => "same-origin")
+
+              assert_response :bad_request
+            end
+          end
+        end
+      end
+    end
+  end
+
   [
     [ClientToken, ClientDeviceSession, ClientOidcAuthorizationTransaction, ClientOidcParContext,
      "client", "app", "base-app-ww", "PUBLIC_VISA_SERVICE_URL", :visa_app_oidc_result_path,],

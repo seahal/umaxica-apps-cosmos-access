@@ -8,11 +8,11 @@ class BaseAppEmailRegistrationSignedAnswersTest < ActionController::TestCase
   test "only a bound email completion returns to sign in without authentication evidence" do
     @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
     @request.env["HTTPS"] = "on"
+    binding, auth_session, _parent, raw_sid = AuthAdmissionTestFactory.admit!(intent: "sign_up")
+    session[BaseFapiAuthAdmission::SESSION_KEY] = binding.entry_ref
+    @request.cookies[JitSessionCookieConfig.force_secure? ? "__Host-auth_sid" : "auth_sid"] = raw_sid
     @request.headers["Sec-Fetch-Mode"] = "navigate"
     @request.headers["Sec-Fetch-Dest"] = "document"
-    auth_session, = ClientAuthCeremonySession.rotate_and_admit!(
-      admission_purpose: "authentication_handoff", authorization_transaction_ref: SecureRandom.uuid,
-    )
     session_key = BaseAppEmailRegistrationSession::SESSION_KEY
     ceremony = SecureRandom.urlsafe_base64(32)
     registration = PublicId.generate
@@ -23,36 +23,34 @@ class BaseAppEmailRegistrationSignedAnswersTest < ActionController::TestCase
     jwks = Object.new
     jwks.define_singleton_method(:public_key_for) { |kid:| key.public_key if kid == "fixture-signing-key" }
 
-    @controller.stub(:bound_auth_session, auth_session) do
-      BaseRelyingPartyJwksClient.stub(:new, jwks) do
-        completion = {
-          rto: "start", rsn: "completed", sub: registration, act: registration, rcp: PublicId.generate, mth: "email",
-        }
-        invalid_answers = [
-          sign_answer(key, ceremony: SecureRandom.urlsafe_base64(32), registration:, **completion),
-          sign_answer(key, ceremony:, registration:, **completion, aep: 0),
-          sign_answer(key, ceremony:, registration:, **completion.merge(rto: "credential")),
-        ]
-        invalid_answers.each do |answer|
-          get :show, params: { h: answer }
-
-          assert_response :bad_request
-          assert_equal "awaiting_h2", session.fetch(session_key).fetch("phase")
-          assert_not auth_session.reload.authentication_evidence_recorded?
-        end
-
-        h2 = sign_answer(key, ceremony:, registration:, **completion)
-        get :show, params: { h: h2 }
-
-        assert_response :see_other
-        assert_redirected_to auth_app_sign_in_path
-        assert_nil session[session_key]
-        assert_not auth_session.reload.authentication_evidence_recorded?
-
-        get :show, params: { h: h2 }
+    BaseRelyingPartyJwksClient.stub(:new, jwks) do
+      completion = {
+        rto: "start", rsn: "completed", sub: registration, act: registration, rcp: PublicId.generate, mth: "email",
+      }
+      invalid_answers = [
+        sign_answer(key, ceremony: SecureRandom.urlsafe_base64(32), registration:, **completion),
+        sign_answer(key, ceremony:, registration:, **completion, aep: 0),
+        sign_answer(key, ceremony:, registration:, **completion.merge(rto: "credential")),
+      ]
+      invalid_answers.each do |answer|
+        get :show, params: { h: answer }
 
         assert_response :bad_request
+        assert_equal "awaiting_h2", session.fetch(session_key).fetch("phase")
+        assert_not auth_session.reload.authentication_evidence_recorded?
       end
+
+      h2 = sign_answer(key, ceremony:, registration:, **completion)
+      get :show, params: { h: h2 }
+
+      assert_response :see_other
+      assert_redirected_to auth_app_sign_in_path
+      assert_nil session[session_key]
+      assert_not auth_session.reload.authentication_evidence_recorded?
+
+      get :show, params: { h: h2 }
+
+      assert_response :bad_request
     end
   end
 

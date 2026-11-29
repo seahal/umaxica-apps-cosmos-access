@@ -33,6 +33,12 @@ class OpAppGrant < OpBaseAppRecord
   has_one :logout_hint, class_name: "OpAppGrantLogoutHint", foreign_key: :grant_id, inverse_of: :grant,
                         dependent: :destroy
 
+  has_many :step_up_refresh_credentials,
+           class_name: "OpAppStepUpRefreshCredential",
+           foreign_key: :grant_id,
+           inverse_of: :grant,
+           dependent: :delete_all
+
   belongs_to :client_device_session, class_name: "ClientDeviceSession", foreign_key: :device_session_id,
                                      inverse_of: :op_app_grants
   # Historical issuance reference. The root may be physically purged while this grant remains;
@@ -57,6 +63,43 @@ class OpAppGrant < OpBaseAppRecord
           where(revoked_at: nil)
             .where(arel_table[:refresh_token_expires_at].eq(nil).or(arel_table[:refresh_token_expires_at].gt(now)))
         end
+
+  public
+
+  # The code redeemer holds the device, root, and grant locks. A response can be lost after
+  # redemption, so keep the current credential until the RP first uses a successor.
+  def stage_step_up_refresh_token!(now:)
+    deadline = refresh_token_expires_at
+    unless active?(now) && deadline.to_i > now.to_i
+      raise RpSession::IssuanceRejected, "RP refresh credential is no longer active"
+    end
+
+    raw_token, verifier = generate_refresh_token(public_id:)
+    step_up_refresh_credentials.where(expires_at: ..now).delete_all
+    step_up_refresh_credentials.create!(verifier_digest: encoded_refresh_token_digest(verifier), expires_at: deadline)
+    [raw_token, deadline]
+  end
+
+  def pending_step_up_refresh_credential(verifier, now:)
+    step_up_refresh_credentials.where("expires_at > ?", now)
+      .find_by(verifier_digest: encoded_refresh_token_digest(verifier))
+  end
+
+  def refresh_credential_matches?(verifier, now:)
+    super || pending_step_up_refresh_credential(verifier, now:).present?
+  end
+
+  # The refresh issuer holds the same locks. Keep independent successors until they are used
+  # or expire, because concurrent callbacks can arrive at the RP in a different order.
+  def activate_step_up_refresh_credential!(credential, now:)
+    update!(
+      refresh_token_digest: credential.verifier_digest,
+      previous_refresh_token_digest: refresh_token_digest,
+      refresh_token_rotated_at: now,
+      refresh_generation: refresh_generation + 1,
+    )
+    credential.destroy!
+  end
 
   private
 

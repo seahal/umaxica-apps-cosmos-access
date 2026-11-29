@@ -283,16 +283,19 @@ class OidcAuthorizationCodeRedemptionService < ApplicationService
     id_token = issue_id_token(transaction:, grant:, amr:, id_expires_at:, decision_time: now)
     raise TokenIssuanceError, "required step-up token output is blank" unless access_token.present? && id_token.present?
 
-    success(
-      {
-        access_token:,
-        token_type: "DPoP",
-        expires_in: (access_expires_at - now).to_i,
-        id_token:,
-        scope: transaction.scope,
-      },
-      access_expires_at, nil,
-    )
+    response = {
+      access_token:,
+      token_type: "DPoP",
+      expires_in: (access_expires_at - now).to_i,
+      id_token:,
+      scope: transaction.scope,
+    }
+    return success(response, access_expires_at, nil) unless realm.surface == "app"
+
+    refresh_token, refresh_expires_at = grant.stage_step_up_refresh_token!(now:)
+    response[:refresh_token] = refresh_token
+    response[:refresh_token_expires_in] = (refresh_expires_at - now).to_i
+    success(response, access_expires_at, refresh_expires_at)
   end
 
   def redeem_grant_locked!(transaction:, root:, device:, dpop_jkt:, decision_time:)

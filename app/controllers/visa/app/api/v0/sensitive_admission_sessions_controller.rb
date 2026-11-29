@@ -88,7 +88,7 @@ module Visa
           def sensitive_admission_binding_valid?(auth, grant)
             device = auth.device
             grant&.active? && device.usable? && device.current_refresh_token_id == auth.token.id &&
-              grant.client_token_id == auth.token.id && grant.device_session_id == device.id
+              OpGrantRootBindingService.matches?(root: auth.token, device:, grant:)
           end
         end
       end

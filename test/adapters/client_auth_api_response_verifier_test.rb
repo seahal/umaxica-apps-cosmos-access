@@ -115,6 +115,28 @@ class ClientAuthApiResponseVerifierTest < ActiveSupport::TestCase
     assert_equal :invalid, verify(negative, operation: "credential_commit").status
   end
 
+  test "requires an explicit unique list of known methods in signed App step-up account status" do
+    operation = "step_up_account_status"
+    attributes = { "sub" => "a" * 21, "authentication_epoch" => 0, "security_mode_id" => SecurityModeConfigurable::NORMAL }
+    [[], %w(passkey), %w(passkey totp email_otp)].each do |methods|
+      token = signed_response(
+        operation:, result: "verified", attributes: attributes.merge("available_methods" => methods),
+      )
+
+      assert_predicate verify(token, operation:), :verified?
+    end
+    [nil, "passkey", %w(passkey passkey), %w(secret)].each do |methods|
+      token = signed_response(
+        operation:, result: "verified", attributes: attributes.merge("available_methods" => methods),
+      )
+
+      assert_equal :invalid, verify(token, operation:).status
+    end
+    missing = signed_response(operation:, result: "verified", attributes:)
+
+    assert_equal :invalid, verify(missing, operation:).status
+  end
+
   test "rejects a credential response with a missing or negative sign count" do
     missing = signed_response(
       operation: "credential_lookup", result: "credential",

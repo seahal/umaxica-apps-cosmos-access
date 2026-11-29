@@ -109,7 +109,8 @@ module TokenStatusManagement
         session_model.revoke_for_token!(token: self)
         transactions = transaction_model.where(session_ref: public_id, status: %w(pending verified))
         transactions = transactions.where.not(transaction_id: except_transaction_ref) if except_transaction_ref.present?
-        transactions.order(:id).lock.each do |ceremony_transaction|
+        # Revocation validates the required evidence_state association on each transaction.
+        transactions.order(:id).lock.includes(:evidence_state).each do |ceremony_transaction|
           ceremony_transaction.commit_revocation!(now: decision_time)
           ceremonies = ceremony_model.where(step_up_ceremony_transaction_ref: ceremony_transaction.transaction_id)
           ceremonies.order(:id).lock.each do |ceremony|

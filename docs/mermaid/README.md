@@ -17,6 +17,10 @@ writer. `UNCONFIRMED` and `UNKNOWN` remain honest dispositions for axes outside 
 Derived timestamp conditions are explicitly labeled; results, protocol nonce `state`, and lifecycle
 states are distinct.
 
+The current APP first-TOTP registration proof is documented in the
+[first enrollment diagram](./idp-first-totp-enrollment.mmd) and its
+[Access transition inventory](./idp-state-machine-transition-inventory.md#app-first-totp-enrollment-2026-11-29).
+
 ## Canonical delivered axes at snapshot time (2026-10-06)
 
 The owner-approved 2026-11-12 APP/ORG evidence-presence axes are a later addition:

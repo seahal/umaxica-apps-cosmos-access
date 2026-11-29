@@ -10,7 +10,6 @@ module EmailCeremonyOtp
     "withdrawal" => %w(withdrawal),
     "credential_registration" => %w(registration replacement),
   }.freeze
-  OTP_TTL = 5.minutes
   OTP_VERIFIER_KEYS = {
     "app" => "APP_EMAIL_OTP_VERIFIER_KEY",
     "org" => "ORG_EMAIL_OTP_VERIFIER_KEY",
@@ -41,7 +40,8 @@ module EmailCeremonyOtp
               "email OTP purpose does not match operation" unless otp_purpose_operation_valid?(purpose: purpose)
         raise ArgumentError, "email OTP purpose cannot change" if self.purpose && self.purpose != purpose
 
-        issue_email_otp_locked!(purpose: purpose, deadline: [now + OTP_TTL, expires_at].min)
+        deadline = [now + ContactOtpTimingValue::CODE_LIFETIME, expires_at].min
+        issue_email_otp_locked!(purpose: purpose, deadline: deadline)
       end
     end
   end

@@ -11,7 +11,8 @@ module Auth
       SESSION_KEY = :base_app_settings_passkey_enrollment
 
       before_action :enrollment_headers
-      before_action :load_enrollment, only: %i(options cancel)
+      before_action :load_enrollment, only: :options
+      before_action :load_cancellable_enrollment, only: :cancel
 
       rate_limit(
         to: RateLimitProfiles.interactive_post_ip.to, within: RateLimitProfiles.interactive_post_ip.within,
@@ -46,15 +47,14 @@ module Auth
       end
 
       def cancel
+        # Cancelling from the admission page happens before an enrollment is bound to this browser.
+        return redirect_to_cancelled_completion if @admission_cancel
+
         OpBaseAppRecord.connected_to(role: :writing) do
           @enrollment_record.discard_for_cancellation!
         end
         session.delete(SESSION_KEY)
-        redirect_to(
-          completion_target(error: "access_denied", ri: params[:ri]),
-          status: :see_other,
-          allow_other_host: true,
-        )
+        redirect_to_cancelled_completion
       rescue ActiveRecord::RecordNotFound
         session.delete(SESSION_KEY)
         refuse
@@ -125,7 +125,7 @@ module Auth
       end
 
       def completion_target(**query)
-        uri = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/passkey_enrollment/completion")
+        uri = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/passkey/enrollment/completion")
         uri.query = query.compact.to_query
         uri.to_s
       end
@@ -166,6 +166,26 @@ module Auth
             existing_candidate || ClientSettingsPasskeyCandidate.create!(enrollment: @enrollment_record, payload:)
           end
         end
+      end
+
+      def load_cancellable_enrollment
+        reference = params[:attempt_ref]
+        if !reference.nil? && session[SESSION_KEY].nil?
+          return refuse unless valid_attempt_reference?(reference)
+
+          @admission_cancel = true
+          return
+        end
+
+        load_enrollment
+      end
+
+      def redirect_to_cancelled_completion
+        redirect_to(
+          completion_target(error: "access_denied", ri: params[:ri]),
+          status: :see_other,
+          allow_other_host: true,
+        )
       end
 
       def load_enrollment

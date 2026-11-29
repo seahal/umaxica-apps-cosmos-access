@@ -153,13 +153,19 @@ class VisaOpDependentEndpointsUnavailableTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "sensitive APIs verify client assertion and OP grant before refusing every new workflow" do
+  test "App and Org sensitive APIs accept one root rotation and refuse a different family" do
     [["client", ClientToken, ClientDeviceSession, OpAppGrant, :client_token_id, "base-app-ww",
       ClientVisaSensitiveAdmission,],
      ["operator", OperatorToken, OperatorDeviceSession, OpOrgGrant, :operator_token_id, "base-org-ww",
       OperatorVisaSensitiveAdmission,],].each do |type, roots, devices, grants, root_key, client_id, admissions|
       root = roots.find(ActiveRecord::FixtureSet.identify(:one))
       root.update!(authentication_context: "normal") if type == "operator"
+      root.update!(
+        refresh_token_family_id: SecureRandom.uuid,
+        authentication_event_at: roots.database_now - 90.seconds,
+      )
+      root.rotate_refresh_token!
+      root.update!(refresh_token_generation: 0)
       device = devices.find(root.device_session_id)
       client = OidcClientRegistry.find!(client_id)
       grant = grants.create!(
@@ -173,15 +179,13 @@ class VisaOpDependentEndpointsUnavailableTest < ActionDispatch::IntegrationTest
       proof_key = OpenSSL::PKey::RSA.generate(3072)
       jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
       thumbprint = JitSecurityJwtThumbprintCalculator.calculate(jwk)
-      token = AuthenticationTokenService.encode(
-        nil, host: host, resource_type: type, session_public_id: root.public_id,
-             base_session_public_id: root.public_id, oidc_sid: grant.public_id, oidc_jti: grant.oidc_jti,
-             scopes: %w(openid), issuer: OidcIssuer.for_resource_type(type), audiences: [client.aud],
-             subject: device.subject_public_id,
-             jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type), client_id: client_id,
-             expires_at: 5.minutes.from_now, authentication_context: root.strict_authentication_context_value.to_s,
-             dpop_jkt: thumbprint,
-      )
+      rotation = roots.rotate_refresh!(presented_refresh_digest: root.refresh_token_digest)
+
+      assert_equal :rotated, rotation.fetch(:status)
+      current_root = rotation.fetch(:token)
+
+      assert_equal 1, current_root.refresh_token_generation
+      token = sensitive_access_token(type, current_root, grant, client, thumbprint)
       requests = [
         ["/api/v0/sensitive_admissions", {
           rp_session_ref: PublicId.generate,
@@ -234,6 +238,19 @@ class VisaOpDependentEndpointsUnavailableTest < ActionDispatch::IntegrationTest
 
       assert_response :unauthorized
       assert_equal "invalid_client", response.parsed_body.fetch("error")
+      family = current_root.refresh_token_family_id
+      current_root.update_columns(refresh_token_family_id: SecureRandom.uuid)
+      [*requests.map { |endpoint, body| [:post, endpoint, body] },
+       [:patch, path, { rp_session_ref: PublicId.generate }],].each do |method, endpoint, body|
+        assertion = OidcClientAssertionJwt.issue(client_id: client_id, token_url: "https://#{host}#{endpoint}")
+        headers = dpop_headers(proof_key, jwk, token, method.to_s.upcase, endpoint)
+        public_send(method, endpoint, params: body, headers: headers.merge("X-Client-Assertion" => assertion))
+
+        assert_response :unauthorized
+        assert_equal "invalid_token", response.parsed_body.fetch("error")
+        assert_equal before, admissions.count
+      end
+      current_root.update_columns(refresh_token_family_id: family)
       OpAuthorityStopCommitter.stop_grant(
         grant: grant, cause: "token_revocation", principal_public_id: device.subject_public_id,
         authority_evidence_ref: "sensitive-api-contract:#{grant.public_id}",
@@ -253,6 +270,18 @@ class VisaOpDependentEndpointsUnavailableTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def sensitive_access_token(type, root, grant, client, thumbprint)
+    AuthenticationTokenService.encode(
+      nil, host: host, resource_type: type, session_public_id: root.public_id,
+           base_session_public_id: root.public_id, oidc_sid: grant.public_id, oidc_jti: grant.oidc_jti,
+           scopes: %w(openid), issuer: OidcIssuer.for_resource_type(type), audiences: [client.aud],
+           subject: root.subject_public_id,
+           jwt_issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type(type), client_id: grant.oidc_client_id,
+           expires_at: 5.minutes.from_now, authentication_context: root.strict_authentication_context_value.to_s,
+           dpop_jkt: thumbprint,
+    )
+  end
 
   def dpop_headers(key, jwk, token, method, path)
     claims = {

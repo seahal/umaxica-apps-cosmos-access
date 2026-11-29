@@ -86,7 +86,7 @@ class BaseAppTelephoneRegistrationOtpOperation
     digest = IdentifierBlindIndex.bidx_for_telephone(destination, realm: "app")
     current = requests.order(id: :desc).first
     if current
-      unless current.normalized_number_digest == digest && current.updated_at <= TelephoneOtpPolicy::SEND_COOLDOWN.ago(now)
+      unless current.normalized_number_digest == digest && current.updated_at <= ContactOtpTimingValue::SEND_COOLDOWN.ago(now)
         raise Refused, "signup resend unavailable"
       end
 

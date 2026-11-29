@@ -35,6 +35,8 @@ module Email::App
       return deliver_current_signup_email_otp { yield } if params[:purpose].to_s == "sign_up"
       return deliver_current_signin_email_otp { yield } if params[:purpose].to_s == "sign_in"
 
+      return deliver_first_email_otp { yield } if params[:first_email_enrollment] == true
+
       AuthEmailOtpDeliveryBindingValue.for(
         purpose: params[:purpose], auth_ceremony_session_ref: params[:auth_ceremony_session_ref],
         auth_email_otp_generation: params[:auth_email_otp_generation],
@@ -53,6 +55,14 @@ module Email::App
         email_otp_generation: params[:email_otp_generation],
       )
       raise GovernanceLookupUnavailableError, "Governance Email OTP delivery authority is unavailable"
+    end
+
+    def deliver_first_email_otp(&)
+      binding = EmailCredentialRegistrationOtpDeliveryBindingValue.for(
+        purpose: params[:purpose], contact_ceremony_transaction_ref: params[:contact_ceremony_transaction_ref],
+        contact_otp_generation: params[:contact_otp_generation],
+      )
+      FirstEmailEnrollmentChallenge.deliver(binding:, destination: params[:email_address], code: @pass_code, &)
     end
 
     def deliver_current_signin_email_otp(&)

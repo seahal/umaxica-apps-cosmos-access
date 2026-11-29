@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><%= t("visa.oidc_result.continue") %></title>
+  </head>
+  <body>
+    <main><%= link_to t("visa.oidc_result.continue"), continuation_path %></main>
+  </body>
+</html>

@@ -110,17 +110,22 @@ puts [cookie_name, sid, transaction.transaction_id, OidcIssuer.for_resource_type
       const optionsResponse = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/verification/passkey/options",
       );
-      await page.locator("[data-webauthn-begin]").click();
-      expect((await optionsResponse).status()).toBe(200);
       const result = page.locator("[data-webauthn-result]");
-      await expect(result).toBeEnabled();
+      if (realm === "app") {
+        await expect(result).toHaveCount(0);
+      }
 
       const accepted = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/verification/passkey",
       );
-      await result.click();
+      await page.locator("[data-webauthn-begin]").click();
+      expect((await optionsResponse).status()).toBe(200);
+      if (realm === "org") {
+        await expect(result).toBeEnabled();
+        await result.click();
+      }
       const response = await accepted;
       expect(response.status()).toBe(303);
       expect(response.headers()["location"]).toBe(completion.href);

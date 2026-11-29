@@ -8,10 +8,13 @@ class BaseAppEmailRegistrationBirthdateTest < ActionController::TestCase
   test "confirmed email and birthdate produce signed encrypted H1 on the historical Base path" do
     @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
     @request.env["HTTPS"] = "on"
+    binding, auth_session, _parent, raw_sid = AuthAdmissionTestFactory.admit!(intent: "sign_up")
+    session[BaseFapiAuthAdmission::SESSION_KEY] = binding.entry_ref
+    @request.cookies[JitSessionCookieConfig.force_secure? ? "__Host-auth_sid" : "auth_sid"] = raw_sid
     session_key = BaseAppEmailRegistrationSession::SESSION_KEY
     session[session_key] = {
       "phase" => "email_verified",
-      "sid_digest" => "fixture-browser",
+      "sid_digest" => auth_session.sid_digest,
       "email" => "signup@example.test",
       "proved_at" => Time.current.to_i,
     }
@@ -26,14 +29,12 @@ class BaseAppEmailRegistrationBirthdateTest < ActionController::TestCase
         "fixture-ticket"
       end
 
-    @controller.stub(:bound_auth_session, true) do
-      BaseAppH3DevelopmentKeys.stub(:h1_recipient_public_key, recipient.public_key) do
-        JitSecurityJwtKeyring.stub(:active_kid, "fixture-signing-key") do
-          JitSecurityJwtKeyring.stub(:private_key_for, signer) do
-            JumpRtIssuer.stub(:call, capture_target) do
-              RedirectsJumpGatewayUrl.stub(:call, redirect) do
-                patch :update, params: { birthdate: "1990-01-01" }
-              end
+    BaseAppH3DevelopmentKeys.stub(:h1_recipient_public_key, recipient.public_key) do
+      JitSecurityJwtKeyring.stub(:active_kid, "fixture-signing-key") do
+        JitSecurityJwtKeyring.stub(:private_key_for, signer) do
+          JumpRtIssuer.stub(:call, capture_target) do
+            RedirectsJumpGatewayUrl.stub(:call, redirect) do
+              patch :update, params: { birthdate: "1990-01-01" }
             end
           end
         end

@@ -45,15 +45,19 @@ class AuthStepUpPasskeysTest < ActionDispatch::IntegrationTest
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
       assert_select ".registration-methods > li", count: STEP_UP_METHODS_BY_REALM.fetch(realm).size
       assert_select "button.registration-method", count: 1
-      assert_select "#submit-assertion[disabled]", count: 1
       assert_no_match(/navigator\.credentials|requestSubmit/, response.body)
 
       if realm == "app"
+        assert_select "form[action='/verification/passkey'][method='post'][data-webauthn-submit='auto-form']" do
+          assert_select "input[type='hidden'][name='authenticity_token']", count: 1
+        end
+        assert_select "#submit-assertion", count: 0
         assert_select "a.registration-method[href='/verification/totp']", count: 1
         assert_select "a.registration-method[href='/verification/email']", count: 1
         assert_includes response.body, I18n.t("sign.step_up.description")
         assert_match(/\.auth-app-body > form :is\(select, input/, response.body)
       else
+        assert_select "#submit-assertion[disabled]", count: 1
         assert_select "a.registration-method", count: 0
       end
 

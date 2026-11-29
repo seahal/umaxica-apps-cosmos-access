@@ -79,7 +79,7 @@ class BaseAppEmailRegistrationOtpOperation
     current = requests.order(id: :desc).first
     if current
       raise Refused, "signup resend unavailable" unless current.normalized_email_digest == digest &&
-        current.updated_at <= EmailOtpPolicy::SEND_COOLDOWN.ago(now)
+        current.updated_at <= ContactOtpTimingValue::SEND_COOLDOWN.ago(now)
 
       return [current, current.reissue_email_otp!]
     end

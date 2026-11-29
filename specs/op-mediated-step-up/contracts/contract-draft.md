@@ -135,8 +135,10 @@ revision 3).
   RP already stores it with `iss` and `sub` (verified, `rp_cell_local_session.rb:51-58`).
 - At authorization the OP resolves the live grant of the requesting client under the active OP
   session, checks that the grant's parent device and root belong to that session, and binds
-  `grant_id` and the subject into the OP context before any ceremony. No active session or no live
-  grant: `login_required`.
+  `grant_id` and the subject into the OP context before any ceremony. The grant's root is the
+  current root or an earlier generation in the same refresh-token family and authentication event. A
+  root replaced by full reauthentication is outside the binding. No active session or no live grant:
+  `login_required`.
 - At the token exchange the RP already authenticates with `private_key_jwt`. For a step-up code its
   client assertion carries two additional claims, an owner-approved local extension that RFC 7523
   section 3 permits but does not standardize: `step_up_grant` (string, the session's stored `sid`,

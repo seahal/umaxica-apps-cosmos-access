@@ -51,11 +51,10 @@ describe("Auth WebAuthn binding", () => {
            data-webauthn-message-ended="Ended" data-webauthn-message-input-error="Input error">
         <button type="button" data-webauthn-begin>Begin</button>
         <p data-webauthn-status></p>
-        <form data-webauthn-submit="form">
+        <form action="/verification/passkey" method="post" data-webauthn-submit="auto-form">
           <input type="hidden" name="authenticity_token" value="page-token">
           <input type="hidden" name="challenge_id" value="">
           <input type="hidden" name="assertion_json" value="">
-          <button type="submit" data-webauthn-result disabled>Continue</button>
         </form>
       </div>
     `;
@@ -75,6 +74,8 @@ describe("Auth WebAuthn binding", () => {
       publicKeyCredential: {},
     });
 
+    const submit = vi.fn(/** @param {Event} event */ (event) => event.preventDefault());
+    document.querySelector("form").addEventListener("submit", submit);
     document.querySelector("button").click();
     await vi.waitFor(() =>
       expect(document.querySelector("[data-webauthn-status]").textContent).toBe("Cancelled"),
@@ -82,6 +83,7 @@ describe("Auth WebAuthn binding", () => {
 
     expect(credentials.get).toHaveBeenCalledTimes(1);
     expect(document.querySelector("[data-webauthn-begin]").disabled).toBe(false);
+    expect(submit).not.toHaveBeenCalled();
     dispose();
   });
 
@@ -202,11 +204,10 @@ describe("Auth WebAuthn binding", () => {
            data-webauthn-message-ended="Ended" data-webauthn-message-input-error="Input error">
         <button type="button" data-webauthn-begin>Begin</button>
         <p data-webauthn-status></p>
-        <form data-webauthn-submit="form">
+        <form action="/verification/passkey" method="post" data-webauthn-submit="auto-form">
           <input type="hidden" name="authenticity_token" value="page-token">
           <input type="hidden" name="challenge_id" value="">
           <input type="hidden" name="assertion_json" value="">
-          <button type="submit" data-webauthn-result disabled>Continue</button>
         </form>
       </div>
     `;
@@ -218,6 +219,8 @@ describe("Auth WebAuthn binding", () => {
       publicKeyCredential: {},
     });
 
+    const submit = vi.fn(/** @param {Event} event */ (event) => event.preventDefault());
+    document.querySelector("form").addEventListener("submit", submit);
     document.querySelector("button").click();
     await vi.waitFor(() =>
       expect(document.querySelector("[data-webauthn-status]").textContent).toBe("Ended"),
@@ -225,6 +228,7 @@ describe("Auth WebAuthn binding", () => {
 
     expect(document.querySelector("[data-webauthn-begin]").disabled).toBe(true);
     expect(credentials.get).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
     dispose();
   });
 
@@ -237,11 +241,10 @@ describe("Auth WebAuthn binding", () => {
            data-webauthn-message-ended="Ended" data-webauthn-message-input-error="Input error">
         <button type="button" data-webauthn-begin>Begin</button>
         <p data-webauthn-status></p>
-        <form data-webauthn-submit="form">
+        <form action="/verification/passkey" method="post" data-webauthn-submit="auto-form">
           <input type="hidden" name="authenticity_token" value="page-token">
           <input type="hidden" name="challenge_id" value="">
           <input type="hidden" name="assertion_json" value="">
-          <button type="submit" data-webauthn-result disabled>Continue</button>
         </form>
       </div>
     `;
@@ -257,6 +260,8 @@ describe("Auth WebAuthn binding", () => {
       publicKeyCredential: {},
     });
 
+    const submit = vi.fn(/** @param {Event} event */ (event) => event.preventDefault());
+    document.querySelector("form").addEventListener("submit", submit);
     document.querySelector("button").click();
     await vi.waitFor(() =>
       expect(document.querySelector("[data-webauthn-status]").textContent).toBe(
@@ -266,6 +271,7 @@ describe("Auth WebAuthn binding", () => {
 
     expect(document.querySelector("[data-webauthn-begin]").disabled).toBe(false);
     expect(credentials.get).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
     dispose();
   });
 
@@ -369,7 +375,7 @@ describe("Auth WebAuthn binding", () => {
     dispose();
   });
 
-  it("does not start a second browser credentials call while the first ceremony is pending", async () => {
+  it("automatically posts the approved App step-up assertion exactly once", async () => {
     document.body.innerHTML = `
       <div data-webauthn-mode="assertion" data-webauthn-options-url="/options"
            data-webauthn-message-checking="Checking" data-webauthn-message-verified="Verified"
@@ -378,11 +384,10 @@ describe("Auth WebAuthn binding", () => {
            data-webauthn-message-ended="Ended" data-webauthn-message-input-error="Input error">
         <button type="button" data-webauthn-begin>Begin</button>
         <p data-webauthn-status></p>
-        <form data-webauthn-submit="form">
+        <form action="/verification/passkey" method="post" data-webauthn-submit="auto-form">
           <input type="hidden" name="authenticity_token" value="page-token">
           <input type="hidden" name="challenge_id" value="">
           <input type="hidden" name="assertion_json" value="">
-          <button type="submit" data-webauthn-result disabled>Continue</button>
         </form>
       </div>
     `;
@@ -402,11 +407,19 @@ describe("Auth WebAuthn binding", () => {
       publicKeyCredential: {},
     });
     const beginButton = document.querySelector("button");
+    const form = document.querySelector("form");
+    /** @type {FormData[]} */
+    const submissions = [];
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submissions.push(new FormData(form));
+    });
 
     beginButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(credentials.get).toHaveBeenCalledTimes(1));
     beginButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(credentials.get).toHaveBeenCalledTimes(1);
+    expect(submissions).toHaveLength(0);
 
     finishCredential({
       rawId: new Uint8Array([1, 2]).buffer,
@@ -418,12 +431,14 @@ describe("Auth WebAuthn binding", () => {
         userHandle: null,
       },
     });
-    await vi.waitFor(() =>
-      expect(document.querySelector("[data-webauthn-status]").textContent).toBe("Verified"),
-    );
+    await vi.waitFor(() => expect(submissions).toHaveLength(1));
 
     expect(credentials.get).toHaveBeenCalledTimes(1);
-    expect(document.querySelector("[data-webauthn-result]").disabled).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("[data-webauthn-status]").textContent).toBe("Checking");
+    expect(submissions[0].get("authenticity_token")).toBe("page-token");
+    expect(submissions[0].get("challenge_id")).toBe("challenge-1");
+    expect(submissions[0].get("assertion_json")).toEqual(expect.stringContaining('"rawId":"AQI"'));
     dispose();
   });
 });
