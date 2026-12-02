@@ -45,8 +45,24 @@ that already holds a binding returns `already_bound` (422) for repeat registrati
 and credential. Key loss requires a new sign-in. Availability follows browser support and the
 recorded root binding.
 
-Each root has separate registration and renewal challenge rows. A successful proof consumes its
-challenge in the same transaction as the corresponding write. Challenges expire after five minutes
+Each root has separate registration and renewal challenge rows. Visa uses the registration
+challenge to identify the root because the browser returns it in the signed proof's `jti` even
+when a cross-site sign-in redirect causes the browser to withhold Strict root cookies. The value
+contains a realm-local root locator and a 256-bit random nonce. Visa stores only the SHA-256
+digest of the full value in the registration row. The locator selects the row to check. Under
+the device and root locks, Visa requires an active root, a usable device, and a current refresh
+pointer naming the root. Any presented access or refresh cookie must independently resolve to
+that same root, and a presented DBSC cookie must match its current credential. The proof's exact
+audience, expiry and signature checks still apply.
+
+The draft defines `jti` as the returned challenge. Chromium uses the challenge in its
+registration proof. This uses the existing proof field and avoids a second credential in an
+`Authorization` header. [W3C DBSC Editor's Draft, §9.10](https://w3c.github.io/webappsec-dbsc/#dbsc-proof-jwt-syntax)
+[Chromium registration proof generation](https://chromium.googlesource.com/chromium/src/net/+/6bb4208243705f61d2c1eeda81525cbec1fa564f/device_bound_sessions/session_binding_utils.cc#95)
+
+A successful proof consumes its challenge in the same transaction as the corresponding write.
+An outstanding registration offer from before the digest cutover expires at its original expiry.
+A newly issued offer uses the digest format. Challenges expire after five minutes
 and are invalid at the expiry instant. Browser-driven renewal verifies the stored key and updates
 the cookie secret. Ordinary browser token refresh checks the current unexpired cookie against the
 stored digest. A failed check refuses the refresh and revokes the root. Rotation and full
@@ -64,35 +80,53 @@ dated 2026-09-08), and [RFC 9651](https://www.rfc-editor.org/rfc/rfc9651.html). 
 protocol; the checks below establish server behavior, not browser interoperability.
 
 `DbscHeaderParser` accepts a quoted Structured Field String, decodes escaped quotes and backslashes,
-and ignores syntactically valid item parameters. It rejects unquoted values, malformed escapes,
-control characters, non-ASCII strings, lists and trailing input. Controllers parse HTTP fields
+and ignores syntactically valid item parameters. It rejects malformed escapes, control characters,
+non-ASCII strings, lists and trailing input. Because Chromium 155 and later send both fields
+unquoted, `Secure-Session-Response` also accepts a bare compact JWS, and `Sec-Secure-Session-Id`
+also accepts a bare 32-character base64url identifier, the shape Visa issues. Bare values take no
+parameters. Other unquoted values are rejected. Controllers parse HTTP fields
 exactly once. The registration/verification services and `DbscProofVerifier` receive decoded
 strings, not HTTP field syntax.
 
 The DBSC renewal endpoint compares the decoded identifier with the existing record before issuing a
-challenge. A missing record returns 401, malformed identifier syntax returns 400, and an unknown or
-unregistered identifier returns 403 without changing the challenge or setting a cookie.
+challenge. A missing record returns 401 and malformed identifier syntax returns 400. When a
+usable root has no DBSC binding or the presented identifier differs from its stored identifier,
+Visa returns HTTP 200 with `continue: false` and the presented identifier as
+`session_identifier`. Chromium validates that identifier against the browser session being
+refreshed before honoring the termination directive. No challenge, cookie or binding changes.
+[W3C DBSC Editor's Draft, §§8.9 and 9.6](https://w3c.github.io/webappsec-dbsc/#create-session)
+[Chromium session instruction parser](https://raw.githubusercontent.com/chromium/chromium/main/net/device_bound_sessions/session_json_utils.cc)
 `Sec-Secure-Session-Id` is preferred over existing alternate field names. `DbscHeaderSerializer`
 quotes and escapes every registration/challenge string separately; the challenge response uses the
 stored identifier. Valid challenge responses remain 403.
 
-DBSC operational logs contain fixed event names and request paths, never session identifiers,
-proofs, challenges or their prefixes. Proof `iat` values are type-checked and compared as numeric
-epoch seconds before they can cause an out-of-range time conversion.
+DBSC operational logs use `dbsc.registration.refused` or `dbsc.verification.refused` and a fixed
+`error_code` for refusals, including CSRF refusal, stale session termination and a missing proof
+that requires a 403 challenge. Logs omit cookies, identifiers, proofs and challenges. Proof
+`iat` values are type-checked and compared as numeric epoch seconds before they can cause an
+out-of-range time conversion.
 
 ## Browser Requests and Verification
 
 `POST /dbsc/session` is the App and Org endpoint for registration and renewal. It retains Rails'
 Origin and Fetch Metadata checks. A same-origin browser request can proceed without a Rails session
 token. Registration and renewal still require the matching DBSC proof before writing the binding or
-issuing a cookie. A same-origin renewal probe without proof can receive a 403 with a renewal
+issuing a cookie. Root cookies retain `SameSite=Strict`. A same-origin renewal probe without proof can receive a 403 with a renewal
 challenge for a signed retry. Cross-site requests are refused before DBSC state changes. The CSRF
 invariant restricts this exception to the App and Org DBSC controllers.
+
+The registration response declares the bound cookie's attributes (`credentials[].attributes`).
+They are derived from the same cookie options that set the cookie, so `Secure` follows the request
+(production or any HTTPS request) on both sides. Chromium accepts a renewed cookie as the bound
+credential only when the two agree. On 2026-11-30 (UTC) development declared no `Secure` while the
+HTTPS cookie was `Secure`, and Chromium 158 repeated renewal seven times within one second after
+each `204`.
 
 ### Development cutover
 
 App and Org advertise `/dbsc/session` and return the realm-local endpoint URL as `refresh_url`. The
-verifier requires that exact endpoint URL as the audience, excluding query and fragment. The owner
+verifier requires that exact endpoint URL whenever a proof carries an audience, excluding query
+and fragment. The owner
 approved an immediate development cutover. Browsers that had cached the former `/edge/v0/token/dbsc`
 refresh URL must sign in with a fresh browser session to register again. There is no redirect or
 compatibility route.
@@ -105,10 +139,14 @@ unbound replacement root receives a new registration offer. Browser-driven DBSC 
 the device-bound cookie. RP browser sessions and OAuth refresh grants remain separate.
 
 Request tests cover the Visa server contract. Windows Chrome with a TPM and the end-to-end RP flow
-are pending. The verifier requires the exact endpoint audience and accepts a proof whose `iat` claim
-is absent. A present `iat` must satisfy the existing numeric and time-window checks. The stored
-challenge expiry, purpose, single-use consumption and signature verification apply to both forms. A
-Chromium build that omits `aud` still receives a refusal.
+are pending. A proof may omit `aud`: the DBSC Editor's Draft (2026-11-09, "DBSC Proof JWT
+Syntax") requires only `jti` (and `authorization` when the registration header carries one) and
+never defines `aud`, and Chromium 158 with DBSC enabled omits it. A present `aud` must be a
+non-empty string equal to the endpoint URL (`invalid_audience`, `audience_mismatch`). The
+server-issued, single-use challenge already binds a proof to one root, purpose and realm endpoint.
+The verifier accepts a proof whose `iat` claim is absent. A present `iat` must satisfy the existing numeric and time-window checks. The stored
+challenge expiry, purpose, single-use consumption and signature verification apply to both forms. Until
+2026-12-01 a proof without `aud` was refused, so DBSC never registered in that Chromium mode.
 [Chromium implementation change](https://chromium.googlesource.com/chromium/src/+/05faee9f3db5b47a9108746d1571c111de0013ea%5E%21/)
 [Owner verification experiments](../backlog/2026-11-10-dbsc-verification-experiments.md)
 

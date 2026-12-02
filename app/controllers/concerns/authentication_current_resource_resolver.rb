@@ -279,8 +279,8 @@ class AuthenticationCurrentResourceResolver
 
     device_session = token_record.device_session_record
     case [@resource_type.to_s, device_session]
-    in ["client", ClientDeviceSession] then device_session.subject_public_id == resource.public_id
-    in ["operator", OperatorDeviceSession] then device_session.subject_public_id == resource.public_id
+    in ["client", ClientDeviceSession] | ["operator", OperatorDeviceSession]
+      device_session.subject_public_id == resource.public_id
     else false
     end
   end

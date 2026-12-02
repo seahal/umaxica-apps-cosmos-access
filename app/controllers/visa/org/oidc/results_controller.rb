@@ -15,6 +15,17 @@ module Visa
 
         private
 
+        def redirect_completed_base_authorization(transaction, finalized)
+          if finalized.is_a?(VisaAppOidcAuthorizationResultFinalizer::PendingResolution)
+            return redirect_to(
+              visa_org_sign_in_resolution_path(transaction_ref: transaction.transaction_id),
+              status: :see_other,
+            )
+          end
+
+          super
+        end
+
         def result_surface = "org"
 
         def auth_host = Rails.configuration.x.boot_config.fetch(:hosts).auth_staff.host

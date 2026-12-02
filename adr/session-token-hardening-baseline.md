@@ -179,4 +179,6 @@ Decision:
   reuse or `prompt=none` silent authorization on Visa APP; each external RP authorization requires
   an interactive sign-in. Same-site navigations (such as `www.umaxica.app` to `visa.umaxica.app`)
   continue to send Visa's host-only `SameSite=Strict` cookie.
-- Scope: App realm first; ORG realm retains `SameSite=Strict` and is tracked separately.
+- Scope: APP and ORG. Both realms keep `SameSite=Strict`; GET stages a validated request without
+  rotating or requiring a root, and the CSRF-protected confirmation POST binds the current root.
+  ORG now uses the same unbound confirmation boundary and HTML notices as APP.

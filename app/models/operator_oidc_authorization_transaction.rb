@@ -64,6 +64,7 @@ class OperatorOidcAuthorizationTransaction < OpBaseOrgRecord
   validates :oidc_prompt, inclusion: { in: OidcAuthorizationRequestMetadataValue::SUPPORTED_PROMPTS }, allow_nil: true
   validates :oidc_max_age, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validates :status_id, inclusion: { in: OidcAuthorizationTransactionable::STATUS_IDS }
+  validates :state, :nonce, exclusion: { in: [nil] }
   validates :transaction_id, uniqueness: true
   validates :login_challenge, uniqueness: true
   validate :transaction_surface_matches_class

@@ -4,6 +4,9 @@ require "rotp"
 
 class ClientFirstTotpEnrollment < OpBaseAppRecord
   MAX_FAILURES = 5
+
+  validates :browser_digest, :attempt_digest, presence: true, length: { maximum: 64 }
+  validates :payload, :expires_at, presence: true
   encrypts :payload
 
   def self.issue!(browser_key:, reference:, ceremony:, subject:, expires_at:)

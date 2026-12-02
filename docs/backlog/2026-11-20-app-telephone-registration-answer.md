@@ -1,16 +1,16 @@
 # App telephone registration answer handoff
 
-Status: Owner decision required (2026-11-20). Source:
+Status: Decided (2026-11-30; recorded in `adr/sign-up-finalization-in-auth.md`). Source:
 `plans/2026-11-20-app-sign-flow-gap-work-order.md`, item 2.
 
-Telephone registration already verifies the passkey, sends the bound registration credential to
-Governance over the signed API, verifies its completion result, clears the registration state and
-redirects to ordinary sign-in. The proposed /sign/up/guard/telephone browser callback is currently
-unavailable. The browser registration-answer verifier accepts email, Google and Apple only.
-Governance answers the telephone credential operation over the signed API and does not issue the
-corresponding telephone registration-answer JWT for browser delivery.
+Telephone registration verifies the passkey, submits the bound registration credential to
+Governance over the signed API (`registration_credential`), and verifies its signed completion
+result. A browser `/sign/up/guard/telephone` registration-answer callback remains unnecessary.
 
-Should the existing signed result remain the completion path, or should Governance issue a
-telephone-specific browser answer after passkey credential commit? The latter needs an agreed
-producer and verified ceremony, method, receipt and one-time binding. Accepting telephone at the
-existing browser guard without these checks cannot prove that the required passkey was registered.
+## Resolution (2026-11-30)
+
+Keep the signed Governance API (`registration_credential`) as the completion transport for App
+telephone registration, and extend its `completed` response claims with `authentication_epoch`.
+After verifying the completion response, Auth records `method: "passkey"` authentication evidence
+and redirects to `auth_app_sign_oidc_handoff_path` through the same shared completion component
+used by Sign In and the other three App Sign Up paths.

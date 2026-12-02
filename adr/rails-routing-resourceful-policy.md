@@ -171,6 +171,19 @@ contract. The preceding neutral `/sign` row remains scoped to Core, Warp, Edit a
 completion-route rows together cover every first-party Browser RP surface without changing the
 existing `/sign/out` start route.
 
+### Auth App social registration cancellation
+
+Accepted 2026-12-01 under the owner request to route existing Google and Apple registration
+step DELETEs through the shared cancellation boundary. In `config/routes/auth.rb`, on the
+configured Auth App host, each Google and Apple `confirmation` and `birthdate` resource retains
+its existing path and helper. Its DELETE action uses
+`controller: "/auth/app/sign/cancellations"` and fixed `flow_method` and `flow_phase` defaults.
+The defaults identify the precise provider and persisted phase without trusting client parameters.
+This exception remains while those step resources exist. A wrong default can prevent a valid
+cancellation or target the wrong phase, so the controller also requires the signed Flow binding,
+browser locator and matching provider candidate. The social cancellation controller tests exercise
+candidate consumption, the Flow and OIDC parent transitions, and the Visa redirect.
+
 ## Consequences
 
 Positive:

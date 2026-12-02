@@ -4,6 +4,7 @@
 require Rails.root.join("lib/observability_redactor").to_s
 
 Rails.application.config.filter_parameters += %i(
+  fb
   attestation_json h3_envelope h3_reference
   attempt_ref result_ref link_challenge link_handoff
   passw
@@ -77,6 +78,7 @@ Rails.application.config.filter_parameters += [
       value.replace(ObservabilityRedactor::REDACTED)
     end
   end,
+  /\Areference\z/i,
   /\A[hs]\z/i,
   /\Ader\z/i,
   /\Art\z/i,

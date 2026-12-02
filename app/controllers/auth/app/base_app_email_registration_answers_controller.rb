@@ -7,6 +7,7 @@ module Auth
       include ::AuthCeremonySidCookie
       include ::BrowserNavigationRequest
       include ::JumpRtReturnVerification
+      include ::AuthAppSignFlowBinding
       include ::BaseAppEmailRegistrationSession
 
       AUTHENTICATION_MODE = :open
@@ -23,9 +24,8 @@ module Auth
         names = URI.decode_www_form(request.query_string).map(&:first)
         return refuse unless names == ["h"]
 
-        state = session[SESSION_KEY]
-        return refuse unless state.is_a?(Hash) && state["phase"] == "awaiting_h2" &&
-          state.fetch("method", "email") == registration_method
+        state = awaiting_answer_state
+        return refuse unless state
 
         auth_session = bound_auth_session(state)
         return refuse unless auth_session
@@ -35,17 +35,22 @@ module Auth
           ceremony: state.fetch("ceremony"),
           method: registration_method,
         )
-        with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, locked_auth_session, _now|
-          path =
-            (answer.fetch("rsn") == "sign_in_instead") ? auth_app_sign_in_path : complete_registration(
-              locked_auth_session,
-              answer,
-            )
-          if path == auth_app_sign_in_path
-            session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY] = session[BaseFapiAuthAdmission::SESSION_KEY]
+        # Governance refused the birthdate and created no account. The ceremony state is spent.
+        return render_birthdate_ineligible if answer.fetch("rsn") == "ineligible"
+
+        with_live_authentication_admission!(@admission_binding) do |binding, _transaction, locked_auth_session, now|
+          unless finish_registration_flow(binding, now)
+            next render_app_sign_in_ended
           end
-          session.delete(SESSION_KEY)
-          redirect_to(path, status: :see_other)
+
+          if answer.fetch("rsn") == "sign_in_instead"
+            session.delete(LOCATOR_KEY)
+            session.delete(SESSION_KEY)
+            session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY] = session[BaseFapiAuthAdmission::SESSION_KEY]
+            next redirect_to(auth_app_sign_in_path, status: :see_other)
+          end
+
+          redirect_to(complete_registration(locked_auth_session, answer), status: :see_other)
         end
       rescue BaseAppEmailRegistrationAnswerVerifier::Invalid, ActiveRecord::RecordNotFound,
              BaseAuthAdmissionCoordinator::Denied, AuthCeremonySession::InvalidTransition, ArgumentError, KeyError
@@ -56,9 +61,25 @@ module Auth
 
       private
 
+      def finish_registration_flow(binding, now)
+        flow = binding.sign_up_flows.lock.find_by(
+          entry_method: registration_method, status_id: ClientSignUpFlowStatus::GUARDRAIL_PENDING,
+        )
+        return false unless flow && flow.expires_at > now && flow.cycle_accessible?(now) &&
+          sign_flow_locator_matches?(flow)
+
+        flow.complete_auth_registration!
+        true
+      end
+
       def registration_method = "email"
 
-      def complete_registration(_auth_session, _completion) = auth_app_sign_in_path
+      def complete_registration(auth_session, completion)
+        authentication_completion_path(
+          auth_session, method: registration_method, subject_ref: completion.fetch("sub"),
+                        authentication_epoch: completion.fetch("aep"), session_key: SESSION_KEY,
+        )
+      end
 
       def apply_registration_security_headers
         response.set_header("Cache-Control", "private, no-store")
@@ -70,6 +91,18 @@ module Auth
             policy.base_uri(:none)
             policy.form_action(:self)
           end
+      end
+
+      def awaiting_answer_state
+        state = session[SESSION_KEY]
+        state if state.is_a?(Hash) && state["phase"] == "awaiting_h2" && state["method"] == registration_method
+      end
+
+      def render_birthdate_ineligible
+        session.delete(LOCATOR_KEY)
+        session.delete(SESSION_KEY)
+        render plain: t("sign.app.authentication.registration_birthdate_ineligible"),
+               status: :unprocessable_content
       end
 
       def refuse

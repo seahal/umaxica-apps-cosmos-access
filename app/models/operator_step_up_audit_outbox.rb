@@ -37,7 +37,7 @@ class OperatorStepUpAuditOutbox < OpBaseOrgRecord
   validates :realm, length: { maximum: 3 }
   validates :subject_ref, length: { maximum: 255 }
   validates :context_ref, length: { maximum: 21 }
-  validates :session_id_digest, format: { with: /\A[0-9a-f]{64}\z/ }, allow_nil: true
+  validates :session_id_digest, length: { maximum: 64 }, format: { with: /\A[0-9a-f]{64}\z/ }, allow_nil: true
   validate do
     unless StepUpAuditCodesRegistry.valid_payload_code?(event_type: event_type, payload: payload)
       errors.add(:payload, "contains an unsupported step-up audit code")

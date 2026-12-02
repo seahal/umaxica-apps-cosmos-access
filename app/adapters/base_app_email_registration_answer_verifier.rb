@@ -12,8 +12,9 @@ class BaseAppEmailRegistrationAnswerVerifier
   TTL = 120
   MAX_BYTES = 2_048
   COMMON = %w(iss aud iat exp jti cer rto rsn).sort.freeze
-  COMPLETED = (COMMON + %w(reg sub act rcp mth)).sort.freeze
-  GOOGLE_COMPLETED = (COMPLETED + ["aep"]).sort.freeze
+  # Start answers without an account: an existing account, or a birthdate Governance refused.
+  REFUSALS = %w(sign_in_instead ineligible).freeze
+  COMPLETED = (COMMON + %w(reg sub act rcp mth aep)).sort.freeze
   REFERENCE = /\A[A-Za-z0-9_-]{43}\z/
   PUBLIC_ID = /\A[A-Za-z0-9_-]{21}\z/
 
@@ -29,18 +30,17 @@ class BaseAppEmailRegistrationAnswerVerifier
     claims = verified_claims(token, ceremony:, now:)
     raise Invalid, "invalid registration answer phase" unless claims["rto"] == "start"
 
-    return claims.freeze if claims["rsn"] == "sign_in_instead" && claims.keys.sort == COMMON
+    return claims.freeze if REFUSALS.include?(claims["rsn"]) && claims.keys.sort == COMMON
 
     registration = claims["reg"]
-    expected = (method == "google") ? GOOGLE_COMPLETED : COMPLETED
-    unless claims.keys.sort == expected && claims["rsn"] == "completed" &&
+    unless claims.keys.sort == COMPLETED && claims["rsn"] == "completed" &&
         registration.is_a?(String) && PUBLIC_ID.match?(registration) &&
         claims["mth"] == method && claims["sub"] == registration && claims["act"] == registration &&
         claims["rcp"].is_a?(String) && PUBLIC_ID.match?(claims["rcp"])
       raise Invalid, "invalid registration completion"
     end
-    if method == "google" && !(claims["aep"].is_a?(Integer) && claims["aep"] >= 0)
-      raise Invalid, "invalid Google registration authentication epoch"
+    unless claims["aep"].is_a?(Integer) && claims["aep"] >= 0
+      raise Invalid, "invalid registration authentication epoch"
     end
 
     claims.freeze

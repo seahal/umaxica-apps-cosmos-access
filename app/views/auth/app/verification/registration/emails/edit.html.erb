@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,8 +12,18 @@
   <main class="auth-app-main">
     <div class="auth-app-page">
       <h1><%= t("auth.first_email_enrollment.title") %></h1>
-      <% if response.status == 422 %>
+      <% if @error_message %>
+        <p role="alert"><%= @error_message %></p>
+      <% elsif response.status == 422 %>
         <p role="alert"><%= t("auth.first_email_enrollment.invalid_code") %></p>
+      <% end %>
+      <% unless @resend_limit_reached %>
+        <%= button_to t("otp.resend.button"), auth_app_verification_registration_email_redelivery_path(ri: params[:ri]),
+                      method: :post, params: { attempt_ref: @active_state.fetch("reference") }, class: "auth-app-link" %>
+      <% else %>
+        <%= button_to t("otp.resend.start_new_ceremony"),
+                      auth_app_verification_registration_email_cancellation_path(ri: params[:ri]), method: :post,
+                      params: { attempt_ref: @active_state.fetch("reference") }, class: "auth-app-link" %>
       <% end %>
       <%= form_with url: auth_app_verification_registration_email_path(ri: params[:ri]),
                     method: :patch, authenticity_token: true, class: "auth-app-fields" do |form| %>
@@ -21,6 +31,8 @@
         <%= form.text_field :otp_code, required: true, maxlength: 6, inputmode: "numeric", autocomplete: "one-time-code" %>
         <%= form.submit t("auth.first_email_enrollment.confirm"), class: "auth-app-primary" %>
       <% end %>
+    <%= render "auth/app/sign/cancel", path: auth_app_verification_registration_email_cancellation_path(ri: params[:ri]),
+                                      method: :post, params: {} %>
     </div>
   </main>
   <%= render "auth/app/sign/footer" %>

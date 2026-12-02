@@ -112,10 +112,12 @@ class ClientSignInFlow < OpBaseAppRecord
   }.freeze
   STATE_NAMES = STATES.merge(HISTORICAL_STATES).invert.freeze
   STATE_IDS = (STATES.values + HISTORICAL_STATES.values).freeze
+  AUTH_ACTIVE_STATE_IDS = [10, 20, 40, 50, 60, 65].freeze
   TRANSITIONS = {
     STATE_MODEL::PRIMARY_PENDING => [
       STATE_MODEL::MFA_PENDING,
       STATE_MODEL::ELIGIBILITY_PENDING,
+      STATE_MODEL::COMPLETED,
       STATE_MODEL::EXPIRED, STATE_MODEL::CANCELLED, STATE_MODEL::HALTED,
     ],
     STATE_MODEL::MFA_PENDING => [
@@ -138,14 +140,34 @@ class ClientSignInFlow < OpBaseAppRecord
   # A sign-in flow exists before its root token is issued and is deleted with that token afterward.
   belongs_to :token, class_name: "ClientToken", optional: true
   belongs_to :state, class_name: "ClientSignInFlowState"
+  belongs_to :auth_admission_binding, class_name: "ClientAuthAdmissionBinding",
+                                      inverse_of: :sign_in_flows, optional: true
+  attr_readonly :auth_admission_binding_id, :entry_method
 
   validates :state_id, inclusion: { in: ->(record) { record.class::STATE_IDS } }
   validates :token_id, uniqueness: true, allow_nil: true, if: :will_save_change_to_token_id?
   validate :completed_state_has_completed_at
   validates :result_digest, length: { maximum: 64 }
   validates :result_digest, uniqueness: true, allow_nil: true
+  validates :auth_admission_binding, presence: true, unless: -> { entry_method == "legacy" }
+  validates :step, presence: true
+  validates :step_version, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
 
   public
+
+  def auth_phase_open?(now)
+    AUTH_ACTIVE_STATE_IDS.include?(state_id) && cycle_accessible?(now) && expires_at > now
+  end
+
+  def renew_auth_phase!(phase)
+    with_cycle_lock do
+      unless entry_method != "legacy" && auth_phase_open?(self.class.database_now) && step == phase
+        raise FlowInvalidTransition, "Auth phase is unavailable"
+      end
+
+      update!(step_version: step_version + 1)
+    end
+  end
 
   def record_authentication_evidence!(method:, authenticated_at: nil,
                                       authentication_context: AuthenticationContextValue::NORMAL_KEY)
@@ -155,10 +177,26 @@ class ClientSignInFlow < OpBaseAppRecord
   private
 
   def transition_sign_in_to!(next_status_name, changes: {}, timestamp_fields: [])
-    unless %w(EXPIRED CANCELLED HALTED).include?(next_status_name)
+    unless %w(EXPIRED CANCELLED HALTED).include?(next_status_name) ||
+        (next_status_name == "COMPLETED" && entry_method != "legacy")
       raise GovernanceLookupUnavailableError, "Governance sign-in authority is unavailable"
     end
 
     super
+  end
+
+  def cycle_transition_attributes(next_status_id, now, changes, timestamp_fields: [])
+    attributes = super
+    if entry_method == "legacy"
+      attributes[:step] = "legacy"
+    else
+      attributes[:step] = STATE_NAMES.fetch(next_status_id).downcase
+      attributes[:step_version] = step_version + 1
+    end
+    attributes
+  end
+
+  def cycle_step_for_status(status_id)
+    STATE_NAMES.fetch(status_id).downcase
   end
 end

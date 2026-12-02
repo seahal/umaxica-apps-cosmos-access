@@ -12,7 +12,7 @@ class TelephoneCeremonyOtpReissueTest < ActiveSupport::TestCase
       generation = transaction.otp_generation
       deadline = transaction.otp_expires_at
       parent_deadline = transaction.expires_at
-      later = transaction.class.database_now + 1.second
+      later = transaction.class.database_now + ContactOtpTimingValue::SEND_COOLDOWN + 1.second
       code = nil
       model.stub(:database_now, later) { code = transaction.reissue_telephone_otp! }
       replacement_generation = transaction.reload.otp_generation

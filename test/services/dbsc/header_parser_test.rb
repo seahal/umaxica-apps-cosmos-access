@@ -61,4 +61,33 @@ class DbscHeaderParserTest < Minitest::Test
     assert_nil DbscHeaderParser.string_value("\"a\"\r\n")
     assert_nil DbscHeaderParser.string_value("\"\u0080\"")
   end
+
+  def test_proof_value_accepts_quoted_and_bare_compact_jws
+    jws = "eyJhbGciOiJFUzI1NiJ9.eyJqdGkiOiJjIn0.c2ln"
+
+    assert_equal jws, DbscHeaderParser.proof_value(%("#{jws}"))
+    assert_equal jws, DbscHeaderParser.proof_value(jws)
+    assert_equal jws, DbscHeaderParser.proof_value(" \t#{jws}\t ")
+  end
+
+  def test_proof_value_rejects_bare_values_that_are_not_a_compact_jws
+    [nil, "", " ", "a.b", "a.b.c.d", "a..c", ".b.c", "a.b.", "a.b.c;p=1", "a.b.c, d.e.f",
+     "a+b.c.d", "a.b.c\r\nInjected: v", "a.b.\u00e9",].each do |value|
+      assert_nil DbscHeaderParser.proof_value(value), value.inspect
+    end
+  end
+
+  def test_session_id_value_accepts_quoted_and_bare_issued_identifier_shape
+    id = ("A" * 31) + "_"
+
+    assert_equal id, DbscHeaderParser.session_id_value(%("#{id}"))
+    assert_equal id, DbscHeaderParser.session_id_value(id)
+    assert_equal "session", DbscHeaderParser.session_id_value('"session"')
+  end
+
+  def test_session_id_value_rejects_bare_identifiers_outside_the_issued_length
+    [nil, "", "A" * 31, "A" * 33, ("A" * 31) + "=", ("A" * 31) + ".", "#{"A" * 32};p=1"].each do |value|
+      assert_nil DbscHeaderParser.session_id_value(value), value.inspect
+    end
+  end
 end

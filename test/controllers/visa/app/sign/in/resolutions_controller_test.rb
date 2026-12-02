@@ -100,21 +100,48 @@ class Visa::App::Sign::In::ResolutionsControllerTest < ActionDispatch::Integrati
     alternative = Struct.new(:public_id, :created_at, :last_used_at).new("c" * 21, Time.current, nil)
     pending = Finalizer::PendingResolution.new(sessions: [choice, alternative], selections_required: 1)
 
+    key = OpenSSL::PKey::RSA.generate(3072)
+    now = Time.current.to_i
+    kid = "governance-test-kid"
+    claims = {
+      v: 1,
+      realm: "app",
+      iss: "https://www.umaxica.app",
+      aud: "urn:umaxica:display-snapshot-reader:app",
+      iat: now,
+      exp: now + 300,
+      display: { language: "en", theme: "dark" },
+    }
+    cookies["__Secure-display-snapshot"] =
+      JWT.encode(claims, key, "PS256", { typ: "umaxica-display-snapshot+jwt", kid: })
+
     with_pending_transaction do |authorization|
       BaseAuthAdmissionCoordinator.stub(:validate_result_browser_binding!, Struct.new(:id).new(1)) do
         Finalizer.stub(:preview!, pending) do
-          get visa_app_sign_in_resolution_path(transaction_ref: authorization.transaction_id),
-              headers: navigation_headers
+          stubs =
+            Faraday::Adapter::Test::Stubs.new do |http|
+              http.get("https://www.umaxica.app/.well-known/jwks.json") do
+                [200, {}, { keys: [JitSecurityJwtJwk.export_public(key, kid:)] }.to_json]
+              end
+            end
+
+          stub_outbound_http(stubs) do
+            assert_no_queries_match(/preference|experience/i) do
+              get visa_app_sign_in_resolution_path(transaction_ref: authorization.transaction_id),
+                  headers: navigation_headers
+            end
+          end
         end
       end
     end
 
     assert_response :success
+    assert_select "html[lang=en][data-theme=dark]", count: 1
     policy = response.headers.fetch("Content-Security-Policy")
     script = response.parsed_body.at_css("script[data-endpoint]")
     nonce = script["nonce"]
 
-    assert_equal I18n.t("visa.app.sign.in.resolution.invalid", locale: I18n.default_locale), script["data-refusal"]
+    assert_equal I18n.t("visa.app.sign.in.resolution.invalid", locale: :en), script["data-refusal"]
     assert_includes policy, "script-src 'nonce-#{nonce}'"
     callback = URI(OidcClientRegistry.find!("base-app-ww").redirect_uris_by_realm.fetch("client").first)
     callback.query = nil
@@ -253,8 +280,11 @@ class Visa::App::Sign::In::ResolutionsControllerTest < ActionDispatch::Integrati
     assert_response :see_other
     challenge = root.dbsc_challenges.find_by!(purpose: "registration")
 
-    assert_equal DbscHeaderSerializer.registration(path: "/dbsc/session", challenge: challenge.challenge),
-                 response.headers["Secure-Session-Registration"]
+    registration = response.headers.fetch("Secure-Session-Registration")
+    value = registration[/challenge="([^"]+)"/, 1]
+
+    assert_equal challenge.challenge, OpenSSL::Digest::SHA256.hexdigest(value)
+    assert_equal DbscHeaderSerializer.registration(path: "/dbsc/session", challenge: value), registration
     assert response.cookies.key?(AuthenticationCookieName.refresh)
     assert_nil session[BaseAdmissionBrowserBinding::BROWSER_NONCE_SESSION_KEY]
     assert_nil session[:preexisting_visa_authentication_state]

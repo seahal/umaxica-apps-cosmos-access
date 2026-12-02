@@ -12,9 +12,11 @@ refused, record the error code and whether `aud` and `iat` were present, and kee
 experiments pending. Do not record the proof or claim values.
 [Chromium audience addition](https://chromium.googlesource.com/chromium/src/net/+/8c2ec4ee0951a1cdecb4faa7aacfda60ea6fc6df)
 
-## Pending: Chromium request header format
+## Resolved: Chromium request header format
 
-**Status: pending.** The owner deferred implementation on 2026-11-22.
+**Status: implemented on 2026-11-30** at the owner's request, after Chrome registration again
+returned 422 on 2026-11-30. 422 refusals now log the fixed `error_code`. The `aud` prerequisite
+below is unchanged. Earlier status: the owner deferred implementation on 2026-11-22.
 
 - **Observed on Arch Linux Chromium 155.0.8059.84:** Visa App returned the registration offer
   on its sign-in completion redirect. Development access logs showed a registration POST

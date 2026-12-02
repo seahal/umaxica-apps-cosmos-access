@@ -63,6 +63,18 @@ module Security
           reason: "OIDC logout must redirect to the RP post-logout URI after state validation.",
         },
         {
+          pattern: "cross-host redirect escape hatch",
+          path: "app/controllers/concerns/base_fapi_session_resolution.rb",
+          line: /allow_other_host: true,/,
+          reason: "Resolution returns a browser-bound cancellation to the registered OIDC callback.",
+        },
+        {
+          pattern: "cross-host redirect escape hatch",
+          path: "app/controllers/concerns/base_sign_in_browser_delivery.rb",
+          line: /redirect_to\(destination, status: :see_other, allow_other_host: true\)/,
+          reason: "Visa consumes bound delivery and returns to the fixed arrival on its registered Base origin.",
+        },
+        {
           pattern: "csrf bypass",
           path: "app/controllers/concerns/csp_violation_report.rb",
           line: /skip_forgery_protection\(only: :create\)/,

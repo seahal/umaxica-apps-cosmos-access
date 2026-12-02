@@ -29,10 +29,24 @@ class ConfigValuesHostFamilyValuesTest < ActiveSupport::TestCase
     assert_equal "https://staff-auth.example.test", values.auth_staff.to_s
     assert_equal "https://visa.example.test", values.visa_service.to_s
     assert_equal "https://staff-visa.example.test", values.visa_staff.to_s
-    assert_raises(KeyError) do
-      ConfigValues::HostFamilyValues.build(
-        env: env.except("PUBLIC_AUTH_SERVICE_URL"), production: true,
-      )
-    end
+    error =
+      assert_raises(KeyError) do
+        ConfigValues::HostFamilyValues.build(
+          env: env.except("PUBLIC_AUTH_SERVICE_URL"), production: true,
+        )
+      end
+    assert_equal "Missing required ENV key: PUBLIC_AUTH_SERVICE_URL", error.message
+  end
+
+  test "outside production a missing host names .envrc and direnv as the likely cause" do
+    env = {
+      "PUBLIC_AUTH_STAFF_URL" => "https://staff-auth.example.test",
+      "PUBLIC_VISA_SERVICE_URL" => "visa.example.test",
+      "PUBLIC_VISA_STAFF_URL" => "staff-visa.example.test",
+    }
+
+    error = assert_raises(KeyError) { ConfigValues::HostFamilyValues.build(env:, production: false) }
+
+    assert_match(/\AMissing required ENV key: PUBLIC_AUTH_SERVICE_URL \(.*\.envrc.*direnv/, error.message)
   end
 end

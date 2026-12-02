@@ -34,12 +34,29 @@ class ModelTableFixtureConsistencyTest < ActiveSupport::TestCase
     end,
   ).freeze
 
+  # These approved tables share names across separate App and Org databases.
+  BASE_SIGN_IN_TABLE_NAMES = {
+    "OpBaseAppSignInActivation" => "base_sign_in_activations",
+    "OpBaseAppSignInActivationCredential" => "base_sign_in_activation_credentials",
+    "OpBaseAppSignInCookieDelivery" => "base_sign_in_cookie_deliveries",
+    "OpBaseAppSignInCookieDeliveryConsumption" => "base_sign_in_cookie_delivery_consumptions",
+    "OpBaseAppSignInPriorRevocation" => "base_sign_in_prior_revocations",
+    "OpBaseAppSignInReservation" => "base_sign_in_reservations",
+    "OpBaseOrgSignInActivation" => "base_sign_in_activations",
+    "OpBaseOrgSignInActivationCredential" => "base_sign_in_activation_credentials",
+    "OpBaseOrgSignInCookieDelivery" => "base_sign_in_cookie_deliveries",
+    "OpBaseOrgSignInCookieDeliveryConsumption" => "base_sign_in_cookie_delivery_consumptions",
+    "OpBaseOrgSignInPriorRevocation" => "base_sign_in_prior_revocations",
+    "OpBaseOrgSignInReservation" => "base_sign_in_reservations",
+  }.freeze
+
   test "application record table names follow model tableize convention" do
     Rails.application.eager_load!
 
+    approved_names = RETAINED_TABLE_NAMES.merge(BASE_SIGN_IN_TABLE_NAMES)
     mismatches =
       application_record_models.filter_map do |model|
-        expected = RETAINED_TABLE_NAMES.fetch(model.name) { model.name.tableize }
+        expected = approved_names.fetch(model.name) { model.name.tableize }
         actual = model.table_name
         "#{model.name}: expected #{expected}, got #{actual}" unless expected == actual
       end

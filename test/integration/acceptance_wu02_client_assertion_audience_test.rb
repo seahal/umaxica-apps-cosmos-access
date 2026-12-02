@@ -10,7 +10,9 @@ class AcceptanceWu02ClientAssertionAudienceTest < ActionDispatch::IntegrationTes
     { surface: :org, client_id: "core-org-jp", resource_type: "operator", base_namespace: "BASE_ORG" },
   ].freeze
 
-  test "token endpoint authenticates issuer-audience assertions but refuses unmigrated RP clients" do
+  # Every first-party RP is a private_key_jwt PAR client since the FAPI 2.0 conformance fixes, so an
+  # issuer-audience assertion authenticates it and the unused code is what the exchange refuses.
+  test "token endpoint authenticates issuer-audience assertions and then judges the authorization code" do
     REALMS.each do |realm|
       client = OidcClientRegistry.find!(realm.fetch(:client_id))
       host!(visa_host_for_test_surface(realm.fetch(:surface)))
@@ -30,7 +32,7 @@ class AcceptanceWu02ClientAssertionAudienceTest < ActionDispatch::IntegrationTes
       }
 
       assert_response :bad_request
-      assert_equal "unauthorized_client", response.parsed_body.fetch("error"), realm.fetch(:surface).to_s
+      assert_equal "invalid_grant", response.parsed_body.fetch("error"), realm.fetch(:surface).to_s
     end
   end
 end

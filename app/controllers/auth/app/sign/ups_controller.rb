@@ -5,11 +5,15 @@ module Auth
   module App
     module Sign
       class UpsController < In::PasskeysController
+        include ::BrowserCeremonyHistoryCheck
+
         AUTHENTICATION_MODE = :open
 
         public
 
         def show
+          return verify_auth_ceremony_history(:app) if ceremony_history_check?
+
           render_sign_up_page(:show)
         end
 
@@ -26,6 +30,7 @@ module Auth
 
           binding = current_fapi_admission
           return render_app_sign_in_ended unless binding
+          return render_app_sign_in_ended if binding.sign_method_started?
 
           return render_invalid unless admission_intent(binding) == "sign_up"
 

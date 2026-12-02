@@ -24,7 +24,7 @@ module Auth
       before_action :require_auth_passkey_authenticity_token!, only: %i(options create)
 
       rescue_from Webauthn::ChallengeStore::ChallengeError, Webauthn::RegistrationVerifier::VerificationError,
-                  WebAuthn::Error, JSON::ParserError, ActionController::ParameterMissing, ArgumentError, KeyError,
+                  WebAuthn::Error, JSON::ParserError, ActionController::ParameterMissing,
                   with: :refuse
       rescue_from JitSecurityJwtRegistry::ConfigurationError, ActiveRecord::ConnectionNotEstablished,
                   RateLimit::CounterUnavailable, with: :unavailable

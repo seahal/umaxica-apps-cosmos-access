@@ -1,8 +1,8 @@
 # typed: false
 # frozen_string_literal: true
 
-# Closes expired OP sign-up tickets locally. Artifact cleanup remains held until
-# Governance can verify its authority; this job exposes that unavailable boundary.
+# Sweeps in-progress sign-up tickets past expires_at that no request reached. The EXPIRED
+# transition also completes local cleanup; Governance expires its registration claims itself.
 class SignUpExpiryJob < ApplicationJob
   queue_as :retention
 
@@ -41,7 +41,6 @@ class SignUpExpiryJob < ApplicationJob
 
   def expire_ticket(ticket)
     ticket.expire_sign_up!
-    raise GovernanceLookupUnavailableError, "Governance sign-up artifact cleanup verification is unavailable"
   rescue ActiveRecord::Deadlocked
     raise
   rescue StandardError => e

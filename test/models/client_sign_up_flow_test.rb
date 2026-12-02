@@ -146,7 +146,7 @@ class ClientSignUpFlowTest < ActiveSupport::TestCase
     assert ClientSignUpFlow.exists?(auth_admission_binding_id: binding.id)
   end
 
-  test "registration reconciliation and new forward progress require Governance authority" do
+  test "registration reconciliation requires Governance while Auth admission starts the contact phase" do
     binding = SignUpAdmissionTestFactory.binding_for!(ClientSignUpFlow)
     flow = ClientSignUpFlow.create!(
       auth_admission_binding: binding, principal_id: 9_876_543, entry_method: "email", step: "start",
@@ -158,8 +158,12 @@ class ClientSignUpFlowTest < ActiveSupport::TestCase
     assert_raises(GovernanceLookupUnavailableError) { flow.registration_completion }
     assert_raises(GovernanceLookupUnavailableError) { flow.lock_registration_parent! }
     assert_raises(GovernanceLookupUnavailableError) { flow.require_registration_authority! }
-    assert_raises(GovernanceLookupUnavailableError) { flow.advance_sign_up_to_contact! }
-    assert_raises(GovernanceLookupUnavailableError) { flow.complete_sign_up! }
-    assert_equal before, flow.reload.attributes
+
+    # The admitted Auth binding owns local contact-phase admission; it does not grant completion.
+    flow.advance_sign_up_to_contact!
+
+    assert_equal ClientSignUpFlowStatus::CONTACT_PENDING, flow.reload.status_id
+    assert_raises(FlowInvalidTransition) { flow.complete_sign_up! }
+    assert_equal before.fetch("auth_admission_binding_id"), flow.reload.auth_admission_binding_id
   end
 end

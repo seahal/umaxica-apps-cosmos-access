@@ -86,3 +86,11 @@ re-reads and locks each flow through the existing operation, treats already-term
 idempotent, re-raises deadlocks for Active Job retry, and records other per-row failures so one row
 does not prevent the next sweep. It does not include public org/operator signup because that flow
 has a different acquisition boundary.
+
+## Amendment: expiry cleanup after the Cosmos split (2026-11-30)
+
+Governance now owns registration claims and expires unacknowledged ones itself. `SignUpExpiryJob`
+sweeps only `ClientSignUpFlow` and calls `expire_sign_up!` directly. The APP EXPIRED transition,
+whether reached by a request or by the job, writes cleanup `COMPLETED` and `cleanup_completed_at` in
+the same transaction, because no Access-owned artifact remains to release. Cancelled and halted flows
+are unchanged by this amendment.

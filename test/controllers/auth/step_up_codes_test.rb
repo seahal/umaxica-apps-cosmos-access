@@ -150,31 +150,129 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
         codes << attributes.fetch(:otp_code)
         proof("delivered")
       end
-    with_api(operation) do
-      post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+    with_rate_limit_counters do
+      with_api(operation) do
+        post "/verification/email/delivery", params: { contact_ref: @credential_ref }
 
-      assert_response :ok
-      assert_includes response.body, I18n.t("sign.step_up_email.resend")
-      assert_includes response.body, @credential_ref
-      record = ClientStepUpSession.find_by!(step_up_ceremony_transaction_ref: @ceremony.transaction_id)
+        assert_response :ok
+        assert_includes response.body, I18n.t("sign.step_up_email.resend")
+        assert_includes response.body, @credential_ref
+        record = ClientStepUpSession.find_by!(step_up_ceremony_transaction_ref: @ceremony.transaction_id)
 
-      issue_code_seconds_ago!(record, 29)
-      post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+        issue_code_seconds_ago!(record, 29)
+        post "/verification/email/delivery", params: { contact_ref: @credential_ref }
 
-      assert_response :too_many_requests
-      assert_includes response.body, I18n.t("sign.step_up_email.resend_wait")
-      assert_includes response.body, 'name="otp_code"'
-      assert_equal 1, codes.size
+        assert_response :too_many_requests
+        assert_includes response.body, I18n.t("sign.step_up_email.resend_wait")
+        assert_includes response.body, 'name="otp_code"'
+        assert_equal 1, codes.size
 
-      issue_code_seconds_ago!(record, 31)
-      post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+        travel 61.seconds
+        issue_code_seconds_ago!(record, 31)
+        post "/verification/email/delivery", params: { contact_ref: @credential_ref }
 
-      assert_response :ok
-      assert_equal 2, codes.size
-      post "/verification/email", params: { otp_code: codes.last, contact_ref: @credential_ref }
+        assert_response :ok
+        assert_equal 2, codes.size
 
-      assert_response :see_other
-      assert_equal "/verification/completion", URI(response.location).path
+        wrong = (codes.last == "000000") ? "000001" : "000000"
+        travel 61.seconds
+        post "/verification/email", params: { otp_code: wrong, contact_ref: @credential_ref }
+
+        assert_response :unprocessable_content
+        assert_equal 1, record.reload.attempt_count
+
+        2.upto(ContactOtpTimingValue::RESEND_LIMIT) do |resend_number|
+          travel 61.seconds
+          issue_code_seconds_ago!(record, 31)
+          post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+          assert_response :ok
+          assert_equal resend_number, @ceremony.reload.otp_resend_count
+          assert_equal 1, record.reload.attempt_count
+        end
+
+        travel 61.seconds
+        issue_code_seconds_ago!(record, 31)
+        post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+        assert_response :unprocessable_content
+        assert_includes response.body, I18n.t("otp.resend.limit_reached")
+        assert_includes response.body, I18n.t("otp.resend.start_new_ceremony")
+        assert_select 'form[action="/verification/cancellation"]'
+        assert_equal ContactOtpTimingValue::RESEND_LIMIT, @ceremony.reload.otp_resend_count
+        assert_equal ContactOtpTimingValue::RESEND_LIMIT + 1, codes.size
+
+        travel 61.seconds
+        post "/verification/email", params: { otp_code: codes.last, contact_ref: @credential_ref }
+
+        assert_response :see_other
+        assert_equal "/verification/completion", URI(response.location).path
+        assert_equal 1, record.reload.attempt_count
+      end
+    end
+  end
+
+  test "App Step-Up cancellation and restart preserve cooldown and the five-failure budget" do
+    with_rate_limit_counters do
+      bind_existing_grant!(issued_root: @root)
+      codes = []
+      operation =
+        lambda do |operation:, attributes:|
+          assert_equal "step_up_email_deliver", operation
+          codes << attributes.fetch(:otp_code)
+          proof("delivered")
+        end
+
+      with_api(operation) do
+        post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+        assert_response :ok
+        record = ClientStepUpSession.find_by!(step_up_ceremony_transaction_ref: @ceremony.transaction_id)
+        wrong = (codes.last == "000000") ? "000001" : "000000"
+        post "/verification/email", params: { otp_code: wrong, contact_ref: @credential_ref }
+
+        assert_response :unprocessable_content
+        assert_equal 1, record.reload.attempt_count
+
+        post "/verification/cancellation"
+
+        assert_response :see_other
+        assert_equal "canceled", @ceremony.reload.status
+        start_ceremony!
+        bind_existing_grant!(issued_root: @root)
+        post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+        assert_response :too_many_requests
+        assert_includes response.body, I18n.t("sign.step_up_email.resend_wait")
+        assert_equal 1, record.reload.attempt_count
+
+        issue_code_seconds_ago!(record, 31)
+        post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+        assert_response :ok
+        assert_equal 1, record.reload.attempt_count
+        assert_equal 0, @ceremony.reload.otp_resend_count
+
+        travel 61.seconds
+        4.times do
+          wrong = (codes.last == "000000") ? "000001" : "000000"
+          post "/verification/email", params: { otp_code: wrong, contact_ref: @credential_ref }
+
+          assert_response :unprocessable_content
+        end
+        assert_equal ContactOtpTimingValue::FAILURE_LIMIT, record.reload.attempt_count
+
+        post "/verification/cancellation"
+
+        assert_response :see_other
+        start_ceremony!
+        bind_existing_grant!(issued_root: @root)
+        post "/verification/email/delivery", params: { contact_ref: @credential_ref }
+
+        assert_response :conflict
+        assert_equal ContactOtpTimingValue::FAILURE_LIMIT, record.reload.attempt_count
+        assert_equal 2, codes.size
+      end
     end
   end
 
@@ -298,10 +396,11 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
         prompt: "login",
       },
     ).transaction
-    grant = OpAppGrant.create!(
-      client_token_id: issued_root.id, oidc_client_id: client.client_id, authentication_epoch: 0,
-      dpop_jkt: SecureRandom.urlsafe_base64(32),
-    )
+    grant =
+      OpAppGrant.find_or_create_by!(client_token_id: issued_root.id, oidc_client_id: client.client_id) do |record|
+        record.authentication_epoch = 0
+        record.dpop_jkt = SecureRandom.urlsafe_base64(32)
+      end
     ClientOidcStepUpBinding.create!(
       authorization_transaction: authorization, step_up_ceremony_transaction: @ceremony,
       grant:,

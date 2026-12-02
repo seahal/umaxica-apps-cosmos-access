@@ -158,6 +158,19 @@ class RateLimitTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "rails rate limiter handles an unsupported Accept format" do
+    with_routing do |set|
+      set.draw { get "/test_rate_limit_xml", to: "rate_limit_dummy#index" }
+
+      get "/test_rate_limit_xml", headers: { "Host" => "example.com", "Accept" => "application/xml" }
+      get "/test_rate_limit_xml", headers: { "Host" => "example.com", "Accept" => "application/xml" }
+
+      assert_response :too_many_requests
+      assert_equal "text/plain; charset=utf-8", response.content_type
+      assert_equal I18n.t("errors.rate_limit.exceeded"), response.body
+    end
+  end
+
   test "rails limiter emits a notification event" do
     payloads = []
     callback = ->(_name, _start, _finish, _id, payload) { payloads << payload }

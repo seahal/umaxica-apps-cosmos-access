@@ -21,3 +21,19 @@ Done when: both are derived from one predicate.
 ### Guard against hard-coded names
 
 Add a check, such as a lint or a test, that rejects bare credential cookie literals (`"auth_sid"`, `"session"` and similar) outside the naming helpers. It must also reject `domain:` or non-root `path:` on prefixed cookies.
+
+## 2026-12-01 owner decision: use the prefix in development too
+
+Recorded at the owner's request; implementation deferred. A manual Chromium 158 check on
+2026-11-30 (UTC) showed the development Visa cookies as `auth_dbsc`, `auth_refresh` and `session`
+without `__Host-`, while `adr/session-token-hardening-baseline.md` states the prefix for the auth
+cookies in all environments. Development is served over HTTPS (`https://visa.umaxica.app`), so the
+prefix's requirements (`Secure`, `Path=/`, no `Domain`) can hold there. The owner wants development
+to use the `__Host-` names as well, so the prefixed path is exercised before production instead of
+first running there.
+
+The same check exposed one drift of the kind described above: the DBSC registration response
+declared the bound cookie without `Secure` in development while the HTTPS cookie was `Secure`, and
+Chromium repeated renewal after every `204`. The declared attributes are now derived from the same
+cookie options (`docs/architecture/dbsc.md`). Deriving the name and `Secure` from one predicate
+remains open.

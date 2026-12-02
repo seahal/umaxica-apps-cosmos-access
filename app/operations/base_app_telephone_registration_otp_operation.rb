@@ -12,6 +12,11 @@ class BaseAppTelephoneRegistrationOtpOperation
 
   public
 
+  def current?(transaction_ref:, now:)
+    transaction = requests.find_by(transaction_id: transaction_ref)
+    transaction&.telephone_otp_deliverable?(generation: transaction.otp_generation, at: now)
+  end
+
   def issue(destination:)
     destination = IdentifierBlindIndex.normalize_telephone(destination)
     raise Refused, "invalid registration number" unless destination
@@ -82,11 +87,10 @@ class BaseAppTelephoneRegistrationOtpOperation
   end
 
   def issue_locked(destination)
-    now = ClientTelephoneCeremonyTransaction.database_now
     digest = IdentifierBlindIndex.bidx_for_telephone(destination, realm: "app")
     current = requests.order(id: :desc).first
     if current
-      unless current.normalized_number_digest == digest && current.updated_at <= ContactOtpTimingValue::SEND_COOLDOWN.ago(now)
+      unless current.normalized_number_digest == digest
         raise Refused, "signup resend unavailable"
       end
 

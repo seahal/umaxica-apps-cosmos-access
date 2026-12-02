@@ -604,11 +604,13 @@ class ClientTokenTest < ActiveSupport::TestCase
       public_id: PublicId.generate, status_id: DeviceSessionable::STATUS_ACTIVE,
     )
     past_token = ClientToken.create!(
-      authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id, discard_at: 20.minutes.ago,
+      authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id,
+      discard_at: 20.minutes.ago,
       purge_eligible_at: 10.minutes.ago,
     )
     future_token = ClientToken.create!(
-      authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id, discard_at: 10.minutes.ago,
+      authentication_epoch: 0, device_session: device, subject_public_id: device.subject_public_id,
+      discard_at: 10.minutes.ago,
       purge_eligible_at: 10.minutes.from_now,
     )
 

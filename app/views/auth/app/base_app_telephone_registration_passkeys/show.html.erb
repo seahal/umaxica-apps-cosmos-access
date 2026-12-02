@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,7 +18,7 @@
       </header>
       <div class="auth-app-body"
            data-webauthn-mode="attestation"
-           data-webauthn-options-url="<%= auth_app_sign_up_requirements_telephone_passkey_path %>"
+           data-webauthn-options-url="<%= auth_app_sign_up_requirements_telephone_passkey_path(@sign_up_step_query) %>"
            data-webauthn-message-already-registered="<%= t("sign.app.authentication.passkey.registration.already_registered") %>"
            data-webauthn-message-cancelled="<%= t("sign.app.authentication.passkey.registration.cancelled") %>"
            data-webauthn-message-checking="<%= t("sign.app.authentication.passkey.registration.checking") %>"
@@ -30,7 +30,7 @@
         <button id="begin-passkey" class="auth-app-primary" type="button"
                 data-webauthn-begin><%= t("sign.app.authentication.passkey.registration.begin") %></button>
         <p id="passkey-status" role="status" aria-live="polite" data-webauthn-status></p>
-        <form method="post" action="<%= auth_app_sign_up_requirements_telephone_passkey_path %>"
+        <form method="post" action="<%= auth_app_sign_up_requirements_telephone_passkey_path(@sign_up_step_query) %>"
               data-webauthn-submit="form">
           <%= hidden_field_tag :authenticity_token, form_authenticity_token %>
           <%= hidden_field_tag :_method, "patch" %>
@@ -40,7 +40,7 @@
             <%= t("sign.app.authentication.passkey.registration.submit") %>
           </button>
         </form>
-        <%= render "auth/app/sign/cancel", path: auth_app_sign_up_requirements_telephone_passkey_path, method: :delete %>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_up_requirements_telephone_passkey_path(@sign_up_step_query), method: :delete %>
       </div>
     </div>
   </main>

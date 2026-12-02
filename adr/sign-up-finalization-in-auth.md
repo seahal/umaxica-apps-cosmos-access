@@ -142,3 +142,42 @@ ceremony-bound credential through the existing signed Governance API. Auth verif
 completion response for that ceremony before clearing registration state and returning the browser
 to ordinary sign-in. This is the finalization transport for App telephone registration. A browser
 registration-answer handoff is unnecessary on this path.
+
+## Unified automatic sign-in handoff and three-layer step binding for App registration (owner approved, 2026-11-30)
+
+Supersedes the "return the browser to ordinary sign-in" completion behavior in the 2026-11-19
+email registration amendment and the 2026-11-20 telephone registration amendment.
+
+1. **Automatic sign-in through the shared Sign In handoff component for all four App paths.**
+   - Email, telephone, Google, and Apple registration all complete without forcing the user through
+     a second manual sign-in screen.
+   - After Governance commits the new account, Governance returns both `sub` and the
+     authentication epoch (`aep` in the signed H2 `registration-answer+jwt` for email, Google, and
+     Apple; `authentication_epoch` in the signed `registration_credential` API response for
+     telephone).
+   - Auth records authentication evidence on the admitted `ClientAuthCeremonySession` and redirects
+     to `auth_app_sign_oidc_handoff_path` through the same shared completion component used by all
+     Sign In paths. Visa `/oidc/result` and `AuthenticationBase#log_in` remain the sole session
+     issuance boundary, with no cooldown or session-limit exemption.
+   - Telephone registration records `method: "passkey"` (OIDC `webauthn` / `aal2`), backed by the
+     `aal2_aligned?` passkey verified during that ceremony. Email, Google, and Apple record their
+     respective methods (`email`, `google`, `apple`).
+   - Existing-account responses (`sign_in_instead`) never record authentication evidence and
+     continue to route the browser to ordinary Sign In.
+   - If the browser is interrupted after Governance commits the account, the committed account is
+     never rolled back or deleted; the user recovers through ordinary Sign In.
+
+2. **Three-layer step binding for all four App Sign Up paths.**
+   - Every App Sign Up path (email, telephone, Google, and Apple) must guard step progression using
+     all three layers together, aligned with Sign In:
+     1. a database-backed state machine (row-locked, one-way transitions rather than relying solely
+        on a Rails session hash);
+     2. the Rails session bound to the admitted ceremony; and
+     3. GET query parameter page binding (`?ceremony=...`, shared with Sign In) plus browser
+        history checks on entry screens so stale tabs and back-button replays fail closed.
+
+3. **Governance contract dependency.**
+   - Access verifiers enforce exact claim sets. Rolling out automatic sign-in for email, Apple, and
+     telephone requires Governance to emit `aep` in email/Apple H2 answers and
+     `authentication_epoch` in telephone `registration_credential` completion responses in
+     coordination with Access.

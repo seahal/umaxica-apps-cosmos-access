@@ -1,8 +1,6 @@
 # Email and telephone OTP resend count limit
 
-Status: Deferred; recorded at the user's request on 2026-11-29. No implementation change is
-authorized by this entry. The user intends to tighten this after the OTP implementation is
-consolidated. Related:
+Status: Implemented and database-verified on 2026-12-01. Related:
 [`2026-10-22-sign-in-otp-resend-limits.md`](2026-10-22-sign-in-otp-resend-limits.md),
 [`2026-10-22-sign-up-confirmation-resend-limits.md`](2026-10-22-sign-up-confirmation-resend-limits.md),
 [`2026-10-22-step-up-email-otp-delivery-limits.md`](2026-10-22-step-up-email-otp-delivery-limits.md),
@@ -24,14 +22,15 @@ budget.
 - No purpose limits the number of resends within a ceremony. Verification failures are limited to
   five (`MAX_OTP_ATTEMPTS`, `BaseStepUpEmail::MAX_ATTEMPTS`), and resending does not reset them.
 
-## Follow-up when selected
+## Implementation
 
-- Prerequisite: OTP timing values are consolidated into one shared policy (the 10-minute code
-  lifetime unification requested on 2026-11-29).
-- Decide where the resend count is stored for each purpose (ceremony row or OTP challenge row).
-  Represent it as a NOT NULL counter, and make concurrent resend requests unable to exceed the
-  limit.
-- Show the user that no more resends are available and how to start again. Disclose no internal
-  counters (`DESIGN.md` in Governance).
-- Test resend counts 2, 3 and 4 for each purpose, together with the 30-second wait boundary and the
-  failure budget.
+The shared `ContactOtpTimingValue::RESEND_LIMIT` is three. Email, telephone, and Step-Up challenge
+owners atomically consume a resend slot under their existing row locks; failed delivery consumes the
+slot. Historical ceremony rows are treated as already exhausted because their prior resend count
+cannot be reconstructed. The first-email enrollment flow now has a resend route and UI. All affected
+flows refuse another resend and direct the user to start a new ceremony without disclosing a
+remaining count. Resending does not reset verification failures.
+
+Boundary and concurrency tests were added for ceremony OTPs, along with Step-Up and enrollment
+controller coverage. The focused OTP, resend, cooldown, failure-budget, delivery and controller
+regression group passed against the disposable PostgreSQL test cluster (141 runs, 3,430 assertions).

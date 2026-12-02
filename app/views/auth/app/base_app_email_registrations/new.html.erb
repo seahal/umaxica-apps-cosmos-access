@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -21,7 +21,7 @@
         <% if @error_message %>
           <p role="alert"><%= @error_message %></p>
         <% end %>
-        <%= form_with url: auth_app_sign_up_email_path, method: :post, local: true, class: "auth-app-fields" do |form| %>
+        <%= form_with url: auth_app_sign_up_email_path(AppSignInPageBindingValue.parameters(session)), method: :post, local: true, class: "auth-app-fields" do |form| %>
           <%= form.label :email, "メールアドレス" %>
           <%= form.email_field :email, required: true, maxlength: 254, autocomplete: "email" %>
           <label>

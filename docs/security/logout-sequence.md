@@ -32,25 +32,33 @@ establish that an RP callback, logout launcher or shared-role authentication pat
 
 Visa accepts GET and POST end-session requests without changing authority. Because Visa root cookies
 are `SameSite=Strict`, cross-site `GET` requests from external RPs do not carry the OP session
-cookie. At APP entry, Visa verifies the hint's signature, issuer, audience, type and not-before time
+cookie. At APP and ORG entry, Visa verifies the hint's signature, issuer, audience, type and not-before time
 (expiration alone does not reject a hint) and checks that the client and return URI match the
 realm's registration. Invalid requests show a localized generic message in HTML; JSON retains the
 protocol error details. Without a hint, Visa validates any supplied `client_id` and exact registered
-return URI. GET does not refresh credentials. ORG retains entry-time device and hint binding.
+return URI. On APP or ORG GET or HEAD, when the access credential cannot resolve a root, Visa can use a
+visible browser refresh cookie to bind the current root, device and any matching grant. Visa
+requires a matching refresh digest, an active root and a usable device whose current refresh
+pointer names that root. The lookup makes no database or authentication-cookie writes. If no root is
+visible, both realms retain the validated protocol request unbound and render an HTML confirmation.
 
-A valid APP request stores the validated request metadata (source, client, hint `sid`/`sub` when
+A valid APP or ORG request stores the validated request metadata (source, client, hint `sid`/`sub` when
 present, return URI, OIDC `state`, `ui_locales`, legacy return-region claim, and same-site device
-context when visible) in the encrypted Visa Rails session (`SameSite=Lax`) and presents a
+context when visible) in the encrypted Visa Rails session (`SameSite=Lax`) and presents an HTML
 confirmation. The session carries one pending request: a repeated request with the same validated
 context can resume it, while a canonical GET with only `ri` and optional `lx` can render the stored
-confirmation after its redirect. A distinct protocol request in that browser session receives 403
-and does not replace the pending request. This keeps a second tab from silently using the first
-tab's return context.
+confirmation after its redirect. A distinct, validated APP or ORG protocol GET for the same registered
+client can replace the pending request even if the hint has changed. Bound requests require
+matching root, device and grant. A hinted replacement with a visible root requires a matching
+grant. Other conflicts receive 403. A stale form cannot confirm the replacement because it lacks
+the replacement nonce.
 
 The same-origin, CSRF-protected confirmation POST receives the `SameSite=Strict` Visa root cookie,
 resolves the current Visa device session, and performs the authoritative checks. For a hinted
 request, Visa resolves the grant from the hint `sid` and requires it to belong to the browser's
-current Visa device session and subject; a missing OP session or a foreign grant is refused
+current Visa device session and subject. With a refresh-cookie binding, this POST stages the
+eligible Base APP logout operation and can use a new root only when the POST itself rotated the
+bound root into that successor. A missing OP session or a foreign grant is refused
 with 403. For a no-hint request without a usable OP session, Visa makes no authority change and
 returns directly to the validated return URI with the original `state` (or renders an
 already-signed-out page without a usable return). When a device was already bound at same-site

@@ -3,6 +3,12 @@
 # explicitly so a local worker does not silently exercise a different set.
 
 development:
+  base_sign_in_reservation_expiry:
+    class: BaseSignInReservationExpiryJob
+    queue: retention
+    priority: 50
+    args: []
+    schedule: every minute
   step_up_audit_delivery:
     class: StepUpAuditDeliveryJob
     queue: retention
@@ -117,6 +123,12 @@ development:
 test: {}
 
 production:
+  base_sign_in_reservation_expiry:
+    class: BaseSignInReservationExpiryJob
+    queue: retention
+    priority: 50
+    args: []
+    schedule: every minute
   step_up_audit_delivery:
     class: StepUpAuditDeliveryJob
     queue: retention

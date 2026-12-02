@@ -12,22 +12,10 @@ module SignDbscRegistrationEndpoint
     log_dbsc_request_observability!
     response.set_header("Cache-Control", "no-store")
 
-    root = dbsc_token_record
-    return dispatch_dbsc_request unless root
-
-    ActiveRecord::Base.connected_to(role: :writing) do
-      root.class.transaction do
-        device = root.device_session_record
-        device.lock!
-        root.lock!
-        unless root.active_status? && device.usable? && device.current_refresh_token_id == root.id &&
-            dbsc_presented_refresh_still_valid?(root)
-          head :unauthorized
-          return
-        end
-        @dbsc_locked_root = root
-        dispatch_dbsc_request
-      end
+    if dbsc_session_id_header.present?
+      handle_bound_cookie_refresh
+    else
+      handle_registration
     end
   end
 
@@ -50,45 +38,61 @@ module SignDbscRegistrationEndpoint
     end
   end
 
-  def dbsc_token_record
-    @dbsc_locked_root || token_from_refresh_cookie || current_session
+  def handle_csrf_failure
+    event = dbsc_session_id_header.present? ? "dbsc.verification.refused" : "dbsc.registration.refused"
+    log_dbsc_refusal(event, "csrf_failed")
+    super
   end
 
-  def dispatch_dbsc_request
-    if dbsc_session_id_header.present?
-      handle_bound_cookie_refresh
-    else
-      handle_registration
+  def with_locked_dbsc_root(root)
+    ActiveRecord::Base.connected_to(role: :writing) do
+      root.class.transaction do
+        device = root.device_session_record
+        device.lock!
+        root.lock!
+        yield root.active_status? && device.usable? && device.current_refresh_token_id == root.id
+      end
     end
   end
 
   def dbsc_presented_refresh_still_valid?(root)
-    secret = cookies[AuthenticationCookieName.refresh]
-    return true if secret.blank?
+    secret = BrowserCredentialCookie.read(cookies, AuthenticationCookieName.refresh)
+    return true if secret.nil?
 
     parsed = token_class.parse_refresh_token(secret)
     parsed && parsed.first == root.public_id && root.refresh_token_digest_matches?(parsed.last)
   end
 
-  def token_from_refresh_cookie
-    refresh_plain = cookies[AuthenticationCookieName.refresh].to_s
-    parsed = token_class.parse_refresh_token(refresh_plain)
-    return unless parsed
+  def dbsc_registration_cookies_match?(root)
+    return false unless dbsc_presented_refresh_still_valid?(root)
+    return false if cookies[AuthenticationCookieName.dbsc] && !valid_dbsc_cookie?(root)
 
-    refresh_public_id, verifier = parsed
-    root = find_refresh_token_record(refresh_public_id)
-    return unless root&.refresh_token_digest_matches?(verifier)
-    return unless root.active_status? && root.device_session_record.usable?
-    return unless root.device_session_record.current_refresh_token_id == root.id
-
-    root
+    access = BrowserCredentialCookie.read(cookies, AuthenticationCookieName.access)
+    access.nil? || resolve_op_browser_session(access).root&.id == root.id
   end
 
   def handle_registration
+    proof = DbscHeaderParser.proof_value(dbsc_response_header)
+    public_id = DbscProofVerifier.registration_root_public_id(proof)
+    return refuse_dbsc_registration("invalid_registration_value") unless public_id
+
+    root = find_refresh_token_record(public_id)
+    return refuse_dbsc_registration("record_missing") unless root
+
+    with_locked_dbsc_root(root) do |current|
+      if !current
+        refuse_dbsc_registration("inactive_root")
+      elsif !dbsc_registration_cookies_match?(root)
+        refuse_dbsc_registration("credential_mismatch")
+      else
+        register_dbsc_key(root, proof)
+      end
+    end
+  end
+
+  def register_dbsc_key(root, proof)
     result = DbscRegistrationService.call(
-      record: dbsc_token_record,
-      proof: DbscHeaderParser.string_value(dbsc_response_header),
-      expected_audience: dbsc_endpoint_url,
+      record: root, proof: proof, expected_audience: dbsc_endpoint_url,
     )
 
     if result[:ok]
@@ -113,34 +117,50 @@ module SignDbscRegistrationEndpoint
         JitLogEvent.format("dbsc.registration.succeeded", request_path: request.path),
       )
     else
-      render json: { error: "DBSC registration failed", error_code: result[:error_code] },
-             status: :unprocessable_content
+      refuse_dbsc_registration(result.fetch(:error_code))
     end
   end
 
+  def refuse_dbsc_registration(error_code)
+    log_dbsc_refusal("dbsc.registration.refused", error_code)
+    render json: { error: "DBSC registration failed", error_code: error_code }, status: :unprocessable_content
+  end
+
   def handle_bound_cookie_refresh
-    token_record = dbsc_token_record
-    return head :unauthorized if token_record.blank?
+    root = token_from_refresh_cookie ||
+      resolve_op_browser_session(extract_access_token(AuthenticationCookieName.access)).root
+    return refuse_dbsc_refresh("record_missing", :unauthorized) unless root
 
-    session_id = DbscHeaderParser.string_value(dbsc_session_id_header)
-    return head :bad_request if session_id.blank?
+    session_id = DbscHeaderParser.session_id_value(dbsc_session_id_header)
+    return refuse_dbsc_refresh("invalid_session_id", :bad_request) if session_id.blank?
 
+    with_locked_dbsc_root(root) do |current|
+      if !current || !dbsc_presented_refresh_still_valid?(root)
+        refuse_dbsc_refresh("inactive_or_changed_root", :unauthorized)
+      elsif root.dbsc_session_id != session_id
+        log_dbsc_refusal("dbsc.verification.refused", "stale_session_id")
+        render json: { session_identifier: session_id, continue: false }
+      else
+        renew_dbsc_cookie(root, session_id)
+      end
+    end
+  end
+
+  def renew_dbsc_cookie(token_record, session_id)
     proof = dbsc_response_header
-    return head :forbidden unless token_record.dbsc_session_id.present? &&
-      session_id == token_record.dbsc_session_id
-
-    return refuse_dbsc_refresh_with_challenge(token_record) if proof.blank?
+    return refuse_dbsc_refresh_with_challenge(token_record, "missing_proof") if proof.blank?
 
     result = DbscVerificationService.call(
-      record: token_record, session_id: session_id, proof: DbscHeaderParser.string_value(proof),
+      record: token_record, session_id: session_id, proof: DbscHeaderParser.proof_value(proof),
       expected_audience: dbsc_endpoint_url,
     )
     unless result[:ok]
       if @dbsc_browser_without_csrf_token && %w(missing_challenge challenge_expired
                                                 challenge_mismatch).include?(result[:error_code])
-        return refuse_dbsc_refresh_with_challenge(token_record)
+        return refuse_dbsc_refresh_with_challenge(token_record, result.fetch(:error_code))
       end
 
+      log_dbsc_refusal("dbsc.verification.refused", result[:error_code])
       return render json: { error: "DBSC verification failed", error_code: result[:error_code] },
                     status: :unprocessable_content
     end
@@ -150,30 +170,42 @@ module SignDbscRegistrationEndpoint
     head :no_content
   end
 
-  def refuse_dbsc_refresh_with_challenge(root)
+  def refuse_dbsc_refresh(error_code, status)
+    log_dbsc_refusal("dbsc.verification.refused", error_code)
+    head status
+  end
+
+  def refuse_dbsc_refresh_with_challenge(root, error_code)
     # A browser without a cached challenge receives a refusal and retries with a signed proof.
-    return head :forbidden if @dbsc_browser_without_csrf_token && request.headers["Sec-Secure-Session-Id"].blank?
+    if @dbsc_browser_without_csrf_token && request.headers["Sec-Secure-Session-Id"].blank?
+      return refuse_dbsc_refresh("missing_browser_session_header", :forbidden)
+    end
 
     challenge = issue_dbsc_challenge_for!(root, purpose: "renewal")
-    return head :forbidden unless challenge
+    return refuse_dbsc_refresh("renewal_unavailable", :forbidden) unless challenge
 
     value = DbscHeaderSerializer.challenge(challenge: challenge.challenge, session_id: root.dbsc_session_id)
     response.set_header(AuthIoKeys::Headers::DBSC_CHALLENGE, value)
     response.set_header(AuthIoKeys::Headers::SECURE_DBSC_CHALLENGE, value)
     Rails.logger.info(JitLogEvent.format("dbsc.challenge.issued", request_path: request.path))
-    head :forbidden
+    refuse_dbsc_refresh(error_code, :forbidden)
+  end
+
+  # Error codes are fixed service vocabulary; proofs, challenges and session identifiers stay out.
+  def log_dbsc_refusal(event, error_code)
+    Rails.logger.info(JitLogEvent.format(event, request_path: request.path, error_code: error_code.to_s))
   end
 
   def dbsc_cookie_attributes_string
-    # Must match the attributes the server actually sets in set_dbsc_cookie! (auth_cookie_options
-    # => SameSite=Strict). The DBSC-bound cookie is host-only and only travels on the same-origin
-    # refresh request, so Strict is correct and keeps the browser-maintained cookie aligned with
-    # the ADR (auth/DBSC cookies are Strict).
+    # Chromium keeps a bound cookie only when its Set-Cookie attributes match these declared ones;
+    # a mismatch makes it refresh again right after every 204. Derive them from the same options
+    # set_dbsc_cookie! uses, so Secure (production, or any HTTPS request) cannot drift.
+    options = AuthenticationCookieService.new(cookies, request).auth_cookie_options
     [
-      "Path=/",
-      ("Secure" if Rails.env.production?),
-      "HttpOnly",
-      "SameSite=Strict",
+      "Path=#{options.fetch(:path)}",
+      ("Secure" if options.fetch(:secure)),
+      ("HttpOnly" if options.fetch(:httponly)),
+      "SameSite=#{options.fetch(:same_site).to_s.capitalize}",
     ].compact.join("; ")
   end
 

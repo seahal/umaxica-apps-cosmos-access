@@ -12,7 +12,10 @@ class RedirectTargetUsageTest < ActiveSupport::TestCase
   # Every entry builds its target from a route helper with a configured host, or from a destination
   # persisted and validated when its transaction was issued. None reads the target from a parameter.
   ALLOW_OTHER_HOST_ALLOWLIST = %w(
+    app/controllers/concerns/base_fapi_session_resolution.rb
+    app/controllers/concerns/base_sign_in_browser_delivery.rb
     app/controllers/concerns/common_redirect.rb
+    app/controllers/concerns/sign_oidc_logout.rb
   ).freeze
 
   RAW_PT_ALLOWLIST_PATTERNS = [

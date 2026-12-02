@@ -387,6 +387,7 @@ en:
       confirm: Verify email
       invalid_email: Enter a valid email address.
       invalid_code: The code is incorrect or has expired.
+      resend_limit_reached: This ceremony can no longer send verification codes. Start a new ceremony to continue.
     rp_feature_unavailable: "This feature is temporarily unavailable. Please try again later."
     app:
       dashboards:
@@ -465,6 +466,7 @@ en:
     unauthorized: You are not authorized to access this page.
   visa:
     oidc_result:
+      delivery_unavailable: "This sign-in can no longer be completed."
       continue: "Continue signing in"
     app:
       sign:
@@ -932,6 +934,8 @@ en:
       failed: Unable to resend code. Please try again.
       sent: Verification code sent.
       too_soon: Please wait before requesting another code.
+      limit_reached: This ceremony can no longer send verification codes. Start a new ceremony to continue.
+      start_new_ceremony: Start a new ceremony
   privacy_erasure:
     existing_requests: You can still view the status of an existing request.
     forbidden: Privacy erasure requests cannot be submitted here at this time.
@@ -1042,9 +1046,13 @@ en:
           email: Email address
           telephone: Telephone number
         operation_unavailable: This action is not available
+        registration_birthdate_ineligible: This date of birth can't be used to register. Enter your correct date of birth and start registration again.
         sign_in_expired:
           Your sign-in session has expired. Return to the service you were using and start signing
           in again.
+        social_account_not_found: We couldn't sign you in to Umaxica with this account
+        social_account_not_found_help: Sign in using a method you've registered with Umaxica.
+        social_account_not_found_retry: Choose another sign-in method
         social_link_continue: Continue linking a sign-in account
         email:
           create:
@@ -1209,7 +1217,9 @@ en:
         requirements:
           show:
             birthdate:
+              already_submitted: Your birthdate has already been submitted and cannot be changed. To start over, wait a while and then register again from the beginning.
               description: Enter your birthdate to continue registration.
+              not_before_today: Enter a birthdate before today.
               label: Birthdate
               submit: Continue
               title: Confirm your birthdate

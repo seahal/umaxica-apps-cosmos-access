@@ -26,6 +26,11 @@ class BaseFapiSilentAuthorization
   end
   public_class_method :call!
 
+  def self.reuse_interactive_if_eligible!(transaction:, current_root:)
+    new(transaction:, current_root:).reuse_interactive_if_eligible!
+  end
+  public_class_method :reuse_interactive_if_eligible!
+
   def initialize(transaction:, current_root:)
     @transaction = transaction
     @current_root = current_root
@@ -46,6 +51,17 @@ class BaseFapiSilentAuthorization
     callback(code:)
   end
 
+  def reuse_interactive_if_eligible!
+    return unless transaction.intent == "authentication" && transaction.oidc_prompt.nil? &&
+      BaseAuthAdmissionCoordinator.base_fapi_authorization_parent?(transaction, surface: transaction.surface) &&
+      eligible_client_scope? && current_root.is_a?(realm.root)
+    return unless current_root_locally_usable?
+    return if transaction.surface == "app" && !app_admission_account_current?(current_root)
+
+    code = issue_for_current_root
+    callback(code:) if code
+  end
+
   private
 
   attr_reader :transaction, :current_root, :realm
@@ -60,6 +76,14 @@ class BaseFapiSilentAuthorization
       next unless usable_root?(root, device, now)
 
       finalize_reused_root!(root, now)
+    end
+  end
+
+  def current_root_locally_usable?
+    transaction.with_lock do
+      device = realm.device.lock.find_by(id: current_root.device_session_id)
+      root = realm.root.lock.find_by(id: current_root.id, device_session_id: device&.id)
+      usable_root?(root, device, realm.root.database_now)
     end
   end
 
@@ -79,6 +103,25 @@ class BaseFapiSilentAuthorization
     max_age.nil? || (max_age.positive? && auth_time + max_age.seconds >= now)
   rescue AuthenticationContextValue::UnknownContextError
     false
+  end
+
+  def eligible_client_scope?
+    client = OidcClientRegistry.find(transaction.client_id)
+    scopes = transaction.scope.to_s.split
+
+    OidcClientRegistry.par_client?(client, resource_type: realm.resource_type) && scopes.include?("openid") &&
+      (scopes - client.allowed_scopes).empty?
+  end
+
+  def app_admission_account_current?(root)
+    result = ClientAuthApiClient.new.call(
+      operation: "admission_account_status", attributes: { sub: root.subject_public_id },
+    )
+    raise GovernanceLookupUnavailableError, "Governance admission account status is unavailable" unless result.verified?
+
+    proof = result.claims
+    proof.fetch("exp") > ClientToken.database_now.to_i && proof["result"] == "verified" &&
+      proof["sub"] == root.subject_public_id && proof["authentication_epoch"].eql?(root.authentication_epoch)
   end
 
   def finalize_reused_root!(root, now)

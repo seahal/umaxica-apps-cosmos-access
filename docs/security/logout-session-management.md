@@ -18,14 +18,19 @@ an unrelated stale submission and cannot authorize a stop.
 
 The current OP session is the browser's Visa device session and its root-token rotation lineage.
 Because Visa root cookies are `SameSite=Strict`, cross-site `GET /oidc/logout` navigations from
-external RPs do not carry the OP session cookie. In Visa APP, `GET` verifies the protocol request
-and any supplied ID Token hint (signature, issuer, audience, type, client registration, and exact
-`post_logout_redirect_uri`) without requiring a visible OP session, stages the validated request in
-the encrypted Visa Rails session (`SameSite=Lax`), and renders the confirmation page. An expired
-otherwise valid hint is accepted. Invalid HTML requests show localized generic text; JSON responses
-retain protocol error details. APP does not refresh credentials on GET, and a same-site request can
-retain the root and device binding when its access cookie is already visible. ORG retains its
-entry-time session and hint binding checks.
+external RPs do not carry the OP session cookie. In Visa APP and ORG, `GET` verifies the protocol
+request and any supplied ID Token hint (signature, issuer, audience, type, client registration, and
+exact `post_logout_redirect_uri`) without requiring a visible OP session, stages the validated
+request in the encrypted Visa Rails session (`SameSite=Lax`), and renders the confirmation page. An
+expired otherwise valid hint is accepted. Invalid HTML requests show localized generic HTML; JSON
+responses retain protocol error details. On GET or HEAD, both realms first try the access
+credential. If it does not resolve a root and a browser refresh cookie is available, they verify its
+digest and require an active root, a usable device, and that device's current refresh-token pointer
+to name the root. This lookup does not rotate tokens, write authentication cookies, or change
+authority. A refresh-cookie binding and any resolved grant are staged only in the Rails session. For
+eligible Base requests, this binding makes Cancel available, and confirmation POST creates the
+logout operation. If the POST itself rotates the staged root, only the successor from that exact
+rotation can complete the original binding after the device and grant checks.
 
 The separate same-origin, CSRF-protected confirmation `POST` resolves the browser's current Visa
 device session and performs the authoritative session and hint-binding checks. For a hinted request,
@@ -37,14 +42,19 @@ OP session, confirmation stops each root in the device's lineage, all grants und
 itself. Each root stop records cause `rp_initiated_logout`, scope `root` and no epoch cutoff. Other
 devices and realms stay independent. Sign-out-all and revoke-other-sessions use their own explicit
 operations.
+ORG confirmation, refusal and completion responses use server-rendered HTML with explicit sign-out
+translation keys, including when the hinted request began without Strict cookies.
 
 Each Visa browser session holds one pending end-session request. Repeating the same validated
 request context (source, client, hint `sid`, registered return URI, OIDC `state`, `ui_locales` and
 legacy return-region claim) resumes the pending confirmation. The canonical redirect continuation,
-which carries only `ri` and optional `lx`, renders the stored request. A distinct protocol request
-receives 403 and cannot replace that request or its return context. Concurrent conflicting requests
-remain outside the per-tab guarantee because Rails uses a cookie-backed session; see the
-implementation evidence for this boundary.
+which carries only `ri` and optional `lx`, renders the stored request. A distinct, validated APP or ORG
+protocol GET for the same registered client can replace the pending request. The return URI and
+any hint are validated for each request, so an abandoned unbound request can be replaced after an
+RP sign-in changes the hint. A bound pending request requires the same root, device and grant.
+A hinted replacement with a visible root requires a matching grant. The replacement confirmation form
+carries a fresh nonce that the POST checks against the current session. Other conflicts receive
+403 and retain the pending request. Concurrent cookie writes remain outside the per-tab guarantee.
 
 A failed pre-commit stop retains the Visa credentials and pending request. An unknown commit retains
 them and returns 503 so retry can re-read the same device. After a confirmed commit, the browser is

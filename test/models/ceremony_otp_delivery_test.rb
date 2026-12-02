@@ -3,6 +3,24 @@
 require "test_helper"
 
 class CeremonyOtpDeliveryTest < ActiveSupport::TestCase
+  test "suppressed email OTP delivery logs only a reason code" do
+    transaction = ClientEmailCeremonyTransaction.create_transaction!(
+      actor_ref: "actor", session_ref: "browser", operation: "sign_up", email_candidate_ref: "candidate",
+    )
+    code = transaction.issue_email_otp!(purpose: "sign_up")
+    events = []
+
+    Rails.logger.stub(:info, ->(event) { events << event }) do
+      assert_not transaction.deliver_email_otp!(generation: transaction.otp_generation, code: "bad") { true }
+    end
+    event = JSON.parse(events.fetch(0))
+
+    assert_equal "auth.email_otp.delivery_suppressed", event.fetch("event")
+    assert_equal({ "reason" => "invalid_code_shape" }, event.fetch("data"))
+    assert_not_includes events.join, code
+    assert_not_includes events.join, transaction.otp_generation
+  end
+
   [ClientEmailCeremonyTransaction,    OperatorEmailCeremonyTransaction].each do |model|
     test "#{model.name} delivers only the current authentic email code before cancellation" do
       transaction = model.create_transaction!(

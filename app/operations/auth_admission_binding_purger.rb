@@ -38,6 +38,7 @@ class AuthAdmissionBindingPurger
             retire_expired_unredeemed!(binding)
             binding.reload
             next unless eligible?(binding)
+            next if binding.is_a?(ClientAuthAdmissionBinding) && binding.sign_in_flows.exists?
             next unless purge_sign_up_flows!(binding)
 
             auth_session_ids = auth_session_ids_for(binding)

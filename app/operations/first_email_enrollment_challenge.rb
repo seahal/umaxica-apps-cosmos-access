@@ -101,7 +101,6 @@ class FirstEmailEnrollmentChallenge
       end
 
       now = OpBaseAppRecord.database_now
-      raise RetryLater if current.updated_at > ContactOtpTimingValue::SEND_COOLDOWN.ago(now)
       raise Unavailable unless current.email_otp_deliverable?(generation: current.otp_generation, at: now)
 
       [current, current.reissue_email_otp!]

@@ -264,6 +264,12 @@ bin/rails db:seed
 `db/seeds.rb` replays fixed sign-flow, token, authority-stop, membership, Entra, Chronicle and
 active Preference option catalogs after a schema-only load. It also contains development sample data
 and feature-flag setup, so review its effects before running it on an existing development database.
+After a manual `db:schema:load`, run `bin/rails db:seed` to replay the reference catalogs.
+Rails runs seeds during `db:prepare` when it initializes a seed-enabled database. On an existing
+development database, use `bin/rails runner db/seeds/chronicle_retention_policies.rb` to restore
+only missing Chronicle `security` and `compliance` policies. The catalog preserves existing IDs
+and retention settings.
+
 `config/initializers/preference_reference_defaults.rb` warms status, audit and applicable binding
 reference tables at startup; it does not seed every Preference option table. Some option writers
 also populate their fixed IDs on demand.

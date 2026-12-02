@@ -241,6 +241,18 @@ class OidcClientAssertionJwtTest < ActiveSupport::TestCase
 
         assert_equal "PS256", JitSecurityJwtKeyring.parse_header(issued_by_access).fetch("alg")
         assert_predicate verification, :authenticated?
+
+        claims, = JWT.decode(external_assertion, nil, false)
+        [nil, "JWT", "umaxica-display-snapshot+jwt"].each do |type|
+          header = { kid: "governance-ps256" }
+          header[:typ] = type if type
+          other = JWT.encode(claims.merge("jti" => SecureRandom.uuid), external_key, "PS256", header)
+
+          assert_not OidcClientAssertionJwt.verify(
+            client_id: "core-app-jp", assertion: other, token_url:,
+            now:,
+          ).authenticated?
+        end
       end
     end
   end

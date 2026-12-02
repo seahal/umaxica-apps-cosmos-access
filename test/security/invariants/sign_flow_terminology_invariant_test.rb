@@ -13,7 +13,7 @@ module Security
 
       OLD_TERMS = /sentry|guardrail|checkpoint/i
       SCANNED_ROOTS = %w(app config lib).freeze
-      SIGN_UP_STORED_VALUES = /\b(?:GUARDRAIL_PENDING|CHECKPOINT_PENDING)\b|\bSTEPS = %w\(|#  checkpoint_version /
+      SIGN_UP_STORED_VALUES = /\b(?:GUARDRAIL_PENDING|CHECKPOINT_PENDING)\b|\bSTEPS = %w\(|\bcheckpoint_version\b/
       ALLOWED_LINES = {
         # Sign-up flows persist these status names in `state`, step names in `step`, and the
         # `checkpoint_version` column; renaming them needs a data migration.
@@ -22,6 +22,12 @@ module Security
         "app/models/operator_sign_up_flow.rb" => SIGN_UP_STORED_VALUES,
         "app/models/operator_sign_up_flow_status.rb" => SIGN_UP_STORED_VALUES,
         "app/models/concerns/flow_sign_up.rb" => SIGN_UP_STORED_VALUES,
+        "app/controllers/auth/app/base_app_email_registration_answers_controller.rb" => /::GUARDRAIL_PENDING\b/,
+        "app/controllers/auth/app/base_app_telephone_registration_passkeys_controller.rb" => /phase: "guardrail"/,
+        "app/controllers/concerns/auth_app_sign_flow_binding.rb" => /"guardrail" => ClientSignUpFlowStatus::GUARDRAIL_PENDING/,
+        "app/lib/sign_flow_binding_codec.rb" => /flow\.checkpoint_version\b/,
+        "app/values/browser_ceremony_history_value.rb" => /:checkpoint_version\b/,
+        "config/routes/auth.rb" => /flow_phase: "guardrail"/,
         # Sentry here is the error-tracking product, not the retired sign-entry term.
         "config/initializers/sentry.rb" => /Sentry|sentry/,
         "config/initializers/opentelemetry.rb" => /Sentry/,

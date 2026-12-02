@@ -74,52 +74,83 @@ scope(module: :auth, as: :auth) do
           namespace(:requirements) do
             namespace(:apple) do
               resource(
-                :confirmation, only: %i(show update destroy),
+                :confirmation, only: %i(show update),
                                controller: "/auth/app/base_app_google_registration_steps",
                                defaults: { google_stage: :confirmation, registration_provider: "apple" },
               )
               resource(
-                :birthdate, only: %i(show update destroy),
+                :confirmation, only: :destroy, controller: "/auth/app/sign/cancellations",
+                               defaults: { flow_method: "apple", flow_phase: "social_callback" },
+              )
+              resource(
+                :birthdate, only: %i(show update),
                             controller: "/auth/app/base_app_google_registration_steps",
                             defaults: { google_stage: :birthdate, registration_provider: "apple" },
+              )
+              resource(
+                :birthdate, only: :destroy, controller: "/auth/app/sign/cancellations",
+                            defaults: { flow_method: "apple", flow_phase: "contact_verified" },
               )
             end
 
             namespace(:google) do
               resource(
-                :confirmation, only: %i(show update destroy),
+                :confirmation, only: %i(show update),
                                controller: "/auth/app/base_app_google_registration_steps",
                                defaults: { google_stage: :confirmation },
               )
               resource(
-                :birthdate, only: %i(show update destroy),
+                :confirmation, only: :destroy, controller: "/auth/app/sign/cancellations",
+                               defaults: { flow_method: "google", flow_phase: "social_callback" },
+              )
+              resource(
+                :birthdate, only: %i(show update),
                             controller: "/auth/app/base_app_google_registration_steps",
                             defaults: { google_stage: :birthdate },
+              )
+              resource(
+                :birthdate, only: :destroy, controller: "/auth/app/sign/cancellations",
+                            defaults: { flow_method: "google", flow_phase: "contact_verified" },
               )
             end
 
             namespace(:email) do
               resource(:otp, only: %i(show create update), controller: "/auth/app/base_app_email_registrations")
-              resource(:otp, only: :destroy, controller: "/auth/app/sign/cancellations")
+              resource(
+                :otp, only: :destroy, controller: "/auth/app/sign/cancellations",
+                      defaults: { flow_method: "email", flow_phase: "contact" },
+              )
               resource(:birthdate, only: %i(show update), controller: "/auth/app/base_app_email_registration_passkeys")
-              resource(:birthdate, only: :destroy, controller: "/auth/app/sign/cancellations")
+              resource(
+                :birthdate, only: :destroy, controller: "/auth/app/sign/cancellations",
+                            defaults: { flow_method: "email", flow_phase: "contact_verified" },
+              )
             end
 
             namespace(:telephone) do
               resource(:otp, only: %i(show create update), controller: "/auth/app/base_app_telephone_registrations")
-              resource(:otp, only: :destroy, controller: "/auth/app/sign/cancellations")
+              resource(
+                :otp, only: :destroy, controller: "/auth/app/sign/cancellations",
+                      defaults: { flow_method: "telephone", flow_phase: "contact" },
+              )
               resource(
                 :passkey, only: %i(show create
                                    update), controller: "/auth/app/base_app_telephone_registration_passkeys",
               )
-              resource(:passkey, only: :destroy, controller: "/auth/app/sign/cancellations")
+              resource(
+                :passkey, only: :destroy, controller: "/auth/app/sign/cancellations",
+                          defaults: { flow_method: "telephone", flow_phase: "guardrail" },
+              )
               resource(:secret, only: %i(show create update destroy), controller: "/auth/app/unavailable_ceremonies") do
                 post :reattempt
               end
               resource(
                 :birthdate, only: %i(show update), controller: "/auth/app/base_app_telephone_registration_birthdates",
               )
-              resource(:birthdate, only: :destroy, controller: "/auth/app/sign/cancellations")
+              resource(
+                :birthdate, only: :destroy, controller: "/auth/app/sign/cancellations",
+                            defaults: { flow_method: "telephone", flow_phase: "contact_verified" },
+              )
             end
           end
         end
@@ -198,7 +229,10 @@ scope(module: :auth, as: :auth) do
 
         namespace :registration do
           resource :email, only: %i(new create edit update)
+          post "email/redelivery", to: "/auth/app/verification/registration/emails#redeliver", as: :email_redelivery
+          post "email/cancellation", to: "/auth/app/verification/registration/emails#cancel", as: :email_cancellation
           resource :totp, only: %i(new create show update)
+          post "totp/cancellation", to: "/auth/app/verification/registration/totps#cancel", as: :totp_cancellation
           post "passkey/options", to: "/auth/app/settings_passkeys#options", as: :passkey_options
           resource :passkey, only: %i(new create), controller: "/auth/app/settings_passkeys"
           post "passkey/cancellation", to: "/auth/app/settings_passkeys#cancel", as: :passkey_cancellation

@@ -75,7 +75,9 @@ class JumpRtReturnVerifier
     failure("issuer_mismatch")
   rescue JWT::InvalidAudError
     failure("audience_mismatch")
-  rescue JWT::ExpiredSignature, JWT::ImmatureSignature, JWT::InvalidIatError, JWT::MissingRequiredClaim
+  # InvalidPayload is jwt's refusal of a non-numeric exp or nbf: a malformed claim, not a bad signature.
+  rescue JWT::ExpiredSignature, JWT::ImmatureSignature, JWT::InvalidIatError, JWT::MissingRequiredClaim,
+         JWT::InvalidPayload
     failure("invalid_claim")
   rescue JWT::DecodeError, JWT::VerificationError, OpenSSL::PKey::PKeyError, ArgumentError, TypeError
     failure("invalid_signature")

@@ -1,0 +1,9 @@
+# Rows inserted by the rp_base_app migrations; structure loads do not replay them.
+# A subdirectory keeps this rp_step_up_audit_outbox_delivery_states table apart from the same-named table in other RP databases.
+_fixture:
+  model_class: RpStepUpAuditOutboxDeliveryState
+
+id_10:
+  id: 10
+id_20:
+  id: 20

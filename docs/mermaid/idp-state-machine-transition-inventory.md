@@ -118,18 +118,21 @@ Axis: the per-realm Rails session fields managed by `SignOidcLogout`; the comple
 presentation/retry state, not an authority record. Diagram:
 [Visa logout session](./idp-shared-oidc-logout-session.mmd). The pending payload contains the device
 public ID and verified grant public ID when resolved, the optional registered return URI and state,
-and a five-minute expiry. Visa APP can stage validated hint claims without a visible device at GET
-and binds the current device at confirmation POST. Visa ORG still requires the current device before
-staging. A stored payload at or past expiry is treated as stale without mutating the cookie.
+and a five-minute expiry. Visa APP and ORG can stage validated hint claims without a visible device
+at GET and bind the current device at confirmation POST. On either realm, GET or HEAD can resolve
+the current root through a valid refresh cookie and bind the root and any matching grant in the
+Rails session, leaving refresh and any new operation record to POST. A stored payload at or past
+expiry is treated as stale without mutating the cookie.
 
 | From      | To        | Public boundary and effect                                                                                                                                                                  |
 | --------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| empty     | pending   | Visa APP stages validated protocol requests with or without a visible root. Visa ORG requires the current device and verifies the hinted grant at entry.                                    |
-| pending   | pending   | A matching protocol request or canonical continuation renders the original confirmation. A distinct validated request is refused with 403 and does not replace the payload.                 |
-| pending   | pending   | An unbound Visa APP confirmation binds the current root only after validating the device and any hint. A rolled-back stop or unknown commit preserves that binding for retry.               |
+| empty     | pending   | Visa APP and ORG stage validated protocol requests with or without a visible root; a visible root and grant are read-only bindings.                                                         |
+| pending   | pending   | A matching protocol request or canonical continuation renders the original confirmation. Other conflicts return 403 and preserve the payload.                 |
+| pending   | pending   | A distinct, validated Visa APP or ORG protocol GET for the same registered client replaces the payload when any existing root, device and grant binding matches and a visible root matches any supplied hint. A new nonce binds the replacement form. |
+| pending   | pending   | An unbound APP or ORG confirmation binds the current root only after validating the device and any hint. A rolled-back stop or unknown commit preserves that binding for retry.         |
 | pending   | expired   | The stored expiry is reached. The parser no longer accepts the pending payload.                                                                                                             |
 | pending   | completed | A committed stop or an already-revoked bound device clears browser state and records the completion marker.                                                                                 |
-| pending   | empty     | Visa APP confirms with no usable OP session and no hint, or refuses a hint after failing to bind it. A successful cancel, browser session reset or expiry also removes the pending request. |
+| pending   | empty     | APP or ORG confirms with no usable OP session and no hint, or refuses a hint after failing to bind it. A successful cancel, browser session reset or expiry also removes the pending request. |
 | expired   | expired   | A stale confirmation is refused without changing authority.                                                                                                                                 |
 | expired   | pending   | A new valid end-session request replaces the expired payload.                                                                                                                               |
 | expired   | empty     | Browser session reset or expiry removes its transport fields.                                                                                                                               |
@@ -172,7 +175,10 @@ active local DBSC behavior; Visitor axes are persisted-model history. Preference
 were retired with the WU-7/WU-9 Preference contract. The HTTP entry points parse Structured Field
 strings once and serialize response strings with escaping. Refresh requires a matching stored
 session identifier before challenge issuance; malformed or mismatched identifiers leave the
-challenge and cookies unchanged. The `idp-*-dbsc.mmd` diagrams preserve the authentication-token
+challenge and cookies unchanged. A stale identifier with a usable root receives the browser
+termination instruction. Visa APP and ORG registration select a current root through the signed
+proof's registration challenge, check presented root cookies for agreement, and consume the
+stored challenge digest with the binding under the device and root locks. The `idp-*-dbsc.mmd` diagrams preserve the authentication-token
 history. See [DBSC HTTP boundary](../architecture/dbsc.md#http-header-boundary),
 `test/controllers/dbsc_header_boundary_test.rb` and
 `test/services/dbsc/proof_input_validation_test.rb`.
@@ -1113,6 +1119,7 @@ Tests read: `test/services/sign_up_artifact_cleanup_test.rb`,
 | idp-client-sign-up-cleanup:T006 | OUT_OF_BAND           | NOTHING | SignUpArtifactCleanup public call         | PENDING   | Terminal main Flow; cleanup not completed; Flow lock                          | Increment attempt count; record attempted time | app/services/sign_up_artifact_cleanup.rb | CONFIRMED  |
 | idp-client-sign-up-cleanup:T007 | OUT_OF_BAND           | IDLE    | SignUpArtifactCleanup public call         | PENDING   | Terminal main Flow; cleanup not completed; Flow lock                          | Increment attempt count; record attempted time | app/services/sign_up_artifact_cleanup.rb | CONFIRMED  |
 | idp-client-sign-up-cleanup:T008 | OUT_OF_BAND           | FAILED  | SignUpArtifactCleanup public call         | PENDING   | Terminal main Flow; cleanup not completed; Flow lock                          | Increment attempt count; record attempted time | app/services/sign_up_artifact_cleanup.rb | CONFIRMED  |
+| idp-client-sign-up-cleanup:T009 | DOCUMENTED_TRANSITION | IDLE    | Sign-up flow EXPIRED, CANCELLED or HALTED transition | COMPLETED | Same transaction as the terminal lifecycle edge, after local OTP and social-candidate invalidation | cleanup_completed_at = owning DB clock; terminal retention is scheduled | app/models/client_sign_up_flow.rb | CONFIRMED |
 
 Cleanup is an independent status_id axis on the sign-up fact row, not duplicate main flow state.
 NOTHING has no identified setter/caller. Public cleanup requires a terminal main Flow and accepts
@@ -1121,6 +1128,12 @@ enqueues PENDING. Worker uses SKIP LOCKED, retries PENDING/FAILED only for CANCE
 main flows and stops at 10 attempts. FAILED is retryable until that cap, then operationally stranded
 without a new terminal id. Cross-database dependent updates are not atomic with the ticket DB; tests
 exercise failures and retry. No cancellation/expiry lifecycle of cleanup itself is implemented.
+After the Cosmos split, `SignUpTermination` and `SignUpArtifactCleanup` refuse as unavailable;
+Governance expires its own unacknowledged registration claims. The APP EXPIRED, CANCELLED and
+HALTED edges invalidate local OTP challenges and social candidates, then write cleanup COMPLETED
+in the same local transaction (T009). Every terminal APP sign-up edge also sets `discard_at` and
+`purge_eligible_at` with the flow-owned 30-minute retention period. The admission-binding and
+authorization-transaction purger chain remains the owner of physical deletion.
 Direct status writes are the implementation, not routed through the main SignUpStateMachine.
 
 The principal decision is re-read under the Zenith writer row lock after the Flow lock. Contact,
@@ -1160,6 +1173,9 @@ enqueues PENDING. Worker uses SKIP LOCKED, retries PENDING/FAILED only for CANCE
 main flows and stops at 10 attempts. FAILED is retryable until that cap, then operationally stranded
 without a new terminal id. Cross-database dependent updates are not atomic with the ticket DB; tests
 exercise failures and retry. No cancellation/expiry lifecycle of cleanup itself is implemented.
+After the Cosmos split, `SignUpTermination` and `SignUpArtifactCleanup` refuse as unavailable;
+Governance expires its own unacknowledged registration claims, so the APP EXPIRED edge writes
+cleanup COMPLETED itself (T009). CANCELLED and HALTED flows still leave cleanup IDLE.
 Direct status writes are the implementation, not routed through the main SignUpStateMachine.
 
 The principal decision is re-read under the Zenith writer row lock after the Flow lock. Contact,
@@ -5567,3 +5583,76 @@ authorization record and the Auth result transport retain their existing lifetim
 Terminal children remain bound to their authorization until existing retention purges the parent.
 The ordinary limit applies at this FAPI writer. The model ceiling remains a backstop for legacy
 writers. Org continues to use its prior issuance path.
+
+## Base sign-in reservation (2026-11-30)
+
+The [reservation diagram](idp-base-sign-in-reservation.mmd) covers Access-owned App and Org
+rows in their separate OP databases. A pending reservation occupies capacity until its
+original deadline. A local worker can record expiry after the deadline without holding
+capacity open. Only a matching authenticated Base client can redeem, activate or cancel.
+
+| Source | Destination | Writer and condition |
+| --- | --- | --- |
+| New | Pending | `BaseSignInReservationWriter#reserve!` runs under the realm's subject lock after verifying the original Visa browser binding, credential evidence and available capacity. |
+| Pending | Activated | `BaseSignInReservationWriter#activate!` rechecks the exact binding, credential evidence, revocation and deadline. It commits the Visa root, ordinary grant, encrypted credential material and one completion reference under the same lock. |
+| Pending | Cancelled | `BaseSignInReservationWriter#cancel!` verifies the client-bound reservation and revision while its deadline is open. |
+| Pending | Expired | `BaseSignInReservationExpiryJob` calls the same writer. The writer locks and rereads the reservation before recording expiry. |
+
+| Activated | Base committed | `BaseSignInReservationWriter#disposition!` records the matching authenticated Base receipt and makes delivery available before the deadline. |
+| Activated | Compensated | `BaseSignInReservationWriter#disposition!` accepts the matching authenticated Base expiry receipt at or after the deadline and stops the exact activated root. |
+| Base committed | Browser delivered | `BaseSignInReservationWriter#browser_delivery!` records one consumption on an original-browser POST after Rails validates CSRF. |
+
+The terminal row is retained. Authenticated recovery reads can identify a committed decision
+without a new root or a new deadline. A verified Base expiry disposition can revoke the root
+activated for that reservation. Absence of a Base disposition never permits compensation.
+### Auth App Email Sign In phase binding (2026-11-30)
+
+Current HTTP-owned edges are shown in the [Auth App method flow diagram](./idp-auth-app-sign-method-flows.mmd).
+
+The Auth App Email Sign In flow starts at `PRIMARY_PENDING` with phase `email_otp`.
+The Admission-to-Flow association is persisted on `ClientSignInFlow`. The browser
+must present the admitted Auth SID, its Rails session locator, and the signed URL
+phase context. A resend renews the generation through `renew_auth_phase!` under
+lock. The read gate does not write. An unsafe phase violation for the same live
+Flow invokes `halt_sign_in!`. Explicit cancellation invokes `cancel_sign_in!`
+and ends the OTP, Auth ceremony and parent OIDC authorization. Verified evidence
+invokes `complete_sign_in!`; this does not issue a Visa session or token.
+These HTTP edges have not yet been runtime verified.
+
+### Auth App Sign Up phase binding (2026-12-01)
+
+Email and Telephone Sign Up create a `ClientSignUpFlow` owned by the redeemed
+Admission, then enter `CONTACT_PENDING`. A resend increments the checkpoint
+version through `renew_auth_contact_phase!`. Verified OTP enters
+`CONTACT_VERIFIED`; accepted birthdate submission advances to
+`GUARDRAIL_PENDING`. Telephone finishes after Governance confirms passkey
+registration. For Google and Apple, a verified provider callback creates the
+admission-owned Flow in `SOCIAL_CALLBACK_PENDING`. Confirmation advances it
+to `CONTACT_VERIFIED` (the birthdate step), and accepted birthdate submission
+consumes the bound provider candidate and enters `GUARDRAIL_PENDING`.
+Email, Google and Apple finish after validating the signed Governance answer
+against the pending outbound ceremony and the same browser locator.
+`complete_auth_registration!` passes through checkpoint and finalizing to
+`COMPLETED` under the Flow lock. Successful registration records evidence
+and hands off to Visa, which still owns session issuance. An existing-account
+refusal opens Sign In without evidence. Method cancellation ends the local Flow,
+the bound OTP or social candidate, and the parent authorization. Signed, owned unsafe phase violations halt the
+Flow. Reads never halt a Flow. HTTP and race verification remain open.
+
+Passkey options create an Auth App Sign In Flow in `PRIMARY_PENDING` at
+`passkey_assertion`. The signed phase is returned in the options response
+header and attached to the same-origin assertion and cancellation form URLs.
+A verified assertion records ceremony evidence and completes the Flow. Secret
+starts and finishes in one server request at `secret_verification`; it does not
+expose an intermediate browser step. Failed Passkey verification halts the Flow. A rejected Secret keeps the current
+Flow pending and renders the form. Only the same browser locator can retry, and
+the retry increments the generation before reaching Governance. Auth Org keeps its existing path without these Flow writes.
+
+For Auth App Email OTP commit, Secret and Passkey Sign In verification, and
+Telephone registration start and credential commit, Auth releases its Admission
+and Flow locks before dispatching the Governance request. It reacquires them
+and checks the current phase and curfew before recording evidence or advancing
+the Flow. A response for an ended or superseded Flow cannot complete or halt
+it. The final Auth check does not undo an operation that Governance has already
+accepted. Email's signed birthdate handoff uses the registration step's existing
+Admission lock.

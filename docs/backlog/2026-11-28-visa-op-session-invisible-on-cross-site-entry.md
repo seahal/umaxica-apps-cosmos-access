@@ -128,6 +128,10 @@ Owner selected **Option B** for App realm on 2026-11-28:
   - a hint naming another device's grant is refused at confirmation `POST` with `403` without
     stopping either session;
   - `GET /oidc/logout` stays read-only and does not stop the OP session without `POST`.
+- Firefox (2026-11-30 UTC, manual, development): an RP-initiated logout from Base App reached the
+  confirmation page and the confirmation `POST` stopped the OP session, as in Chromium. Other
+  cases above were not repeated in Firefox. See
+  [Firefox and Chromium evidence](../../evidence/2026-12-01-visa-app-rp-logout-firefox-chromium-F4C1.md).
 - OIDF RP-Initiated Logout and Back-Channel Logout plans remain blocked by F1-F2 (PAR and
   `client_secret_basic` assumptions, `evidence/2026-11-25-oidf-conformance-run-K7Q2.md`); a manual
   logout check or system test is the acceptance evidence until that is decided separately.

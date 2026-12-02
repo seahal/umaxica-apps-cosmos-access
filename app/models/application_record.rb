@@ -76,10 +76,10 @@ class ApplicationRecord < ActiveRecord::Base
         rows =
           missing_ids.map do |id|
             row = { primary_key => id }
-            if record_timestamps
-              row["created_at"] = now if column_names.include?("created_at")
-              row["updated_at"] = now if column_names.include?("updated_at")
-            end
+            # Filled whenever the columns exist: several reference models turn record_timestamps
+            # off yet keep NOT NULL timestamp columns, and insert_all does not fill them itself.
+            row["created_at"] = now if column_names.include?("created_at")
+            row["updated_at"] = now if column_names.include?("updated_at")
             row
           end
 

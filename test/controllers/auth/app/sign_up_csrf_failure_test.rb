@@ -12,7 +12,7 @@ class Auth::App::SignUpCsrfFailureTest < ActionDispatch::IntegrationTest
   end
 
   test "a telephone sign-up submission without a token is refused before the unavailable response" do
-    controller = Auth::App::UnavailableCeremoniesController
+    controller = Auth::App::BaseAppTelephoneRegistrationsController
     original_protection = controller.allow_forgery_protection
     controller.allow_forgery_protection = true
 

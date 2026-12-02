@@ -41,9 +41,11 @@ made. Findings below that are not named in this completion note remain open.
 - **Locations**: `Gemfile`, `Gemfile.lock`
 - **Removed from `Gemfile`**: `rack-cors`, `counter_culture`, `mobility`, `money-rails`, `pg_search`, `rails-pg-extras`, `web-push`, `store_attribute`, `store_model`, `stripe`, `mcp`, `rubydex`, and `svix`. The CORS initializer contained only commented-out middleware configuration and was deleted.
 - **Test-only dependency**: `ostruct` is used only by tests and was moved to `group :test`.
-- **Retained with `require: false`**: `jbuilder` and `rotp`. No `.jbuilder` templates or `rotp` call sites currently exist; future Jbuilder templates must explicitly load the gem.
+- **Retained with `require: false`**: `jbuilder` and `rotp`. No `.jbuilder` templates exist; the owner keeps `jbuilder` for possible future use, and future Jbuilder templates must explicitly load the gem. `rotp` is in use: `app/models/client_first_totp_enrollment.rb` calls it (re-checked 2026-12-02).
+- **Retained by owner decision (2026-12-02)**: `aws-sdk-kms` has no current call site, but the owner plans to use it.
+- **Removed on 2026-12-02**: `sorbet-runtime` (no `T::Sig` or other runtime use; only `# typed:` comments), and the unreferenced tools `tapioca`, `active_record_doctor`, `mutant-minitest`, `yard`, `memory_profiler`, `ruby-prof`, `derailed_benchmarks`, `minitest-reporters` and `rack-livereload` (`rails_live_reload` provides live reload). `Gemfile.lock` was regenerated with `bundle install`.
 - **Deferred pending contract or behavior reconciliation**: `pagy` has no current code use, but the accepted pagination ADR still selects it for the publishing API; `marginalia` automatically annotates SQL while Rails query-log tags are also configured; `rqrcode` appears in older TOTP setup documentation although the current enrollment routes are unavailable; and `json-canonicalization` appears in the ChainSeal design document although no implementation exists.
-- **Lockfile follow-up**: This cleanup did not alter `Gemfile.lock`. The owner will run `bundle install` after reviewing the Gemfile diff.
+- **Lockfile follow-up**: The 2026-11-23 cleanup did not alter `Gemfile.lock`; the 2026-12-02 removal regenerated it.
 - **Impact**: Removed unused direct dependencies reduce supply-chain exposure and bundle size. The four deferred gems require their documented contract or behavior to be reconciled before removal.
 
 ## Acceptance Criteria

@@ -141,12 +141,18 @@ class AuthSignCeremonyRouteContractTest < ActionDispatch::IntegrationTest
     )
 
     assert_recognizes(
-      { controller: "auth/app/base_app_google_registration_steps", action: "destroy" },
+      { controller: "auth/app/sign/cancellations",
+        action: "destroy",
+        flow_method: "apple",
+        flow_phase: "social_callback", },
       { path: "http://#{AUTH_APP_HOST}/sign/up/requirements/apple/confirmation", method: :delete },
     )
 
     assert_recognizes(
-      { controller: "auth/app/base_app_google_registration_steps", action: "destroy" },
+      { controller: "auth/app/sign/cancellations",
+        action: "destroy",
+        flow_method: "apple",
+        flow_phase: "contact_verified", },
       { path: "http://#{AUTH_APP_HOST}/sign/up/requirements/apple/birthdate", method: :delete },
     )
 

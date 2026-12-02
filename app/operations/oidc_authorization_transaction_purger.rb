@@ -65,6 +65,9 @@ class OidcAuthorizationTransactionPurger
       row = model.purgeable_at(now, retention_period: retention_period).lock.find_by(id: id)
       next 0 unless row
 
+      reservation = BaseSignInReservationWriter::REALMS.fetch(row.surface).reservation
+      next 0 if reservation.exists?(authorization_transaction_id: row.id)
+
       if model == ClientOidcAuthorizationTransaction && row.secret_sign_in_flow_id
         # The existing optional historical link identifies Source-dependent ownership. No proof of
         # absence can be inferred after Zenith removal, even if a local receipt is not present.

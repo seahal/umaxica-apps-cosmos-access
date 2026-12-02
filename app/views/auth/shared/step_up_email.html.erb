@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -30,13 +30,18 @@
           <% if local_assigns[:resend_wait] %>
             <p role="alert"><%= t("sign.step_up_email.resend_wait") %></p>
           <% end %>
+          <% if local_assigns[:resend_limit_reached] %>
+            <p role="alert"><%= t("otp.resend.limit_reached") %></p>
+            <%= button_to t("otp.resend.start_new_ceremony"), "/verification/cancellation", method: :post,
+                          class: "auth-app-link" %>
+          <% end %>
           <%= form_with url: "/verification/email", method: :post, local: true do |form| %>
             <%= hidden_field_tag :contact_ref, contact_ref if contact_ref %>
             <%= form.label :otp_code, t("sign.step_up_totp.code") %>
             <%= form.text_field :otp_code, inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, required: true %>
             <%= form.submit t("sign.step_up_totp.verify"), class: "auth-app-primary" %>
           <% end %>
-          <% if contact_ref %>
+          <% if contact_ref && !local_assigns[:resend_limit_reached] %>
             <%= button_to t("sign.step_up_email.resend"), "/verification/email/delivery", method: :post,
                           params: { contact_ref: contact_ref }, class: "auth-app-link" %>
           <% end %>

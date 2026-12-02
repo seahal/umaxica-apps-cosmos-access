@@ -1,6 +1,7 @@
 # Org concurrent session limit TOCTOU race and normal session cap bypass
 
-Status: open (Medium finding from 2026-11-22 security audit). Baseline:
+Status: Implemented and database-verified on 2026-12-01. Boundary and concurrency tests passed in
+the combined Visa regression group (197 runs, 2,850 assertions). Baseline:
 `eda79a9a2e3899f47aab3b547fb4e4d00a38e496` plus working tree. Related:
 [`2026-11-21-org-fapi-session-capacity.md`](2026-11-21-org-fapi-session-capacity.md),
 [`2026-11-20-app-session-limit-resolution.md`](2026-11-20-app-session-limit-resolution.md).
@@ -39,3 +40,12 @@ Status: open (Medium finding from 2026-11-22 security audit). Baseline:
 - Enforce `OperatorToken::MAX_SESSIONS_PER_STAFF` (2) for ordinary Org sessions in `finish_initial!`
   (failing closed or invoking the decided Org session-resolution flow per
   `2026-11-21-org-fapi-session-capacity.md`).
+
+## Implementation
+
+Org result finalization now always holds the Org subject advisory lock across the active-session
+check and root/code creation, regardless of the pending-reservation feature flag. The regular
+interactive issuance path refuses a new root once two ordinary Org roots are active. Replacing the
+current browser root remains allowed, and the App branch is unchanged. Tests cover 0→1, 1→2, and
+refusal at 2→3; a two-connection race test verifies only one concurrent completion can issue the
+second session.

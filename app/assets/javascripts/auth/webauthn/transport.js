@@ -1,6 +1,6 @@
 /** @typedef {{ ok: boolean, status: number, json: () => Promise<unknown>, headers?: Headers, text?: () => Promise<string> }} FetchResponse */
 /** @typedef {(input: RequestInfo | URL, init?: RequestInit) => Promise<FetchResponse>} Fetcher */
-/** @typedef {{ challengeId: string, options: Record<string, unknown> }} OptionsResponse */
+/** @typedef {{ challengeId: string, options: Record<string, unknown>, flowBinding?: string }} OptionsResponse */
 /** @typedef {{ url: string, csrfToken: unknown, body?: URLSearchParams, signal?: AbortSignal, fetcher?: Fetcher }} FetchOptionsInput */
 /** @typedef {{ mode: unknown, form: unknown, challengeId: unknown, credential: unknown, submitButton?: unknown, csrfToken?: unknown, fetcher?: Fetcher, navigate?: ((target: string) => void) }} DeliverResultInput */
 
@@ -67,7 +67,15 @@ export async function fetchOptions({ url, csrfToken, body, signal, fetcher }) {
     throw new PasskeyProtocolError("WebAuthn options response is malformed");
   }
 
-  return { challengeId: payload.challenge_id, options: payload.options };
+  const flowBinding = response.headers?.get("X-Auth-Flow-Binding");
+  if (flowBinding && flowBinding.length > 768) {
+    throw new PasskeyProtocolError("WebAuthn flow binding is malformed");
+  }
+  return {
+    challengeId: payload.challenge_id,
+    options: payload.options,
+    ...(flowBinding ? { flowBinding } : {}),
+  };
 }
 
 /**

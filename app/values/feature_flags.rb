@@ -88,6 +88,10 @@ module FeatureFlags
         name: :social_ceremony_org_entra, polarity: :availability,
         effect: "Permits the Entra ceremony on the org surface.",
       ),
+      Flag.new(
+        name: :base_sign_in_completion_available, polarity: :availability,
+        effect: "Enables the coordinated Base App and Org pending sign-in protocol.",
+      ),
       *AUTH_PATH_AVAILABILITY.map do |name, effect|
         Flag.new(name:, polarity: :availability, effect:)
       end,

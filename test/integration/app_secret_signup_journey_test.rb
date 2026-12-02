@@ -38,7 +38,7 @@ class AppSecretSignupJourneyTest < ActionDispatch::IntegrationTest
 
       telephone_entry = %w(/sign/up/telephone/new /sign/up/telephone).include?(path)
 
-      assert_response(telephone_entry ? :unprocessable_content : :service_unavailable)
+      assert_response(telephone_entry ? :gone : :service_unavailable)
       assert_equal(telephone_entry ? "この操作はできません" : "Service unavailable", response.body)
       assert_nil response.headers["Location"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"

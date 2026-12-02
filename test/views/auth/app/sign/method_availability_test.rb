@@ -3,6 +3,14 @@
 require "test_helper"
 
 class AuthAppSignMethodAvailabilityTest < ActionView::TestCase
+  # ApplicationController exposes these through helper_method; a template rendered without that
+  # controller needs them from the test case. The resolver's default display snapshot is used.
+  helper do
+    def display_snapshot_theme = DisplaySnapshotResolver.call(snapshot: nil, query: {}).fetch("theme")
+
+    # ApplicationController#display_snapshot_dark_media for the default "system" theme.
+    def display_snapshot_dark_media = "(prefers-color-scheme: dark)"
+  end
   {
     "ins" => [:sign_in_available_app, %w(passkey email secret), "session", "sign_up"],
     "ups" => [:sign_up_available_app, %w(email telephone), "registration", "sign_in"],
@@ -82,7 +90,9 @@ class AuthAppSignMethodAvailabilityTest < ActionView::TestCase
     assert apple_image_css
     assert_includes button_css, "width: 100%"
     assert_includes button_css, "height: 48px"
-    assert_includes button_css, "border-radius: 24px"
+    # The shared 10px --auth-radius (docs/reference/third-party-sign-in-button-requirements.md).
+    assert_includes button_css, "border-radius: var(--auth-radius)"
+    assert_includes rendered, "--auth-radius: 10px"
     assert_includes button_css, "align-items: center"
     assert_includes button_css, "justify-content: center"
     assert_includes button_css, "font-size: 20px"

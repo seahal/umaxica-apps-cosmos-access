@@ -6,8 +6,6 @@ ruby "4.0.10"
 
 # Type signatures for Ruby libraries.
 gem "rbs", "~> 4.0", require: false
-# runtime for sorbet
-gem "sorbet-runtime"
 # Pin Rails until omniauth-rails_csrf_protection supports the newer config_delegate API.
 gem "rails", github: "rails/rails", ref: "9ba8b1edeeacccb1ff5d2497432242eeddf48aed"
 # Propshaft asset pipeline.
@@ -132,8 +130,6 @@ group :development, :test do
   gem "committee-rails", require: false
   # Dead code detector.
   gem "debride", require: false
-  # RBI generation for Sorbet.
-  gem "tapioca", require: false
   # gem "findbug"
   # Static security scanner.
   gem "brakeman", require: false
@@ -165,31 +161,19 @@ group :development, :test do
   gem "sorbet"
   # herb
   gem "herb"
-  # db
-  gem "active_record_doctor", ">= 2.1"
 end
 
 group :test do
   # OpenStruct is used only by test helpers and fixtures.
   gem "ostruct"
-  # Mutation testing for Minitest.
-  gem "mutant-minitest", require: false
   # Browser and integration testing DSL.
   gem "capybara"
   # Playwright Ruby client.
   gem "playwright-ruby-client", require: false
   # Capybara Playwright driver.
   gem "capybara-playwright-driver", require: false
-  # Memory allocation profiler.
-  gem "memory_profiler", require: false
-  # Ruby CPU profiler.
-  gem "ruby-prof", require: false
-  # Rails memory and boot profiling tools.
-  gem "derailed_benchmarks", require: false
   # Sampling profiler.
   gem "stackprof", require: false
-  # Minitest output formatters.
-  gem "minitest-reporters", require: false
 end
 
 group :development do
@@ -197,12 +181,8 @@ group :development do
   gem "debug", platforms: %i(mri windows)
   # Procfile process manager.
   gem "foreman", require: false
-  # Documentation generator.
-  gem "yard", require: false
   # Rails live reload helper.
   gem "rails_live_reload"
-  # Rack live reload middleware.
-  gem "rack-livereload"
   # PostgreSQL dashboard.
   gem "pghero", require: false
   # SQL exploration dashboard.

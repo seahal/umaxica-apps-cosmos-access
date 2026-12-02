@@ -46,6 +46,13 @@ module Visa
             return ::BaseFapiSilentAuthorization.call!(transaction:, current_root: current_session)
           end
 
+          if transaction.oidc_prompt.nil?
+            reused = ::BaseFapiSilentAuthorization.reuse_interactive_if_eligible!(
+              transaction:, current_root: current_session,
+            )
+            return reused if reused
+          end
+
           issuance = BaseAuthAdmissionCoordinator.issue_handoff!(
             transaction:, base_browser_nonce: nonce, base_token: current_session, entry_intent:,
           )

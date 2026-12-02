@@ -7,6 +7,8 @@ class BaseStepUpEmail
 
   class CoolingDown < StandardError; end
 
+  class ResendLimitReached < StandardError; end
+
   class << self
     public
 
@@ -58,9 +60,16 @@ class BaseStepUpEmail
             OpGrantRootBindingService.matches?(root:, device:, grant: link.grant)
 
           record = ClientStepUpSession.lock.find_or_initialize_by(user_token_id: root.id)
+          same_ceremony = record.step_up_ceremony_transaction_ref == ceremony.transaction_id
           bind_record!(record, ceremony, now)
           raise Refused if record.attempt_count >= ContactOtpTimingValue::FAILURE_LIMIT
           raise CoolingDown if record.email_code_issued_at && record.email_code_issued_at > now - ContactOtpTimingValue::SEND_COOLDOWN
+
+          if same_ceremony && record.email_code_issued_at
+            raise ResendLimitReached if ceremony.otp_resend_count >= ContactOtpTimingValue::RESEND_LIMIT
+
+            ceremony.update!(otp_resend_count: ceremony.otp_resend_count + 1)
+          end
 
           generation = record.issue_bound_email_code!(transaction: ceremony, credential_ref: contact_ref, code:)
           [record, generation]
@@ -78,7 +87,7 @@ class BaseStepUpEmail
 
       record.update!(
         step_up_ceremony_transaction_ref: ceremony.transaction_id, scope: ceremony.required_scope,
-        status: "PENDING", attempt_count: 0, email_code_issued_at: nil, method: "email_otp",
+        status: "PENDING", method: "email_otp",
         return_to: "/verification/email",
         discard_at: ceremony.expires_at, purge_eligible_at: ceremony.expires_at + 1.day,
       )

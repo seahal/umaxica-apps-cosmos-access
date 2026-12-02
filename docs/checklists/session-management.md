@@ -12,7 +12,8 @@ Applies to session establishment, pending sign-in and revocation on every suppor
   absent sessions or successful revocations.
 - SESSION-5: On authentication-token DBSC endpoints, malformed Structured Field identifiers and
   identifiers that do not match the current record cannot issue or replace a challenge or set a
-  cookie. HTTP strings are decoded once and response values are serialized with escaping.
+  cookie. A syntactically valid stale identifier receives an explicit session termination.
+  HTTP strings are decoded once and response values are serialized with escaping.
 - SESSION-6: DBSC operational logs retain no identifier, proof or challenge values, including
   prefixes. Malformed or out-of-range proof timestamps produce explicit refusals.
 
@@ -23,7 +24,9 @@ Applies to session establishment, pending sign-in and revocation on every suppor
 - SESSION-8: Visa App and Org offer DBSC to unbound roots at sign-in completion. A declined or
   failed registration leaves the session unbound. DBSC availability has no application setting.
 - SESSION-9: Visa DBSC registration and renewal verify distinct, expiring, single-use challenges.
-  Cross-site requests and attempts to replace an existing key leave the binding unchanged.
+  A registration proof can identify the current root without root cookies. The server stores
+  only the registration challenge digest and refuses conflicting root cookies. Cross-site
+  requests and attempts to replace an existing key leave the binding unchanged.
 - SESSION-10: The Visa root owns its binding. Ordinary refresh of a bound root requires the current
   unexpired bound cookie, refuses and revokes on failure, and preserves the binding across
   successful root replacement. Device Session owns the stable identity and root pointer.

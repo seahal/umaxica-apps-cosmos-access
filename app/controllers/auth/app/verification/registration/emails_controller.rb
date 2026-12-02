@@ -19,7 +19,7 @@ module Auth
           prepend_before_action :enforce_fqdn_availability!
           prepend_before_action :apply_default_no_store
           before_action :protect_response
-          before_action :require_form_token, only: %i(create update)
+          before_action :require_form_token, only: %i(create redeliver update cancel)
           rate_limit(
             to: RateLimitProfiles.interactive_post_ip.to, within: RateLimitProfiles.interactive_post_ip.within,
             by: -> { request.remote_ip }, store: required_rate_limit_store,
@@ -28,6 +28,8 @@ module Auth
           )
           rescue_from FirstEmailEnrollmentChallenge::RetryLater, with: :retry_later
           rescue_from FirstEmailEnrollmentChallenge::Unavailable, RateLimit::CounterUnavailable, with: :unavailable
+          rescue_from EmailCeremonyOtp::ResendLimitReached, with: :resend_limit_reached
+          rescue_from EmailCeremonyOtp::ResendCoolingDown, with: :retry_later
 
           public
 
@@ -39,9 +41,25 @@ module Auth
           end
 
           def edit
-            return head :forbidden unless active_state
+            @active_state = active_state
+            return head :forbidden unless @active_state
 
             render :edit, layout: false
+          end
+
+          def redeliver
+            state = active_state
+            @active_state = state
+            return head :forbidden unless state && state.fetch("reference") == params[:attempt_ref]
+
+            transaction = FirstEmailEnrollmentChallenge.issue!(
+              actor_ref: state.fetch("subject"), ceremony: state.fetch("ceremony"),
+              reference: state.fetch("reference"), email: state.fetch("email"),
+              expires_at: Time.zone.at(state.fetch("deadline")),
+            )
+            return head :forbidden unless transaction == state.fetch("transaction")
+
+            redirect_to(edit_auth_app_verification_registration_email_path(ri: params[:ri]), status: :see_other)
           end
 
           def create
@@ -73,7 +91,9 @@ module Auth
           def update
             state = active_state
             return head :forbidden unless state
+
             unless FirstEmailEnrollmentChallenge.verified?(state:, code: params[:otp_code])
+              @active_state = state
               return render :edit, layout: false, status: :unprocessable_content
             end
 
@@ -90,6 +110,16 @@ module Auth
             target = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/first_enrollments/email/completion")
             target.query = { result_ref: result.claims.fetch("result_ref"), ri: params[:ri] }.compact.to_query
             session.delete(STATE)
+            redirect_to(target.to_s, allow_other_host: true, status: :see_other)
+          end
+
+          def cancel
+            # Cancelling from the admission page happens before browser state exists.
+            state = session.delete(STATE)
+            return head :bad_request if state.nil? && !valid_reference?(params[:attempt_ref])
+
+            target = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/first_enrollments/email/completion")
+            target.query = { error: "access_denied", ri: params[:ri] }.compact.to_query
             redirect_to(target.to_s, allow_other_host: true, status: :see_other)
           end
 
@@ -134,6 +164,12 @@ module Auth
 
           def retry_later
             render_rate_limited(retry_after: ContactOtpTimingValue::SEND_COOLDOWN.to_i)
+          end
+
+          def resend_limit_reached
+            @resend_limit_reached = true
+            @error_message = t("otp.resend.limit_reached")
+            render :edit, layout: false, status: :unprocessable_content
           end
 
           def unavailable

@@ -1,6 +1,7 @@
 <% birthdate_path = local_assigns.fetch(:birthdate_path) { auth_app_sign_up_requirements_email_birthdate_path } %>
+<% birthdate_error = local_assigns.fetch(:birthdate_error, false) %>
 <!doctype html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,7 +19,13 @@
       <div class="auth-app-body">
         <%= form_with url: birthdate_path, method: :patch, local: true, class: "auth-app-fields" do |form| %>
           <%= form.label :birthdate, t("sign.app.registration.requirements.show.birthdate.label") %>
-          <%= form.date_field :birthdate, required: true, autocomplete: "bday" %>
+          <% if birthdate_error %>
+            <p id="birthdate-error" role="alert"><%= t("sign.app.registration.requirements.show.birthdate.not_before_today") %></p>
+            <%= form.date_field :birthdate, required: true, autocomplete: "bday", max: Date.yesterday.iso8601,
+                                            aria: { invalid: true, describedby: "birthdate-error" } %>
+          <% else %>
+            <%= form.date_field :birthdate, required: true, autocomplete: "bday", max: Date.yesterday.iso8601 %>
+          <% end %>
           <%= form.submit t("actions.continue"), class: "auth-app-primary" %>
         <% end %>
         <%= render "auth/app/sign/cancel", path: birthdate_path, method: :delete %>

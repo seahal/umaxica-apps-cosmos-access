@@ -211,7 +211,7 @@ class PublicMethodContractsTest < ActiveSupport::TestCase
       record = model.new(
         locked_at: now + 1.minute,
         otp_last_sent_at: now - 1.second,
-        otp_attempts_count: model::MAX_OTP_ATTEMPTS - 1,
+        otp_attempts_count: ContactOtpTimingValue::FAILURE_LIMIT - 1,
       )
 
       assert_predicate record, :locked?
@@ -222,22 +222,22 @@ class PublicMethodContractsTest < ActiveSupport::TestCase
       record.locked_at = now - 1.second
 
       assert_not_predicate record, :lockout_active?
-      record.otp_last_sent_at = now - model::REREGISTRATION_OVERWRITE_WINDOW
+      record.otp_last_sent_at = now - ContactOtpTimingValue::REREGISTRATION_OVERWRITE_WINDOW
 
       assert_not_predicate record, :reregistration_window_active?
 
       record.locked_at = nil
-      record.otp_last_sent_at = now - model::OTP_ATTEMPT_WINDOW + 1.second
-      record.otp_attempts_count = model::MAX_OTP_ATTEMPTS
+      record.otp_last_sent_at = now - ContactOtpTimingValue::ATTEMPT_WINDOW + 1.second
+      record.otp_attempts_count = ContactOtpTimingValue::FAILURE_LIMIT
 
       assert_predicate record, :locked?
 
-      record.otp_attempts_count = model::MAX_OTP_ATTEMPTS - 1
+      record.otp_attempts_count = ContactOtpTimingValue::FAILURE_LIMIT - 1
       record.otp_last_sent_at = now
       record.increment_attempts!
 
-      assert_equal model::MAX_OTP_ATTEMPTS, record.otp_attempts_count
-      assert_equal now + model::OTP_LOCKOUT_DURATION, record.locked_at
+      assert_equal ContactOtpTimingValue::FAILURE_LIMIT, record.otp_attempts_count
+      assert_equal now + ContactOtpTimingValue::LOCKOUT_DURATION, record.locked_at
       assert_equal 1, record.lock_calls
       assert_not record.saved_validation_option
     end

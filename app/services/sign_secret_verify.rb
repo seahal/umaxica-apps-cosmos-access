@@ -18,11 +18,11 @@ class SignSecretVerify
 
   def call
     return failure(:secret_credential_mismatch) if @secret_credential.blank?
-    return failure(:secret_credential_mismatch) if @raw_secret_credential.blank?
 
     @secret_credential.with_lock do
       @secret_credential.reload
 
+      return failure(:secret_credential_mismatch) if @raw_secret_credential.blank?
       return failure(:secret_credential_consumed) if consumed? && single_use?
       return failure(:secret_credential_revoked) if revoked?
       return failure(:secret_credential_revoked) if

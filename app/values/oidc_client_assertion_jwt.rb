@@ -75,7 +75,7 @@ module OidcClientAssertionJwt
 
     header = JitSecurityJwtKeyring.parse_header(assertion)
     return rejected_verification unless ACCEPTED_ALGORITHMS.include?(header["alg"])
-    return rejected_verification unless [nil, "JWT", TOKEN_TYPE].include?(header["typ"])
+    return rejected_verification unless header["typ"] == TOKEN_TYPE
 
     namespace = OidcClientRegistry.jwt_namespace_for(client_id)
     return rejected_verification if namespace.blank?

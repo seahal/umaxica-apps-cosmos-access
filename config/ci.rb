@@ -87,7 +87,7 @@ CI.run do
   SH
 
   if ENV["COVERAGE"] == "true"
-    step "Tests: Rails with coverage", "env COVERAGE=true bin/rails test test/"
+    step "Tests: Rails with coverage", "env COVERAGE=true bin/rails test"
   else
     step "Tests: Rails", "bin/rails test"
   end

@@ -2,6 +2,10 @@
 
 # Requires self.class.connection_owner and self.class.database_now from the concrete Telephone ceremony.
 module TelephoneCeremonyOtp
+  class ResendLimitReached < StandardError; end
+
+  class ResendCoolingDown < StandardError; end
+
   OTP_PURPOSES = %w(sign_up sign_in recovery withdrawal credential_registration).freeze
   OTP_PURPOSE_OPERATIONS = {
     "sign_up" => %w(sign_up),
@@ -53,7 +57,7 @@ module TelephoneCeremonyOtp
         raise ArgumentError, "telephone OTP purpose cannot change" if self.purpose && self.purpose != purpose
 
         deadline = [now + ContactOtpTimingValue::CODE_LIFETIME, expires_at].min
-        issue_telephone_otp_locked!(purpose: purpose, deadline: deadline)
+        issue_telephone_otp_locked!(purpose: purpose, deadline: deadline, issued_at: now)
       end
     end
   end
@@ -61,11 +65,18 @@ module TelephoneCeremonyOtp
   def reissue_telephone_otp!
     self.class.connection_owner.connected_to(role: :writing) do
       with_lock do
-        unless telephone_otp_deliverable?(generation: otp_generation, at: self.class.database_now)
+        now = self.class.database_now
+        unless telephone_otp_deliverable?(generation: otp_generation, at: now)
           raise ArgumentError, "telephone OTP ceremony is unavailable"
         end
 
-        issue_telephone_otp_locked!(purpose: purpose, deadline: otp_expires_at)
+        if has_attribute?(:otp_resend_count) || has_attribute?(:otp_issued_at)
+          raise ResendLimitReached unless has_attribute?(:otp_resend_count) && has_attribute?(:otp_issued_at)
+          raise ResendLimitReached if otp_resend_count >= ContactOtpTimingValue::RESEND_LIMIT
+          raise ResendCoolingDown if otp_issued_at.nil? || otp_issued_at > now - ContactOtpTimingValue::SEND_COOLDOWN
+        end
+
+        issue_telephone_otp_locked!(purpose: purpose, deadline: otp_expires_at, issued_at: now, resend: true)
       end
     end
   end
@@ -142,11 +153,13 @@ module TelephoneCeremonyOtp
 
   private
 
-  def issue_telephone_otp_locked!(purpose:, deadline:)
+  def issue_telephone_otp_locked!(purpose:, deadline:, issued_at:, resend: false)
     code = SecureRandom.random_number(1_000_000).to_s.rjust(6, "0")
     self.purpose = purpose
     self.otp_generation = SecureRandom.uuid
     self.otp_expires_at = deadline
+    self.otp_issued_at = issued_at if has_attribute?(:otp_issued_at)
+    self.otp_resend_count += 1 if resend && has_attribute?(:otp_resend_count)
     self.otp_verifier = telephone_otp_digest(code)
     save!
     code
@@ -211,6 +224,7 @@ module TelephoneCeremonyOtp
 
     protected_fields = %w(
       purpose otp_generation otp_verifier otp_expires_at otp_consumed_at otp_cancelled_at
+      otp_resend_count otp_issued_at
       otp_receipt_verifier otp_result_expires_at
       surface transaction_id actor_ref session_ref operation telephone_candidate_ref expires_at
       normalized_number_digest

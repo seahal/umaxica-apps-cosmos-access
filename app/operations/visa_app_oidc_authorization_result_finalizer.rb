@@ -7,6 +7,7 @@ class VisaAppOidcAuthorizationResultFinalizer
   )
 
   PendingResolution = Data.define(:sessions, :selections_required)
+  ReservedSignIn = Data.define(:authorization_code)
   RESOLUTION_TTL = 15.minutes
 
   class Refused < StandardError
@@ -61,6 +62,42 @@ class VisaAppOidcAuthorizationResultFinalizer
       ),
     )
     raise
+  end
+
+  # The pending writer holds the subject lock and its reservation row.
+  def activate_reserved_root!
+    validate_request_profile!
+    result = refresh = nil
+    transaction.finalize_base! do |locked|
+      binding_row = binding_model.lock.find(binding.id)
+      validate_result_binding!(locked, binding_row)
+      evidence = ceremony_model.lock.find(binding_row.admitted_auth_ceremony_session_id)
+      now = locked.class.database_now
+      validate_parent!(locked, now)
+      refuse!("admission_expired", "sign-in path curfew has passed") unless now < binding_row.curfew_at
+
+      epoch = validate_auth_session!(locked, evidence, now)
+      refuse_if_account_stopped!(locked, epoch:)
+      prior = root_model.active_status(now).find_by(
+        id: binding_row.base_token_id, subject_public_id: locked.actor_ref, rotated_at: nil,
+      )
+      result, refresh =
+        if prior
+          replace_root!(prior, evidence, now, epoch)
+        else
+          create_root!(locked, evidence, now, epoch)
+        end
+      { status: :success, browser_session_ref: result.public_id }
+    end
+    [result, refresh]
+  end
+
+  def reserved_browser_credentials(root:, refresh:, now:)
+    access, expires_at = issue_root_access_token!(root, transaction, now)
+    Result.new(
+      root_token: root, refresh_token: refresh, access_token: access, access_expires_at: expires_at,
+      authorization_code: nil, code_expires_at: nil,
+    )
   end
 
   private
@@ -124,11 +161,56 @@ class VisaAppOidcAuthorizationResultFinalizer
 
   def resolution_model = ClientOidcSessionResolution
 
-  def session_limit = ClientToken::MAX_SESSIONS_PER_USER
+  def session_limit
+    reservation_capacity_enabled? ? reservation_writer.capacity : ClientToken::MAX_SESSIONS_PER_USER
+  end
+
+  def pending_cutover?
+    %w(authentication sign_in).include?(transaction.intent) &&
+      transaction.client_id == "base-#{surface}-ww" && reservation_capacity_enabled?
+  end
+
+  def reservation_capacity_enabled? = FeatureFlags.enabled?(:base_sign_in_completion_available)
+
+  def reservation_writer = BaseSignInReservationWriter.new(realm: surface)
+
+  def reserve_result!(locked, binding_row, auth_session, now, prior_roots: [])
+    reservation = reservation_writer.reserve!(
+      authorization: locked, binding: binding_row, evidence: auth_session, now:, prior_roots:,
+    )
+    ReservedSignIn.new(authorization_code: "p_#{reservation.public_id}")
+  rescue BaseSignInReservationWriter::Refused
+    refuse!("session_capacity_full", "session capacity is not available")
+  end
+
+  def pending_capacity_used(locked, now)
+    return 0 unless reservation_capacity_enabled?
+
+    reservation_writer.pending_count(subject: locked.actor_ref, now:)
+  end
 
   def finalize_transaction!(mode, payload, selected_session_refs)
     generation = Integer(payload.fetch("result_generation").to_s, 10) if mode == :initial
-    return finalize_authorization!(mode, payload, selected_session_refs, generation:) if org?
+    if org?
+      return OpBaseOrgRecord.connected_to(role: :writing) do
+        OpBaseOrgRecord.transaction do
+          transaction.reload
+          subject = transaction.actor_ref
+          refuse!("authorization_evidence_incomplete", "authorization evidence is incomplete") if subject.blank?
+
+          reservation_writer.lock_subject!(subject)
+          transaction.class.transaction do
+            transaction.reload
+            refuse!(
+              "authorization_changed",
+              "authorization transaction changed",
+            ) unless transaction.actor_ref == subject
+
+            finalize_authorization!(mode, payload, selected_session_refs, generation:)
+          end
+        end
+      end
+    end
 
     OpBaseAppRecord.connected_to(role: :writing) do
       resolution_model.transaction do
@@ -154,7 +236,9 @@ class VisaAppOidcAuthorizationResultFinalizer
       locked_binding = binding_model.lock.find(binding.id)
       validate_result_binding!(locked, locked_binding)
       auth_session = ceremony_model.lock.find(locked_binding.admitted_auth_ceremony_session_id)
-      refuse!("resolution_realm_unsupported", "resolution is unavailable in this realm") if org? && mode != :initial
+      if org? && mode != :initial && !pending_cutover?
+        refuse!("resolution_realm_unsupported", "resolution is unavailable in this realm")
+      end
 
       decision_time = locked.class.database_now
       validate_parent!(locked, decision_time)
@@ -165,6 +249,15 @@ class VisaAppOidcAuthorizationResultFinalizer
         validate_result_payload!(locked, generation, decision_time, payload)
         outcome = finish_initial!(locked, locked_binding, auth_session, decision_time, epoch)
       else
+        if org?
+          outcome = finish_org_resolution!(
+            mode, locked, locked_binding, auth_session, decision_time, epoch,
+            selected_session_refs,
+          )
+          next({ status: :success, browser_session_ref: outcome.root_token.public_id }) if outcome.is_a?(Result)
+
+          next
+        end
         resolution = find_pending_resolution!(locked, locked_binding, decision_time, epoch)
         outcome = finish_resolution!(
           mode, resolution, locked, auth_session, decision_time, epoch,
@@ -181,7 +274,7 @@ class VisaAppOidcAuthorizationResultFinalizer
       refuse!("browser_identity_changed", "Visa browser identity changed")
     end
     refuse_if_account_stopped!(locked, epoch:)
-    return issue_result!(locked, auth_session, now, epoch) if org?
+    return finish_org_initial!(locked, locked_binding, auth_session, now, epoch) if org?
 
     # Retain terminal children until their authorization is purged so transport reissue
     # cannot turn a cancelled or previously admitted result into a fresh sign-in.
@@ -190,7 +283,7 @@ class VisaAppOidcAuthorizationResultFinalizer
       "resolution was already admitted",
     ) if resolution_model.exists?(transaction_id: locked.id)
 
-    unless current_root
+    if pending_cutover? || !current_root
       sessions = active_sessions(locked, now)
       refuse!(
         "session_count_exceeds_maximum",
@@ -199,9 +292,30 @@ class VisaAppOidcAuthorizationResultFinalizer
     end
 
     replace_waiting_resolution!(locked, now)
-    return admit_resolution!(locked, locked_binding, now, sessions) if sessions && sessions.size >= session_limit
+    if sessions && sessions.size + pending_capacity_used(locked, now) >= session_limit
+      return admit_resolution!(locked, locked_binding, now, sessions)
+    end
+
+    return reserve_result!(locked, locked_binding, auth_session, now) if pending_cutover?
 
     issue_result!(locked, auth_session, now, epoch)
+  end
+
+  def finish_org_initial!(locked, locked_binding, auth_session, now, epoch)
+    unless pending_cutover?
+      if !current_root && active_sessions(locked, now).size >= OperatorToken::MAX_SESSIONS_PER_STAFF
+        refuse!("session_capacity_full", "session capacity is not available")
+      end
+      return issue_result!(locked, auth_session, now, epoch)
+    end
+
+    sessions = active_sessions(locked, now)
+    pending_count = pending_capacity_used(locked, now)
+    if sessions.size + pending_count >= session_limit
+      return PendingResolution.new(sessions:, selections_required: sessions.size + pending_count - session_limit + 1)
+    end
+
+    reserve_result!(locked, locked_binding, auth_session, now)
   end
 
   def replace_waiting_resolution!(locked, now)
@@ -227,7 +341,13 @@ class VisaAppOidcAuthorizationResultFinalizer
       expires_at: [now + RESOLUTION_TTL, locked.expires_at, locked.login_challenge_expires_at,
                    locked_binding.curfew_at,].min,
     )
-    PendingResolution.new(sessions:, selections_required: sessions.size - session_limit + 1)
+    PendingResolution.new(
+      sessions:,
+      selections_required: sessions.size + pending_capacity_used(
+        locked,
+        now,
+      ) - session_limit + 1,
+    )
   end
 
   def find_pending_resolution!(locked, locked_binding, now, epoch)
@@ -305,14 +425,16 @@ class VisaAppOidcAuthorizationResultFinalizer
       "active session count exceeds the configured limit",
     ) if sessions.size > ClientToken::MAX_TOTAL_SESSIONS_PER_USER
 
-    selections_required = [sessions.size - session_limit + 1, 0].max
+    selections_required = [sessions.size + pending_capacity_used(locked, now) - session_limit + 1, 0].max
     return PendingResolution.new(sessions:, selections_required:) if mode == :preview
-    return replace_visible_root!(resolution, locked, auth_session, epoch) if current_root
+    return replace_visible_root!(resolution, locked, auth_session, epoch) if current_root && !pending_cutover?
 
-    stop_selected_sessions!(
-      locked, sessions, selected_session_refs,
-      selections_required,
-    ) if selections_required.positive?
+    prior_roots =
+      if selections_required.positive?
+        stop_selected_sessions!(locked, sessions, selected_session_refs, selections_required)
+      else
+        []
+      end
     decision_time = locked.class.database_now
     validate_parent!(locked, decision_time)
     refuse!("resolution_expired", "resolution expired") unless resolution.expires_at > decision_time
@@ -322,9 +444,37 @@ class VisaAppOidcAuthorizationResultFinalizer
     ).size >= session_limit
     refuse_if_account_stopped!(locked, epoch:)
 
-    result = issue_result!(locked, auth_session, decision_time, epoch)
+    result =
+      if pending_cutover?
+        binding_row = binding_model.lock.find(resolution.admission_binding_id)
+        reserve_result!(locked, binding_row, auth_session, decision_time, prior_roots:)
+      else
+        issue_result!(locked, auth_session, decision_time, epoch)
+      end
     resolution.update!(status: "resolved")
     result
+  end
+
+  def finish_org_resolution!(mode, locked, binding_row, auth_session, now, epoch, selected_session_refs)
+    refuse_if_account_stopped!(locked, epoch:)
+    if mode == :cancel
+      locked.cancel_for_replaced_resolution!
+      return :cancelled
+    end
+
+    sessions = active_sessions(locked, now)
+    selections_required = [sessions.size + pending_capacity_used(locked, now) - session_limit + 1, 0].max
+    return PendingResolution.new(sessions:, selections_required:) if mode == :preview
+
+    prior_roots =
+      if selections_required.positive?
+        stop_selected_sessions!(locked, sessions, selected_session_refs, selections_required)
+      else
+        []
+      end
+    now = locked.class.database_now
+    validate_parent!(locked, now)
+    reserve_result!(locked, binding_row, auth_session, now, prior_roots:)
   end
 
   # Replacing the browser's own root leaves the actor's session count unchanged, so the selection
@@ -362,6 +512,7 @@ class VisaAppOidcAuthorizationResultFinalizer
         "selected session is unavailable",
       ) unless stop.stopped? && !stop.replayed?
     end
+    selected
   end
 
   def issue_result!(locked, auth_session, now, epoch)

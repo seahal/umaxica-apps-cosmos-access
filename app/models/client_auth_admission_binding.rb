@@ -4,6 +4,8 @@
 class ClientAuthAdmissionBinding < OpBaseAppRecord
   include AuthAdmissionBinding
 
+  class SignMethodAlreadyStarted < StandardError; end
+
   has_many :visa_social_link_admissions,
            class_name: "ClientVisaSocialLinkAdmission",
            foreign_key: :auth_admission_binding_id,
@@ -16,6 +18,11 @@ class ClientAuthAdmissionBinding < OpBaseAppRecord
            dependent: :restrict_with_error
   has_many :sign_up_flows,
            class_name: "ClientSignUpFlow",
+           foreign_key: :auth_admission_binding_id,
+           inverse_of: :auth_admission_binding,
+           dependent: :restrict_with_exception
+  has_many :sign_in_flows,
+           class_name: "ClientSignInFlow",
            foreign_key: :auth_admission_binding_id,
            inverse_of: :auth_admission_binding,
            dependent: :restrict_with_exception
@@ -60,6 +67,43 @@ class ClientAuthAdmissionBinding < OpBaseAppRecord
   validate :validate_auth_proof_pair
   validate :validate_redemption_pair
   before_update :reject_immutable_fact_changes
+
+  public
+
+  def sign_method_started?
+    sign_in_flows.exists? || sign_up_flows.exists?
+  end
+
+  def registration_sign_in_entry?(reference)
+    reference == entry_ref && !sign_in_flows.exists? &&
+      sign_up_flows.exists?(status_id: ClientSignUpFlowStatus::COMPLETED)
+  end
+
+  def claim_sign_in_method!(method:, phase:, nonce_digest:, now:, expires_at:, registration_reference:)
+    with_lock do
+      if sign_method_started? && !registration_sign_in_entry?(registration_reference)
+        raise SignMethodAlreadyStarted, "authentication already started"
+      end
+
+      sign_in_flows.create!(
+        entry_method: method, step: phase, nonce_digest:, issued_at: now, expires_at:,
+      )
+    end
+  end
+
+  def claim_contact_sign_up!(method:, nonce_digest:, now:, expires_at:)
+    with_lock do
+      if sign_method_started?
+        raise SignMethodAlreadyStarted, "registration already started"
+      end
+
+      flow = sign_up_flows.create!(
+        entry_method: method, step: "start", nonce_digest:, issued_at: now, expires_at:,
+      )
+      flow.advance_sign_up_to_contact!
+      flow
+    end
+  end
 
   class << self
     public

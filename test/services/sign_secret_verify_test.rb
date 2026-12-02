@@ -90,6 +90,7 @@ class SignSecretVerifyTest < ActiveSupport::TestCase
     result = SignSecretVerify.call(secret_credential: credential, raw_secret_credential: "", now: @now)
 
     assert_equal :secret_credential_mismatch, result.reason
+    assert_equal 1, credential.lock_acquisitions
     assert_equal 1, credential.failure_count
     assert_equal @now, credential.last_failed_at
     assert_equal 1, credential.saved
@@ -233,13 +234,15 @@ class SignSecretVerifyTest < ActiveSupport::TestCase
     attr_accessor :id, :lookup_digest, :usage_policy, :revoked_at, :discard_at, :not_before_at,
                   :max_uses, :max_failures, :secret_kind, :active_value, :authenticate_result,
                   :raise_on_authenticate
-    attr_reader :reloads, :saved, :columns, :locked_at, :consumed_at, :last_used_at, :last_failed_at,
+    attr_reader :reloads, :saved, :columns, :lock_acquisitions, :locked_at, :consumed_at,
+                :last_used_at, :last_failed_at,
                 :use_count, :failure_count
 
     def initialize
       @id = 42
       @reloads = 0
       @saved = 0
+      @lock_acquisitions = 0
       @columns = {}
       @use_count = 0
       @failure_count = 0
@@ -268,6 +271,7 @@ class SignSecretVerifyTest < ActiveSupport::TestCase
     end
 
     def with_lock
+      @lock_acquisitions += 1
       yield
     end
 

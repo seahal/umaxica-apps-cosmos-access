@@ -47,7 +47,19 @@ class BranchCoverageEasyWinsTest < ActiveSupport::TestCase
       { typ: "dbsc+jwt", jwk: public_jwk },
     )
 
-    assert_equal "missing_audience",
+    assert_equal "invalid_audience",
+                 DbscProofVerifier.call(proof: proof, challenge: "c", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL).error_code
+
+    # The DBSC draft never defines `aud`; a proof without the claim is checked on its challenge alone.
+    proof = JWT.encode({ "jti" => "c", "iat" => now.to_i }, key, "ES256", { typ: "dbsc+jwt", jwk: public_jwk })
+
+    assert DbscProofVerifier.call(
+      proof: proof, challenge: "c", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL,
+    ).ok
+
+    proof = JWT.encode({ "jti" => "other", "iat" => now.to_i }, key, "ES256", { typ: "dbsc+jwt", jwk: public_jwk })
+
+    assert_equal "challenge_mismatch",
                  DbscProofVerifier.call(proof: proof, challenge: "c", challenge_expires_at: now + DbscProofVerifier::CHALLENGE_TTL).error_code
 
     proof = JWT.encode(

@@ -351,3 +351,9 @@ snapshot. The per-file drift record (paths and before/after hashes) was held in 
 verification directory and is no longer available. Same-snapshot completeness is UNCONFIRMED.
 Previous graph/coverage numbers describe the extracted artifacts; they cannot certify the final
 moving checkout. No reset, restore, stash or overwrite was used.
+
+### Base sign-in reservation
+
+The [Visa reservation graph](idp-base-sign-in-reservation.mmd) and
+[transition inventory](idp-state-machine-transition-inventory.md#base-sign-in-reservation-2026-11-30)
+own the new App and Org pending reservation axis.

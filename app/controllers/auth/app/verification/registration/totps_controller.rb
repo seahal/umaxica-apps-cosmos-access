@@ -19,11 +19,11 @@ module Auth
           prepend_before_action :enforce_fqdn_availability!
           prepend_before_action :apply_default_no_store
           before_action :ceremony_headers
-          before_action :require_ceremony_csrf!, only: %i(create update)
+          before_action :require_ceremony_csrf!, only: %i(create update cancel)
           before_action :load_enrollment, only: %i(show update)
           rate_limit(
             to: RateLimitProfiles.interactive_post_ip.to, within: RateLimitProfiles.interactive_post_ip.within,
-            by: -> { request.remote_ip }, store: required_rate_limit_store, only: %i(create update),
+            by: -> { request.remote_ip }, store: required_rate_limit_store, only: %i(create update cancel),
             with: -> { render_rate_limited(retry_after: RateLimitProfiles.interactive_post_ip.retry_after) },
             scope: "auth_app_first_totp_enrollment", name: "ip_burst",
           )
@@ -95,6 +95,24 @@ module Auth
             return head :forbidden unless stored
 
             complete(reference)
+          end
+
+          def cancel
+            key = session.delete(SESSION_KEY)
+            if key.nil?
+              # Cancelling from the admission page happens before an enrollment is bound to this browser.
+              return head :bad_request unless valid_reference?
+            else
+              return head :forbidden unless key.is_a?(String) && /\A[A-Za-z0-9_-]{43}\z/.match?(key)
+
+              OpBaseAppRecord.connected_to(role: :writing) do
+                ClientFirstTotpEnrollment.where(browser_digest: Digest::SHA256.hexdigest(key)).destroy_all
+              end
+            end
+
+            location = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/first_enrollments/totp/completion")
+            location.query = { error: "access_denied", ri: params[:ri] }.compact.to_query
+            redirect_to(location.to_s, allow_other_host: true, status: :see_other)
           end
 
           private

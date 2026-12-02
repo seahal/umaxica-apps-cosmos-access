@@ -488,12 +488,56 @@ class VisaAuthorizationStartBoundaryTest < ActionDispatch::IntegrationTest
       end
 
       assert_response :too_many_requests
-      assert_equal "oauth_authorize_ip_surface", response.headers.fetch("X-RateLimit-Rule")
+      assert_nil response.headers["X-RateLimit-Layer"]
+      assert_nil response.headers["X-RateLimit-Rule"]
+      assert_not_includes response.body, '"rule"'
       assert_predicate response.headers.fetch("Retry-After"), :present?
       assert_equal before, transaction_class.count
       assert_equal "no-referrer", response.headers["Referrer-Policy"]
       assert_includes response.headers.fetch("Cache-Control"), "no-store"
     end
+  end
+
+  test "authorization rate limiting handles arbitrary formats without disclosing key values" do
+    host! ENV.fetch("PUBLIC_VISA_SERVICE_URL")
+    https!
+    long_client_id = "client:#{"x" * 700}"
+    long_host = "#{"h" * 700}.example"
+    keys = []
+    store = Rails.configuration.x.rate_limit.fetch(:store)
+    profile = RateLimitProfiles.oauth_authorize.client_redirect_host
+    increment =
+      lambda do |key, *_arguments, **_keywords|
+        keys << key
+        key.include?("client_redirect_host") ? profile.to + 1 : 1
+      end
+
+    store.stub(:increment, increment) do
+      get "/oauth/authorize", params: {
+        client_id: long_client_id,
+        redirect_uri: "https://#{long_host}/callback",
+      }, headers: { "Accept" => "application/xml" }
+    end
+
+    assert_response :too_many_requests
+    assert_equal "text/plain; charset=utf-8", response.content_type
+    assert_equal I18n.t("errors.rate_limit.exceeded"), response.body
+    assert_nil response.headers["X-RateLimit-Layer"]
+    assert_nil response.headers["X-RateLimit-Rule"]
+    assert_not_includes response.body, long_client_id
+    assert_not_includes response.body, long_host
+    assert_equal 4, keys.length
+    assert keys.all? { |key| key.bytesize < 200 }
+    assert keys.none? { |key| key.include?(long_client_id) || key.include?(long_host) }
+    assert_match(/anonymous:[0-9a-f]{64}/, keys.fetch(2))
+
+    store.stub(:increment, ->(*_arguments, **_keywords) { }) do
+      get "/oauth/authorize", params: { client_id: "base-app-ww" },
+                              headers: { "Accept" => "application/xml" }
+    end
+
+    assert_response :service_unavailable
+    assert_equal "text/plain; charset=utf-8", response.content_type
   end
 
   test "HEAD and continuation fields are rejected locally in both realms" do

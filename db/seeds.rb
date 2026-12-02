@@ -80,6 +80,8 @@ require Rails.root.join("db/op_base_org_migrate/20261025120000_create_op_authori
   end
 end
 
+load Rails.root.join("db/seeds/chronicle_retention_policies.rb")
+
 return if Rails.env.production?
 
 # Occurrence reference rows are owned by the occurrence database, not primary.

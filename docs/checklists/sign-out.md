@@ -34,7 +34,9 @@ deployment has passed acceptance.
   mutate authority.
 - SIGNOUT-5: Only a CSRF-protected `POST /oidc/logout/confirmation` can commit an RP-initiated stop.
   End-session GET and POST requests stage a device-bound confirmation or refuse the request; they do
-  not change authority. Unsafe requests without a valid CSRF token are refused before the stop.
+  not change authority. APP can read a valid refresh cookie on GET or HEAD to bind the current
+  active root and usable device without rotating credentials or writing authentication cookies.
+  Unsafe requests without a valid CSRF token are refused before the stop.
 - SIGNOUT-6: If the user leaves Visa without confirming, the initiating RP remains signed out
   locally regardless of RFC 7009 outcome. A successful request revokes only that RP grant; after a
   failed request the Refresh Token remains bounded by its original expiry. The OP device session and
@@ -62,9 +64,12 @@ deployment has passed acceptance.
 - SIGNOUT-10: A Visa browser session carries at most one pending end-session request. A repeated
   request with the same resolved client, grant, registered return URI, `state`, `ui_locales` and
   legacy return-region claim may resume that confirmation. A canonical continuation carrying only
-  `ri` and optional `lx` may render the stored confirmation after its redirect. A different protocol
-  request in the same browser session is refused with 403 and leaves the original pending request
-  and OP authority unchanged; one tab cannot silently reuse another tab's return context.
+  `ri` and optional `lx` may render the stored confirmation after its redirect. A validated Visa
+  APP protocol GET may replace a distinct pending request for the same registered client.
+  An existing root, device and grant binding must match. A hinted replacement with a visible
+  root requires a matching grant. Only the replacement
+  confirmation form can submit that request. Other conflicts return 403 and preserve the pending
+  request and OP authority.
 
 Sources: [logout sequence](../security/logout-sequence.md),
 [logout session management](../security/logout-session-management.md),

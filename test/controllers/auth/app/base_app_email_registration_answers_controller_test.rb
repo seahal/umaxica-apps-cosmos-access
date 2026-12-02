@@ -46,6 +46,15 @@ class BaseAppDuplicateEmailRegistrationAnswerTest < ActionController::TestCase
     @request.cookies[JitSessionCookieConfig.force_secure? ? "__Host-auth_sid" : "auth_sid"] = raw_sid
     ceremony = SecureRandom.urlsafe_base64(32)
     session_key = BaseAppEmailRegistrationSession::SESSION_KEY
+    nonce = SecureRandom.urlsafe_base64(32)
+    session[AuthAppSignFlowBinding::LOCATOR_KEY] = nonce
+    flow = binding.sign_up_flows.create!(
+      entry_method: "email", step: "start", nonce_digest: Digest::SHA256.hexdigest(nonce),
+      expires_at: binding.curfew_at,
+    )
+    flow.advance_sign_up_to_contact!
+    flow.verify_sign_up_contact!
+    flow.advance_auth_registration_to_requirements!
     admission_ref = binding.entry_ref
     session[BaseFapiAuthAdmission::SESSION_KEY] = admission_ref
     session[session_key] = {

@@ -1054,6 +1054,14 @@ service-unavailability status codes instead of forcing every failure to 400.
   `create`; Org `none`, `login`. `prompt=none` without a reusable Visa session returns
   `login_required` to the registered redirect_uri with `state` and `iss`. Any other value or
   combination is HTTP 400 `invalid_request` at PAR.
+- **Visa root reuse at `/oauth/authorize`.** When `prompt` is omitted, an eligible active same-realm
+  Visa root bound to a usable browser/device session may satisfy the interactive authentication
+  request for a registered same-site client when its allowed scopes and requested authentication
+  context are met.
+  `prompt=login`, an unmet step-up/`acr` requirement, exceeded `max_age`, and a stopped, expired or
+  otherwise unusable root continue through the Auth ceremony. Do not silently downgrade these
+  requests. `prompt=none` keeps its existing behavior. See the [root-login boundary](../../adr/base-auth-ceremony-and-seven-rp-boundary.md)
+  and [OP/RP responsibility separation](../../adr/op-auth-rp-authentication-responsibility-separation.md).
 - **`nonce`.** Required in PAR; echoed unchanged in the ID token; Base compares it with the value
   bound to its browser at initiation.
 - **ID token validation at Base.** PS256 signature against the pinned Visa JWKS, `iss` exact match,

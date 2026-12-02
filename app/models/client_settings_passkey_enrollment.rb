@@ -5,7 +5,7 @@ class ClientSettingsPasskeyEnrollment < OpBaseAppRecord
 
   has_one :candidate, class_name: "ClientSettingsPasskeyCandidate", inverse_of: :enrollment, dependent: :destroy
 
-  validates :browser_digest, format: { with: /\A[0-9a-f]{64}\z/ }
+  validates :browser_digest, presence: true, length: { maximum: 64 }, format: { with: /\A[0-9a-f]{64}\z/ }
   validates :payload, :expires_at, presence: true
 
   scope :live_at, ->(time) { where("expires_at > ?", time) }

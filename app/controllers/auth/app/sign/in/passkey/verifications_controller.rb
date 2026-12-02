@@ -26,40 +26,29 @@ module Auth
             public
 
             def create
-              return render_app_sign_in_ended unless current_passkey_page?
+              return render_app_sign_in_ended unless passkey_realm == :org || sign_flow_binding
 
               admission = current_fapi_admission
-              unless usable_passkey_admission?(admission)
+              unless admission && (passkey_realm == :app || usable_passkey_admission?(admission))
                 return (passkey_realm == :app) ? render_app_sign_in_ended : render_invalid
               end
+              return verify_app_flow(admission) if passkey_realm == :app
 
-              assertion_json = params.expect(:assertion_json)
-              return render_invalid unless assertion_json.is_a?(String) &&
-                assertion_json.bytesize.between?(1, MAX_ASSERTION_JSON_BYTES)
+              assertion = parsed_assertion
+              return render_invalid unless assertion
 
-              assertion = JSON.parse(assertion_json)
               challenge = consume_authentication_challenge!(admission)
               result = verify_assertion(assertion, challenge)
               return render_invalid unless result
               return refuse_passkey_result(result) unless result.success?
 
               current_auth_session!
-              if passkey_realm == :org
-                with_live_authentication_admission!(admission) do |_locked_binding, _transaction, ceremony, _now|
-                  ceremony.record_passkey_evidence!(
-                    subject_ref: result.subject_ref, authentication_epoch: result.authentication_epoch,
-                  )
-                end
-                redirect_to(auth_org_sign_oidc_handoff_path, status: :see_other)
-              else
-                with_live_authentication_admission!(admission) do |_locked_binding, _transaction, ceremony, _now|
-                  ceremony.record_authentication_evidence!(
-                    method: "passkey", subject_ref: result.subject_ref,
-                    authentication_epoch: result.authentication_epoch,
-                  )
-                end
-                redirect_to(auth_app_sign_oidc_handoff_path, status: :see_other)
+              with_live_authentication_admission!(admission) do |_binding, _transaction, ceremony, _now|
+                ceremony.record_passkey_evidence!(
+                  subject_ref: result.subject_ref, authentication_epoch: result.authentication_epoch,
+                )
               end
+              redirect_to(auth_org_sign_oidc_handoff_path, status: :see_other)
             rescue JSON::ParserError, KeyError, ArgumentError, ActionController::ParameterMissing,
                    Webauthn::ChallengeStore::ChallengeError,
                    AuthCeremonySession::InvalidTransition, BaseAuthAdmissionCoordinator::Denied
@@ -69,6 +58,49 @@ module Auth
             end
 
             private
+
+            def parsed_assertion
+              json = params.expect(:assertion_json)
+              JSON.parse(json) if json.is_a?(String) && json.bytesize.between?(1, MAX_ASSERTION_JSON_BYTES)
+            end
+
+            def verify_app_flow(admission)
+              assertion, challenge = prepare_app_verification(admission)
+              return if performed?
+
+              result = verify_assertion(assertion, challenge)
+              with_live_authentication_admission!(admission) do |binding, _transaction, ceremony, now|
+                flow = sign_in_flow_gate(
+                  binding, now, method: "passkey", phase: "passkey_assertion", halt_on_mismatch: false,
+                )
+                next render_app_sign_in_ended unless flow
+
+                if result&.success?
+                  flow.complete_sign_in!
+                  path = authentication_completion_path(
+                    ceremony, method: "passkey", subject_ref: result.subject_ref,
+                              authentication_epoch: result.authentication_epoch,
+                  )
+                  redirect_to(path, status: :see_other)
+                else
+                  flow.halt_sign_in!
+                  session.delete(LOCATOR_KEY)
+                  result ? refuse_passkey_result(result) : render_invalid
+                end
+              end
+            end
+
+            def prepare_app_verification(admission)
+              with_live_authentication_admission!(admission) do |binding, _transaction, _ceremony, now|
+                flow = sign_in_flow_gate(binding, now, method: "passkey", phase: "passkey_assertion")
+                next render_app_sign_in_ended unless flow
+
+                assertion = parsed_assertion
+                next render_invalid unless assertion
+
+                [assertion, consume_locked_challenge!(binding)]
+              end
+            end
 
             def verify_assertion(assertion, challenge)
               if passkey_realm == :org
@@ -89,16 +121,21 @@ module Auth
 
             def consume_authentication_challenge!(admission)
               with_live_authentication_admission!(admission) do |locked_binding, _transaction, _ceremony, _now|
-                Webauthn::ChallengeStore.new(session).consume_fapi!(
-                  params.expect(:challenge_id),
-                  purpose: :authentication,
-                  surface: passkey_realm,
-                  rp_id: webauthn_config.rp_id,
-                  origin: webauthn_config.origin,
-                  actor_global_key: "#{passkey_realm}:#{locked_binding.id}",
-                  require_selected_identity: passkey_realm == :app,
-                )
+                consume_locked_challenge!(locked_binding)
               end
+            end
+
+            def consume_locked_challenge!(binding)
+              config = webauthn_config
+              Webauthn::ChallengeStore.new(session).consume_fapi!(
+                params.expect(:challenge_id),
+                purpose: :authentication,
+                surface: passkey_realm,
+                rp_id: config.rp_id,
+                origin: config.origin,
+                actor_global_key: "#{passkey_realm}:#{binding.id}",
+                require_selected_identity: passkey_realm == :app,
+              )
             end
 
             def refuse_passkey_result(result)

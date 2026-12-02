@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <title><%= t("sign.app.authentication.social_account_not_found") %></title>
+    <%= render "auth/app/sign/method_choice_style" %>
+  </head>
+  <body>
+    <%= render "auth/app/sign/mark" %>
+    <main class="auth-app-main">
+      <div class="auth-app-page">
+        <header>
+          <h1><%= t("sign.app.authentication.social_account_not_found") %></h1>
+          <p class="auth-app-description"><%= t("sign.app.authentication.social_account_not_found_help") %></p>
+        </header>
+        <div class="auth-app-body">
+          <%= link_to t("sign.app.authentication.social_account_not_found_retry"), auth_app_sign_in_path, class: "auth-app-primary" %>
+        </div>
+      </div>
+    </main>
+    <%= render "auth/app/sign/footer" %>
+  </body>
+</html>

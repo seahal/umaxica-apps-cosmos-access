@@ -61,6 +61,11 @@ module RateLimit
                content_type: "text/plain",
                status: :too_many_requests
       end
+      format.any do
+        render plain: I18n.t("errors.rate_limit.exceeded"),
+               content_type: "text/plain",
+               status: :too_many_requests
+      end
     end
   end
 end

@@ -60,6 +60,10 @@ for the current protocol and open verification gates.
   every child until it is terminal, physically purgeable and either cleanup completed or
   registration completed; collection deletes the Flow rows before their restrictive Binding and
   leaves the principal and Auth-session records to their own retention owners.
+- APP Email, Telephone, Google and Apple registration completion requires a signed authentication
+  epoch from Governance. Successful completion records ceremony evidence and hands off to Visa
+  without issuing a local session or bypassing cooldown or session limits. Existing-account
+  refusals open Sign In without authentication evidence.
 - APP Social registration checks the retained Flow-to-Binding FK even when the result signature,
   provider candidate and browser/Admission proof are valid. A foreign or missing owner is refused
   before result/candidate consumption or principal creation. The same check protects committed
@@ -101,16 +105,19 @@ for the current protocol and open verification gates.
   contact binding, completion receipt or finalization audit. A committed receipt remains eligible
   for its original reconciliation instead. Coverage:
   `test/integration/contact_email_signup_source_audit_test.rb`.
-- After Sign In Email OTP issuance, browser Back or a request for the old entry page refuses with
-  the same 409 and leaves the challenge available. The explicit Cancel control is distinct from
-  Back: when a parent cancellation action is supplied, it ends the pending authorization through
-  Visa; the local DELETE fallback ends only the OTP challenge. Delivery failure does not change the
-  progressed state or remove the established resend action.
+- After Auth App Sign In Email OTP issuance, Back or an old entry URL is refused without changing
+  the Flow or OTP. The current step requires the admitted Auth SID, the Rails locator nonce, and
+  a signed phase and generation matching the Flow. An owned stale mutation halts the Flow, but an
+  invalid signature or a foreign locator cannot halt it. The method DELETE cancels the Flow, OTP,
+  Auth ceremony, and parent authorization and returns through Visa. There is no OTP-only fallback.
+  Sign In delivery failure does not remove the established resend action.
 - APP Email, Telephone, Google and Apple signup checkpoint Cancel ends the owned registration Flow
   and its pending artifacts, then cancels the admitted parent ceremony through Visa and returns a
   cancellation result to the registered external RP. It does not redirect to the progressed
   `/sign/up` entry. Verify the signed checkpoint binding and CSRF before cancellation; preserve the
-  terminal Flow and parent facts. HTTP coverage:
+  terminal Flow and parent facts. After APP Email or Telephone OTP cancellation clears the browser session,
+  Back and direct navigation to the old signed OTP URL return HTTP 410 without the form.
+  HTTP coverage:
   `test/integration/email_signup_http_delivery_commit_test.rb` and
   `test/integration/social_signup_missing_flow_test.rb`. Completed registration cancellation is
   refused without changing the actor or Flow; see
@@ -180,6 +187,11 @@ evidence for ORG.
   mutation: strict refusal/HALT applies only to still-active original work. Already committed
   account or valid session is not deleted, rolled back or recreated to implement HALT. A
   same-request retry cannot issue a second session from one flow.
+- For Auth App Email OTP, Secret and Passkey Sign In verification and Telephone registration
+  start and credential commit, dispatch Governance HTTP after releasing the Admission and Flow
+  locks. Reacquire the locks and verify curfew and the same phase and generation before recording
+  evidence or progressing. A stale response must not mutate the Flow even when Governance
+  accepted the request.
 - Repeated back/forward submissions do not multiply pending flows, OTPs, challenges, provider
   transactions, device sessions or refresh/session tokens. Artifact cleanup cannot bypass terminal
   admission; all consumers must refuse unusable proof. Keep separate original-operation bounded

@@ -5,6 +5,7 @@ module BaseFapiAuthorizationResult
   extend ActiveSupport::Concern
   include ::BrowserNavigationRequest
   include ::BaseAdmissionBrowserBinding
+  include ::VisaRootCookieDelivery
 
   PROTOCOL_RESPONSE_KEYS = %w(code error error_description iss state).freeze
   MAX_QUERY_BYTES = 512
@@ -25,10 +26,7 @@ module BaseFapiAuthorizationResult
     return render_invalid unless transaction && trusted_callback?(transaction)
 
     binding = validate_base_result_browser_binding!(transaction)
-    payload = BaseAuthAdmissionCoordinator.consume_result_reference!(
-      reference: parsed.fetch("result_ref"), surface: result_surface,
-      transaction_ref: transaction.transaction_id, expected_intent: transaction.intent,
-    )
+    payload = consume_result_reference!(parsed, transaction)
     result_consumed = true
     finalized = VisaAppOidcAuthorizationResultFinalizer.call!(
       transaction:, binding:, result_payload: payload, current_root: current_session,
@@ -69,10 +67,19 @@ module BaseFapiAuthorizationResult
 
   private
 
+  def consume_result_reference!(parsed, transaction)
+    BaseAuthAdmissionCoordinator.consume_result_reference!(
+      reference: parsed.fetch("result_ref"), surface: result_surface,
+      transaction_ref: transaction.transaction_id, expected_intent: transaction.intent,
+    )
+  end
+
   def redirect_completed_base_authorization(transaction, finalized)
     callback_location = authorization_callback_location(transaction, code: finalized.authorization_code)
-    reset_session
-    set_root_cookies!(finalized)
+    unless finalized.is_a?(VisaAppOidcAuthorizationResultFinalizer::ReservedSignIn)
+      reset_session
+      set_root_cookies!(finalized)
+    end
     redirect_to(
       callback_location,
       status: :see_other,
@@ -143,20 +150,6 @@ module BaseFapiAuthorizationResult
     response_pairs << ["iss", transaction.par_context.issuer]
     uri.query = URI.encode_www_form(existing_pairs + response_pairs)
     uri.to_s
-  end
-
-  def set_root_cookies!(finalized)
-    root = finalized.root_token
-    issue_dbsc_registration_header_for(root)
-    service = AuthenticationCookieService.new(cookies, request)
-    options = service.auth_cookie_options
-    cookies[AuthenticationCookieName.access] = options.merge(
-      value: finalized.access_token, expires: finalized.access_expires_at,
-    )
-    cookies[AuthenticationCookieName.refresh] = options.merge(
-      value: finalized.refresh_token, expires: root.discard_at,
-    )
-    cookies.delete(AuthenticationCookieName.dbsc, service.auth_cookie_deletion_options) unless root.binding_method_dbsc?
   end
 
   def render_invalid

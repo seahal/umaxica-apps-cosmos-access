@@ -283,13 +283,15 @@ until that branch and its end-to-end acceptance surface are reconciled.
 Access Visa keeps one pending end-session request in each browser session. Repeating the same
 resolved client, grant, registered return URI, OIDC `state`, `ui_locales` and legacy return-region
 claim may resume the existing confirmation. Its canonical redirect continuation may carry only `ri`
-and optional `lx`; it renders the request already stored in that session. A distinct protocol
-request in that browser session receives HTTP 403 and leaves both the original request and OP
-authority unchanged. This explicitly refuses sequential multi-tab collisions instead of presenting
-one tab's return context as another tab's request. It does not claim per-tab concurrent-flow
-support. The browser-flow-handle ADR remains the direction for per-tab support; simultaneous
-requests against the cookie-backed Rails session remain an implementation boundary and are recorded
-in the current evidence.
+and optional `lx`; it renders the request already stored in that session.
+
+The 2026-12-01 clarification permits a validated Visa APP GET with a fresh `state` to replace the
+pending request for the same RP, registered return URI and hint context. A bound request must
+retain the root, device and grant binding. The replacement gets its own confirmation nonce, so
+submitting an older confirmation form cannot confirm the replacement. Other conflicts return 403
+and preserve the pending request and OP authority. Simultaneous requests against the cookie-backed
+Rails session remain an implementation boundary. The browser-flow-handle ADR describes per-tab
+support.
 
 ## Owner decision (2026-11-18): recovery with uncertain history
 

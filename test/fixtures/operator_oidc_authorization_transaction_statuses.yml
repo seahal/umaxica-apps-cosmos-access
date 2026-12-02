@@ -1,0 +1,15 @@
+# == Schema Information
+#
+# Table name: operator_oidc_authorization_transaction_statuses
+# Database name: op_base_org
+#
+#  id :bigint           not null, primary key
+#
+id_10:
+  id: 10
+id_20:
+  id: 20
+id_30:
+  id: 30
+id_90:
+  id: 90

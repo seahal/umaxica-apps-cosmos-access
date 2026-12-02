@@ -12,6 +12,8 @@ class DbscProofVerifier
   RSA_MIN_KEY_BITS = 2048
   CHALLENGE_TTL = 5.minutes
   IAT_LEEWAY = 30.seconds
+  REGISTRATION_CHALLENGE_FORMAT = /\A([A-Za-z0-9_-]{#{PublicId::GENERATION_SIZE}})\.[A-Za-z0-9_-]{43}\z/
+  private_constant :REGISTRATION_CHALLENGE_FORMAT
 
   # Normalized proof validation outcome.
   Result = Data.define(:ok, :payload, :header, :error_code, :message)
@@ -22,9 +24,27 @@ class DbscProofVerifier
     new(...).call
   end
 
-  def initialize(proof:, challenge:, challenge_expires_at:, now: Time.current, expected_audience: nil)
+  def self.registration_root_public_id(proof)
+    return if proof.blank?
+
+    payload, = JWT.decode(proof, nil, false)
+    challenge = payload["jti"]
+    return unless challenge.is_a?(String)
+
+    REGISTRATION_CHALLENGE_FORMAT.match(challenge)&.[](1)
+  rescue JWT::DecodeError
+    nil
+  end
+
+  def self.registration_challenge_digest(challenge)
+    OpenSSL::Digest::SHA256.hexdigest(challenge)
+  end
+
+  def initialize(proof:, challenge_expires_at:, challenge: nil, challenge_digest: nil,
+                 now: Time.current, expected_audience: nil)
     @proof = proof
     @challenge = challenge
+    @challenge_digest = challenge_digest
     @challenge_expires_at = challenge_expires_at
     @now = now
     @expected_audience = expected_audience
@@ -34,7 +54,7 @@ class DbscProofVerifier
 
   def call
     return failure("missing_proof") if proof.blank?
-    return failure("missing_challenge") if challenge.to_s.blank?
+    return failure("missing_challenge") if challenge.blank? && challenge_digest.blank?
     return failure("challenge_expired") if challenge_expired?
 
     payload, header = JWT.decode(proof, nil, false)
@@ -66,26 +86,36 @@ class DbscProofVerifier
     public_key.n.present? && public_key.n.num_bits >= RSA_MIN_KEY_BITS
   end
 
-  attr_reader :proof, :challenge, :challenge_expires_at, :now, :expected_audience
+  attr_reader :proof, :challenge, :challenge_digest, :challenge_expires_at, :now, :expected_audience
 
   def validate_claims(payload, header)
-    audience = payload["aud"]
-
     return failure("invalid_type") unless header["typ"].to_s == "dbsc+jwt"
     return failure("invalid_algorithm") unless ALLOWED_ALGORITHMS.include?(header["alg"].to_s)
-    return failure("missing_audience") if audience.to_s.blank?
-    return failure("audience_mismatch") if expected_audience.present? && audience != expected_audience
+
+    # The DBSC draft (Editor's Draft, 2026-11-09, "DBSC Proof JWT Syntax") requires only `jti`
+    # and never defines `aud`; Chromium 158 omits it. The server-issued single-use challenge already
+    # ties the proof to one root, purpose and realm endpoint. A proof that does carry `aud` must name
+    # this endpoint exactly.
+    if payload.key?("aud")
+      audience = payload["aud"]
+      return failure("invalid_audience") unless audience.is_a?(String) && audience.present?
+      return failure("audience_mismatch") if expected_audience.present? && audience != expected_audience
+    end
 
     if payload.key?("iat")
       invalid_issued_at = validate_issued_at(payload["iat"])
       return invalid_issued_at if invalid_issued_at
     end
-    # NOTICE: Checks the DBSC challenge with `==` before the caller verifies the signature. The
-    # challenge is issued by the server to this client and is not a secret from it; signature
-    # verification still follows. Move to secure_compare (docs/backlog/2026-11-10-core-security-review-followups.md, item 3).
-    return failure("challenge_mismatch") unless payload["jti"].to_s == challenge.to_s
+    return failure("challenge_mismatch") unless challenge_matches?(payload["jti"])
 
     nil
+  end
+
+  def challenge_matches?(presented)
+    return false unless presented.is_a?(String)
+    return presented == challenge unless challenge_digest
+
+    ActiveSupport::SecurityUtils.secure_compare(self.class.registration_challenge_digest(presented), challenge_digest)
   end
 
   def validate_issued_at(issued_at)
@@ -107,5 +137,5 @@ class DbscProofVerifier
   def failure(error_code, message: nil)
     Result.new(ok: false, payload: nil, header: nil, error_code: error_code, message: message)
   end
-  public_class_method :call
+  public_class_method :call, :registration_root_public_id, :registration_challenge_digest
 end

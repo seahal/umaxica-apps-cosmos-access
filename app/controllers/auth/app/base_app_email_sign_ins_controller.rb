@@ -4,6 +4,8 @@
 module Auth
   module App
     class BaseAppEmailSignInsController < ::ApplicationController
+      include ::AuthAppSignFlowBinding
+      include ::CommonRedirect
       include ::RegisteredRpFormTargets
       include ::AppSignInEndedResponse
       include ::AuthCeremonySidCookie
@@ -38,6 +40,8 @@ module Auth
       rescue_from BaseAppEmailSignInOtpOperation::Refused, ActiveRecord::RecordNotFound,
                   BaseAuthAdmissionCoordinator::Denied, AuthCeremonySession::InvalidTransition,
                   ActionController::ParameterMissing, ArgumentError, with: :refuse
+      rescue_from EmailCeremonyOtp::ResendLimitReached, with: :resend_limit_reached
+      rescue_from EmailCeremonyOtp::ResendCoolingDown, with: :refuse
       rescue_from JitSecurityJwtRegistry::ConfigurationError, ActiveRecord::ConnectionNotEstablished,
                   BaseAppEmailSignInOtpOperation::Unavailable, RateLimit::CounterUnavailable, KeyError,
                   Umaxica::Valkey::Unavailable, Umaxica::Valkey::OperationError, with: :unavailable
@@ -46,10 +50,8 @@ module Auth
 
       def new
         return refuse unless document_navigation_request? && !speculative_navigation_request?
-        return redirect_to(
-          edit_auth_app_sign_in_email_path(AppSignInPageBindingValue.parameters(session)),
-          status: :see_other,
-        ) if otp_state
+        return render_app_sign_in_ended unless email_start_allowed?(@admission_binding)
+
         return unavailable unless SignEntryAvailabilityResolver.call(surface: "app", flow: "sign_in").available?
 
         render :new, layout: false
@@ -57,75 +59,166 @@ module Auth
 
       def edit
         return refuse unless document_navigation_request? && !speculative_navigation_request?
-        return render_app_sign_in_ended unless otp_state
+        return render_app_sign_in_ended unless email_flow_gate(@admission_binding, ClientSignInFlow.database_now)
 
         render :edit, layout: false
       end
 
       def create
-        return unavailable unless otp_state || SignEntryAvailabilityResolver.call(
-          surface: "app",
-          flow: "sign_in",
-        ).available?
+        return resend_email_otp if request.query_parameters.key?("fb")
 
-        return unless verify_email_turnstile!(otp_state ? "signin_email_otp" : "signin_email_start")
+        return render_app_sign_in_ended unless email_start_allowed?(@admission_binding)
+        return unavailable unless SignEntryAvailabilityResolver.call(surface: "app", flow: "sign_in").available?
+        return unless verify_email_turnstile!("signin_email_start")
 
         destination = otp_destination
-        reference = otp.issue(destination:)
-        with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, ceremony, _now|
-          session[SIGN_IN_KEY] =
-            { "sid_digest" => ceremony.sid_digest, "otp_ref" => reference, "email" => destination }
-          redirect_to(
-            edit_auth_app_sign_in_email_path(AppSignInPageBindingValue.parameters(session)), status: :see_other,
-          )
-        end
+        flow = nil
+        sid_digest = nil
+        reference =
+          otp.issue(destination:) do |binding, ceremony, now|
+            flow = start_sign_in_method!(binding, ceremony, now, method: "email", phase: "email_otp")
+            sid_digest = ceremony.sid_digest
+            true
+          end
+        session[SIGN_IN_KEY] = { "sid_digest" => sid_digest, "otp_ref" => reference, "email" => destination }
+        redirect_to_email_step(flow)
       end
 
       def update
-        state = otp_state
-        return refuse unless state
+        unless email_flow_gate(@admission_binding, ClientSignInFlow.database_now, read_only: true)
+          return with_email_step { render_app_sign_in_ended }
+        end
         return unless verify_email_turnstile!("signin_email_otp")
 
-        destination = state.fetch("email")
-        proof = otp.confirm(transaction_ref: state.fetch("otp_ref"), destination:, code: params.expect(:otp_code))
-        return refuse unless proof
+        attributes =
+          with_email_step do
+            state = otp_state
+            destination = state.fetch("email")
+            proof = otp.confirm(
+              transaction_ref: state.fetch("otp_ref"), destination:,
+              code: params.expect(:otp_code),
+            )
+            next refuse unless proof
 
-        contact_ref, proved_at = proof
-        result = ClientAuthApiClient.new.call(
-          operation: "email_authentication_commit", attributes: { email: destination, contact_ref:, prf: proved_at },
-        )
-        return unavailable if result.unavailable?
-        return refuse unless result.verified? && result.claims.fetch("result") == "verified"
+            contact_ref, proved_at = proof
+            { email: destination, contact_ref:, prf: proved_at }
+          end
+        return if performed?
 
-        with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, ceremony, _now|
-          ceremony.record_authentication_evidence!(
-            method: "email", subject_ref: result.claims.fetch("sub"),
-            authentication_epoch: result.claims.fetch("authentication_epoch"),
+        result = ClientAuthApiClient.new.call(operation: "email_authentication_commit", attributes:)
+        with_live_authentication_admission!(@admission_binding) do |binding, _transaction, ceremony, now|
+          # The OTP was consumed before dispatch. Recheck the Flow, not OTP deliverability.
+          flow = sign_in_flow_gate(binding, now, method: "email", phase: "email_otp", halt_on_mismatch: false)
+          next render_app_sign_in_ended unless flow
+          next unavailable if result.unavailable?
+          next refuse unless result.verified? && result.claims.fetch("result") == "verified"
+
+          flow.complete_sign_in!
+          path = authentication_completion_path(
+            ceremony, method: "email", subject_ref: result.claims.fetch("sub"),
+                      authentication_epoch: result.claims.fetch("authentication_epoch"), session_key: SIGN_IN_KEY,
           )
-          session.delete(SIGN_IN_KEY)
-          redirect_to(auth_app_sign_oidc_handoff_path, status: :see_other)
+          redirect_to(path, status: :see_other)
         end
       end
 
       def destroy
-        state = otp_state
-        otp.cancel(transaction_ref: state.fetch("otp_ref")) if state
-        with_live_authentication_admission!(@admission_binding) do
-          session.delete(SIGN_IN_KEY)
-          redirect_to(
-            new_auth_app_sign_in_email_path(AppSignInPageBindingValue.parameters(session)), status: :see_other,
-          )
+        now = ClientSignInFlow.database_now
+        unless email_flow_gate(@admission_binding, now, read_only: true)
+          return with_email_step { render_app_sign_in_ended }
+        end
+
+        transaction = @admission_binding.authorization_transaction
+        preparation = BaseAuthAdmissionCoordinator.prepare_cancellation!(
+          transaction:, ceremony_session_ref: @auth_session.id.to_s,
+        )
+        with_email_step do |flow|
+          otp.cancel(transaction_ref: otp_state.fetch("otp_ref"))
+          flow.cancel_sign_in!
+          @auth_session.reload.cancel!
+          issuance = BaseAuthAdmissionCoordinator.commit_cancellation!(transaction:, preparation:)
+          delete_auth_ceremony_sid_cookie!
+          reset_session
+          redirect_to_app_oidc_cancellation(reference: issuance.reference, transaction_ref: transaction.transaction_id)
         end
       end
 
       private
+
+      def resend_email_otp
+        unless email_flow_gate(@admission_binding, ClientSignInFlow.database_now, read_only: true)
+          return with_email_step { render_app_sign_in_ended }
+        end
+        return unless verify_email_turnstile!("signin_email_otp")
+
+        flow = nil
+        reference =
+          otp.issue(destination: otp_destination) do |binding, _ceremony, now|
+            flow = email_flow_gate(binding, now)
+            unless flow
+              render_app_sign_in_ended
+              next false
+            end
+
+            flow.renew_auth_phase!("email_otp")
+            true
+          end
+        redirect_to_email_step(flow) if reference
+      end
+
+      def email_start_allowed?(binding)
+        !binding.sign_method_started? ||
+          binding.registration_sign_in_entry?(session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY])
+      end
+
+      def with_email_step
+        with_live_authentication_admission!(@admission_binding) do |binding, _transaction, _ceremony, now|
+          flow = email_flow_gate(binding, now)
+          next render_app_sign_in_ended unless flow
+
+          yield flow
+        end
+      end
+
+      def email_flow_gate(binding, now, read_only: sign_flow_read?)
+        envelope = sign_flow_binding
+        return unless envelope&.kind == "sign_in"
+
+        scope = binding.sign_in_flows
+        scope = scope.lock unless read_only
+        flow = scope.find_by(public_id: envelope.flow_public_id)
+        return unless flow&.auth_phase_open?(now) && sign_flow_locator_matches?(flow)
+        return unless envelope.expires_at == flow.expires_at.to_i
+
+        unless flow.sign_in_primary_pending? && flow.entry_method == "email" &&
+            SignFlowBindingCodec.current?(envelope, flow, phase: "email_otp")
+          unless read_only
+            state = otp_state
+            otp.cancel(transaction_ref: state.fetch("otp_ref")) if state
+            flow.halt_sign_in!
+            session.delete(LOCATOR_KEY)
+            session.delete(SIGN_IN_KEY)
+          end
+          return
+        end
+
+        state = otp_state
+        return unless state && otp.current?(transaction_ref: state.fetch("otp_ref"), now:)
+
+        @email_step_query = sign_flow_query(flow)
+        flow
+      end
+
+      def redirect_to_email_step(flow)
+        redirect_to(edit_auth_app_sign_in_email_path(sign_flow_query(flow)), status: :see_other)
+      end
 
       def submitted_otp_verification_code = params[:otp_code]
 
       def require_signin_admission
         @auth_session = registration_auth_session
         return render_app_sign_in_ended unless @auth_session && !@auth_session.authentication_evidence_recorded? &&
-          AppSignInPageBindingValue.matches?(session, params[:ceremony])
+          (request.query_parameters.key?("fb") || AppSignInPageBindingValue.matches?(session, params[:ceremony]))
 
         binding = BaseAuthAdmissionCoordinator.find_admission_binding!(
           surface: "app", reference: session[BaseFapiAuthAdmission::SESSION_KEY],
@@ -151,7 +244,7 @@ module Auth
         end
 
         @error_message = t("sign.app.authentication.email.create.turnstile_validation_failed")
-        template = otp_state ? "edit" : "new"
+        template = @email_step_query ? "edit" : "new"
         render "auth/app/base_app_email_sign_ins/#{template}", layout: false, status: :unprocessable_content
         false
       end
@@ -169,7 +262,7 @@ module Auth
 
       def registration_headers
         response.set_header("Cache-Control", "private, no-store")
-        response.set_header("Referrer-Policy", "same-origin")
+        response.set_header("Referrer-Policy", "no-referrer")
         request.content_security_policy =
           request.content_security_policy.clone.tap do |policy|
             policy.script_src("https://challenges.cloudflare.com")
@@ -185,7 +278,7 @@ module Auth
       def refuse
         return if render_app_sign_in_expiry_refusal
 
-        if @auth_session && otp_state
+        if @email_step_query
           @error_message =
             if action_name == "create"
               t("otp.resend.too_soon")
@@ -196,6 +289,12 @@ module Auth
         end
 
         render plain: t("sign.app.authentication.operation_unavailable"), status: :unprocessable_content
+      end
+
+      def resend_limit_reached
+        @error_message = t("otp.resend.limit_reached")
+        @new_ceremony_path = auth_app_sign_in_email_path(@email_step_query)
+        render :edit, layout: false, status: :unprocessable_content
       end
 
       def unavailable

@@ -3,6 +3,8 @@
 require "test_helper"
 
 class Auth::App::Sign::In::Passkey::OptionsControllerTest < ActionController::TestCase
+  self.fixture_table_names = []
+
   # Stands in for an unreachable Valkey: RedisCacheStore swallows the error and answers nil.
   class UnreachableCounter
     def increment(*, **) = nil

@@ -143,7 +143,7 @@ class SignUpFlowAdmissionOwnershipTest < ActiveSupport::TestCase
       assert_raises(ArgumentError) { SignUpCycleLocator.new({}, surface: surface, cycle_class: foreign_class) }
     end
 
-    test "#{surface} terminal Flow with unfinished cleanup keeps its Binding" do
+    test "#{surface} terminal Flow remains retained and releases its admission Binding at the boundary" do
       own = @contexts.fetch(surface).first
       flow_class = own.fetch(:flow_class)
       now = flow_class.database_now
@@ -165,19 +165,32 @@ class SignUpFlowAdmissionOwnershipTest < ActiveSupport::TestCase
       assert flow_class.exists?(flow.id)
       assert binding.class.exists?(binding.id)
 
-      flow.cancel_sign_up!
+      terminal_at = flow_class.database_now
+      flow_class.stub(:database_now, terminal_at) { flow.cancel_sign_up! }
 
       assert_predicate flow.reload, :sign_up_cancelled?
-      assert_not_predicate flow, :cleanup_completed?
-      assert locator.unreleased_attempt?(admission_binding: binding, ceremony_session: own.fetch(:ceremony))
-      flow.discard_now!(purge_after: 2.hours)
+      assert_predicate flow, :cleanup_completed?
+      assert_equal [flow.created_at, terminal_at].max, flow.discard_at
+      assert_equal terminal_at + flow_class::TERMINAL_RETENTION_PERIOD, flow.purge_eligible_at
+      assert_not locator.unreleased_attempt?(admission_binding: binding, ceremony_session: own.fetch(:ceremony))
+      auth_sessions =
+        binding.class.auth_admission_session_class.where(
+          id: [binding.auth_ceremony_session_id, binding.admitted_auth_ceremony_session_id].compact,
+        )
+      retained_at = [parent.expires_at, binding.expires_at, binding.updated_at]
+      retained_at.concat(
+        auth_sessions.flat_map do |auth_session|
+          [auth_session.expires_at, auth_session.completed_at, auth_session.cancelled_at, auth_session.revoked_at]
+        end.compact,
+      )
+      boundary = [flow.purge_eligible_at, retained_at.max + retention].max
 
-      assert_not_predicate flow.reload, :cleanup_completed?
-      assert locator.unreleased_attempt?(admission_binding: binding, ceremony_session: own.fetch(:ceremony))
-      assert_not AuthAdmissionBindingPurger.purge_for_parent!(parent: parent, now: later, retention_period: retention)
-      assert flow_class.exists?(flow.id)
-      assert binding.class.exists?(binding.id)
-      assert parent.class.exists?(parent.id)
+      assert_not AuthAdmissionBindingPurger.purge_for_parent!(
+        parent: parent, now: boundary - Rational(1, 1_000_000), retention_period: retention,
+      )
+      assert AuthAdmissionBindingPurger.purge_for_parent!(parent: parent, now: boundary, retention_period: retention)
+      assert_not flow_class.exists?(flow.id)
+      assert_not binding.class.exists?(binding.id)
     end
 
     test "#{surface} terminal Flow with unfinished cleanup retains its Binding" do
@@ -185,12 +198,11 @@ class SignUpFlowAdmissionOwnershipTest < ActiveSupport::TestCase
       flow_class = own.fetch(:flow_class)
       now = flow_class.database_now
       flow = flow_class.create!(
-        auth_admission_binding: own.fetch(:binding), step: "start", entry_method: "email",
+        auth_admission_binding: own.fetch(:binding), status_id: flow_class.status_id_for("CANCELLED"),
+        step: "cancelled", cancelled_at: now, cleanup_status_id: ClientSignUpFlowCleanupStatus::IDLE,
+        discard_at: now, purge_eligible_at: now + 1.minute, entry_method: "email",
         issued_at: now, expires_at: now + 15.minutes, nonce_digest: flow_class.digest_nonce("owner-browser"),
       )
-      # The state axis alone does not prove that artifact cleanup finished.
-      flow.cancel_sign_up!
-      flow.discard_now!(purge_after: 1.minute)
       before = flow.reload.attributes
 
       assert_not AuthAdmissionBindingPurger.purge_for_parent!(
@@ -198,6 +210,24 @@ class SignUpFlowAdmissionOwnershipTest < ActiveSupport::TestCase
       )
       assert_equal before, flow.reload.attributes
       assert own.fetch(:binding).class.exists?(own.fetch(:binding).id)
+    end
+
+    test "#{surface} HALTED transition closes local cleanup and schedules terminal retention" do
+      own = @contexts.fetch(surface).last
+      flow_class = own.fetch(:flow_class)
+      now = flow_class.database_now
+      flow = flow_class.create!(
+        auth_admission_binding: own.fetch(:binding), step: "start", entry_method: "email",
+        issued_at: now, expires_at: now + 15.minutes, nonce_digest: flow_class.digest_nonce("halted-browser"),
+      )
+
+      flow_class.stub(:database_now, now) { flow.halt_sign_up! }
+
+      assert_predicate flow.reload, :sign_up_halted?
+      assert_predicate flow, :cleanup_completed?
+      assert_equal now, flow.cleanup_completed_at
+      assert_equal [flow.created_at, now].max, flow.discard_at
+      assert_equal now + flow_class::TERMINAL_RETENTION_PERIOD, flow.purge_eligible_at
     end
 
     test "#{surface} allows one in-progress Flow per Binding and preserves terminal history" do

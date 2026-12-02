@@ -68,7 +68,7 @@ class ClientAuthApiResponseVerifier
     },
     "registration_cancellation" => %w(cancelled completed conflict not_active replay).index_with { [] }.freeze,
     "registration_credential" => {
-      "completed" => %w(sub registration_id),
+      "completed" => %w(authentication_epoch sub registration_id),
       "sign_in_instead" => [],
       "credential_rejected" => [],
       "conflict" => [],
@@ -186,13 +186,19 @@ class ClientAuthApiResponseVerifier
     when ["credential_commit",
           "verified",], ["social_authentication", "verified"], ["email_authentication_commit", "verified"],
          ["secret_authentication", "verified"], ["admission_account_status", "verified"]
-      public_id?(claims["sub"]) && claims["authentication_epoch"].is_a?(Integer) &&
-        claims["authentication_epoch"] >= 0
+      public_id?(claims["sub"]) && authentication_epoch_valid?(claims)
     when ["registration_start", "started"] then registration_started_valid?(claims)
-    when ["registration_start", "completed"], ["registration_credential", "completed"]
+    when ["registration_credential", "completed"]
+      registration_completed_valid?(claims) && authentication_epoch_valid?(claims)
+    when ["registration_start", "completed"]
       registration_completed_valid?(claims)
     else true
     end
+  end
+
+  def authentication_epoch_valid?(claims)
+    epoch = claims["authentication_epoch"]
+    epoch.is_a?(Integer) && epoch >= 0
   end
 
   def step_up_totp_verified?(claims)
@@ -228,25 +234,31 @@ class ClientAuthApiResponseVerifier
   end
 
   def settings_enrollment_result_valid?(claims)
+    return false unless @realm == :app
+
     case [operation, claims["result"]]
     when ["settings_social_link_admission", "admitted"]
-      @realm == :app && public_id?(claims["sub"]) && %w(google apple).include?(claims["provider"]) &&
-        claims["expires_at"].is_a?(String) && Time.iso8601(claims["expires_at"]).to_i > now &&
-        social_link_flow_valid?(claims["flow"], version: 1)
+      social_link_admission_valid?(claims)
     when ["settings_social_link_candidate", "candidate_received"]
-      @realm == :app && social_link_flow_valid?(claims["flow"], version: 2) &&
+      social_link_flow_valid?(claims["flow"], version: 2) &&
         claims["result_ref"].is_a?(String) && /\A[A-Za-z0-9_-]{43}\z/.match?(claims["result_ref"])
     when ["settings_social_link_candidate", "cancelled"], ["settings_social_link_candidate", "refused"]
-      @realm == :app && social_link_flow_valid?(claims["flow"], version: 2)
+      social_link_flow_valid?(claims["flow"], version: 2)
     when ["first_method_admission", "admitted"]
-      @realm == :app && public_id?(claims["sub"]) && claims["deadline"].is_a?(Integer) && claims["deadline"] > now
+      public_id?(claims["sub"]) && claims["deadline"].is_a?(Integer) && claims["deadline"] > now
     when ["settings_passkey_admission", "admitted"]
       settings_passkey_admission_valid?(claims)
     when ["settings_passkey_candidate", "candidate_received"], ["first_email_candidate", "candidate_received"],
          ["first_totp_candidate", "candidate_received"]
-      @realm == :app && claims["result_ref"].is_a?(String) && /\A[0-9a-f]{64}\z/.match?(claims["result_ref"])
+      claims["result_ref"].is_a?(String) && /\A[0-9a-f]{64}\z/.match?(claims["result_ref"])
     else false
     end
+  end
+
+  def social_link_admission_valid?(claims)
+    public_id?(claims["sub"]) && %w(google apple).include?(claims["provider"]) &&
+      claims["expires_at"].is_a?(String) && Time.iso8601(claims["expires_at"]).to_i > now &&
+      social_link_flow_valid?(claims["flow"], version: 1)
   end
 
   def social_link_flow_valid?(flow, version:)

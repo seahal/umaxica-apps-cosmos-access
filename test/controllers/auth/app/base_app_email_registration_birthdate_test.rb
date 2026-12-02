@@ -11,6 +11,15 @@ class BaseAppEmailRegistrationBirthdateTest < ActionController::TestCase
     binding, auth_session, _parent, raw_sid = AuthAdmissionTestFactory.admit!(intent: "sign_up")
     session[BaseFapiAuthAdmission::SESSION_KEY] = binding.entry_ref
     @request.cookies[JitSessionCookieConfig.force_secure? ? "__Host-auth_sid" : "auth_sid"] = raw_sid
+    nonce = SecureRandom.urlsafe_base64(32)
+    session[AuthAppSignFlowBinding::LOCATOR_KEY] = nonce
+    flow = binding.sign_up_flows.create!(
+      entry_method: "email", step: "start", nonce_digest: Digest::SHA256.hexdigest(nonce),
+      expires_at: binding.curfew_at,
+    )
+    flow.advance_sign_up_to_contact!
+    flow.verify_sign_up_contact!
+    fb = SignFlowBindingCodec.encode(flow)
     session_key = BaseAppEmailRegistrationSession::SESSION_KEY
     session[session_key] = {
       "phase" => "email_verified",
@@ -34,6 +43,7 @@ class BaseAppEmailRegistrationBirthdateTest < ActionController::TestCase
         JitSecurityJwtKeyring.stub(:private_key_for, signer) do
           JumpRtIssuer.stub(:call, capture_target) do
             RedirectsJumpGatewayUrl.stub(:call, redirect) do
+              @request.query_string = { fb: }.to_query
               patch :update, params: { birthdate: "1990-01-01" }
             end
           end

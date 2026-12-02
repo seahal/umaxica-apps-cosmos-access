@@ -58,6 +58,43 @@ class BaseAppEmailSignInOtpTest < ActiveSupport::TestCase
     assert_nil otp.confirm(transaction_ref:, destination: email, code:)
   end
 
+  test "sign-in permits three resends at the cooldown boundary and refuses the fourth" do
+    _binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_in")
+    email = "resend-login-#{SecureRandom.hex(8)}@example.test"
+    contact_ref = PublicId.generate
+    lookup = ClientAuthApiClient::Result.new(status: :verified, reason: nil, claims: { "contact_ref" => contact_ref })
+    api = Object.new
+    api.define_singleton_method(:call) do |operation:, attributes:|
+      raise ArgumentError unless operation == "email_authentication_lookup" && attributes.fetch(:email) == email
+
+      lookup
+    end
+    otp = BaseAppEmailSignInOtpOperation.new(ceremony:, api:)
+    transaction_ref = otp.issue(destination: email)
+    transaction = ClientEmailCeremonyTransaction.find_by!(transaction_id: transaction_ref)
+    issued_at = transaction.otp_issued_at
+
+    1.upto(ContactOtpTimingValue::RESEND_LIMIT) do |resend_number|
+      decision_time = issued_at + (ContactOtpTimingValue::SEND_COOLDOWN * resend_number)
+
+      ClientEmailCeremonyTransaction.stub(:database_now, decision_time) do
+        assert_equal transaction_ref, otp.issue(destination: email)
+      end
+
+      assert_equal resend_number, transaction.reload.otp_resend_count
+      assert_equal decision_time, transaction.otp_issued_at
+    end
+
+    assert_no_enqueued_jobs do
+      ClientEmailCeremonyTransaction.stub(
+        :database_now, issued_at + (ContactOtpTimingValue::SEND_COOLDOWN * (ContactOtpTimingValue::RESEND_LIMIT + 1)),
+      ) do
+        assert_raises(EmailCeremonyOtp::ResendLimitReached) { otp.issue(destination: email) }
+      end
+    end
+    assert_equal ContactOtpTimingValue::RESEND_LIMIT, transaction.reload.otp_resend_count
+  end
+
   test "an unknown address goes through the same queue but never receives mail" do
     _binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_in")
     email = "fixture-#{SecureRandom.hex(8)}@example.test"
@@ -129,8 +166,26 @@ class BaseAppEmailSignInOtpTest < ActiveSupport::TestCase
     )
 
     assert otp.cancel(transaction_ref: old_ref)
-    assert_not_equal old_ref, otp.issue(destination: email)
+    old_transaction = ClientEmailCeremonyTransaction.find_by!(transaction_id: old_ref)
+    assert_raises(EmailCeremonyOtp::ResendCoolingDown) { otp.issue(destination: email) }
+    replacement_ref =
+      ClientEmailCeremonyTransaction.stub(:database_now, old_transaction.otp_issued_at + 31.seconds) do
+        otp.issue(destination: email)
+      end
+
+    assert_not_equal old_ref, replacement_ref
     assert_nil otp.confirm(transaction_ref: old_ref, destination: email, code:)
-    assert_not EmailSignInOtpDeliveryGuard.call(binding:, destination: email, code:) { flunk("cancelled OTP sent") }
+    log_events = []
+
+    Rails.logger.stub(:info, ->(event) { log_events << event }) do
+      assert_not EmailSignInOtpDeliveryGuard.call(binding:, destination: email, code:) { flunk("cancelled OTP sent") }
+    end
+    event = JSON.parse(log_events.fetch(0))
+
+    assert_equal "auth.email_otp.delivery_suppressed", event.fetch("event")
+    assert_equal({ "reason" => "challenge_not_deliverable" }, event.fetch("data"))
+    assert_not_includes log_events.join, email
+    assert_not_includes log_events.join, code
+    assert_not_includes log_events.join, binding.auth_email_otp_generation
   end
 end

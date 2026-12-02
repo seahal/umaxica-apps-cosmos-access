@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="<%= presenter.language %>">
+<html lang="<%= presenter.language %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -47,7 +47,9 @@
           <button id="submit-assertion" class="auth-app-primary" type="submit" disabled
                   data-webauthn-result><%= presenter.submit_assertion_label %></button>
         </form>
-        <%= render "auth/app/sign/cancel", path: presenter.cancellation_url, method: :post, params: presenter.cancellation_params %>
+        <div data-webauthn-flow-cancellation>
+          <%= render "auth/app/sign/cancel", path: presenter.cancellation_url, method: :post, params: presenter.cancellation_params %>
+        </div>
       </div>
     </div>
   </main>

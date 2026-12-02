@@ -126,62 +126,26 @@ class BaseAuthAdmissionCoordinator < ApplicationService
 
     def validate_result_browser_binding!(transaction:, surface:, base_browser_nonce:, base_token:, cancellation: false,
                                          source_auth_session_id: nil, allow_switched: false)
-      unless transaction.surface == surface.to_s && base_browser_nonce.is_a?(String) && base_browser_nonce.present?
-        log_result_binding_rejection(surface, "browser_marker_missing_or_wrong_surface")
-        raise Denied.new("result browser binding is missing", code: "return_binding_mismatch")
-      end
+      validate_result_browser_marker!(transaction, surface, base_browser_nonce)
 
       binding_model = admission_binding_model(surface)
       binding_model.connection_owner.connected_to(role: :writing) do
         binding_model.transaction do
           locked_transaction = transaction.class.lock.find(transaction.id)
-          candidates = redeemed_bindings_for(binding_model, locked_transaction)
-          if allow_switched && source_auth_session_id
-            candidates = candidates.unscope(where: :status_id)
-              .where(status_id: [AuthAdmissionBinding::REDEEMED_STATUS_ID, AuthAdmissionBinding::SWITCHED_STATUS_ID])
-          end
-          rejection_reason = "no_redeemed_binding"
-          binding =
-            candidates.lock.to_a.find do |candidate|
-              if source_auth_session_id && candidate.admitted_auth_ceremony_session_id != source_auth_session_id
-                rejection_reason = "source_session_mismatch" if rejection_reason == "no_redeemed_binding"
-                next false
-              end
-
-              expected = AuthAdmissionBinding.browser_digest(
-                surface:, entry_ref: candidate.entry_ref, nonce: base_browser_nonce,
-              )
-              unless ActiveSupport::SecurityUtils.secure_compare(candidate.base_browser_digest, expected)
-                rejection_reason = "browser_marker_mismatch" unless rejection_reason.start_with?("root_session_")
-                next false
-              end
-
-              matches_root = result_root_context_matches?(candidate, locked_transaction, base_token)
-              unless matches_root
-                rejection_reason = base_token ? "root_session_mismatch" : "root_session_missing"
-              end
-              matches_root
-            end
+          candidates = result_binding_candidates(
+            binding_model, locked_transaction, allow_switched, source_auth_session_id,
+          )
+          rejection = { reason: "no_redeemed_binding" }
+          binding = find_result_binding(
+            candidates, locked_transaction, surface, base_browser_nonce, base_token, source_auth_session_id,
+            rejection,
+          )
           unless binding
-            log_result_binding_rejection(surface, rejection_reason)
-            raise Denied.new(
-              "result browser binding is unavailable", code: "return_binding_mismatch",
-                                                       context: { reason: rejection_reason },
-            )
+            refuse_result_binding!(surface, rejection.fetch(:reason))
           end
 
-          unless binding.redeemed? || (allow_switched && binding.switched?)
-            log_result_binding_rejection(surface, "binding_status_mismatch")
-            raise Denied.new("result browser binding mismatch", code: "return_binding_mismatch")
-          end
-          # WU-06 (A06-2): a result issued before the curfew is not accepted at or after it. The
-          # binding and parent are locked before the OP clock is read, so a concurrent finalization
-          # cannot move the decision across the deadline after this check.
-          if !cancellation && binding.purpose == "authentication_handoff" &&
-              !AdmissionCurfewValue.for(binding).within?
-            log_result_binding_rejection(surface, "admission_expired")
-            raise Denied.new("sign-in path curfew has passed", code: "expired_admission")
-          end
+          validate_result_binding_status!(binding, surface, allow_switched)
+          validate_result_binding_curfew!(binding, surface, cancellation)
 
           binding
         end
@@ -190,11 +154,80 @@ class BaseAuthAdmissionCoordinator < ApplicationService
       raise Denied.new("result browser binding is unavailable", code: "return_binding_mismatch")
     end
 
-    private def log_result_binding_rejection(surface, reason)
+    private
+
+    def validate_result_browser_marker!(transaction, surface, base_browser_nonce)
+      return if transaction.surface == surface.to_s && base_browser_nonce.is_a?(String) && base_browser_nonce.present?
+
+      log_result_binding_rejection(surface, "browser_marker_missing_or_wrong_surface")
+      raise Denied.new("result browser binding is missing", code: "return_binding_mismatch")
+    end
+
+    def result_binding_candidates(binding_model, transaction, allow_switched, source_auth_session_id)
+      candidates = redeemed_bindings_for(binding_model, transaction)
+      return candidates unless allow_switched && source_auth_session_id
+
+      candidates.unscope(where: :status_id)
+        .where(status_id: [AuthAdmissionBinding::REDEEMED_STATUS_ID, AuthAdmissionBinding::SWITCHED_STATUS_ID])
+    end
+
+    def find_result_binding(candidates, transaction, surface, nonce, base_token, source_auth_session_id, rejection)
+      candidates.lock.to_a.find do |candidate|
+        result_binding_candidate_matches?(
+          candidate, transaction, surface, nonce, base_token, source_auth_session_id, rejection,
+        )
+      end
+    end
+
+    def result_binding_candidate_matches?(candidate, transaction, surface, nonce, base_token, source_auth_session_id,
+                                          rejection)
+      if source_auth_session_id && candidate.admitted_auth_ceremony_session_id != source_auth_session_id
+        rejection[:reason] = "source_session_mismatch" if rejection.fetch(:reason) == "no_redeemed_binding"
+        return false
+      end
+
+      expected = AuthAdmissionBinding.browser_digest(surface:, entry_ref: candidate.entry_ref, nonce:)
+      unless ActiveSupport::SecurityUtils.secure_compare(candidate.base_browser_digest, expected)
+        rejection[:reason] = "browser_marker_mismatch" unless rejection.fetch(:reason).start_with?("root_session_")
+        return false
+      end
+
+      matches_root = result_root_context_matches?(candidate, transaction, base_token)
+      rejection[:reason] = base_token ? "root_session_mismatch" : "root_session_missing" unless matches_root
+      matches_root
+    end
+
+    def refuse_result_binding!(surface, reason)
+      log_result_binding_rejection(surface, reason)
+      raise Denied.new(
+        "result browser binding is unavailable", code: "return_binding_mismatch", context: { reason: },
+      )
+    end
+
+    def validate_result_binding_status!(binding, surface, allow_switched)
+      return if binding.redeemed? || (allow_switched && binding.switched?)
+
+      log_result_binding_rejection(surface, "binding_status_mismatch")
+      raise Denied.new("result browser binding mismatch", code: "return_binding_mismatch")
+    end
+
+    def validate_result_binding_curfew!(binding, surface, cancellation)
+      # The parent is locked before the OP clock is read, so concurrent finalization cannot move
+      # this admission past its decision deadline.
+      return if cancellation || binding.purpose != "authentication_handoff" ||
+        AdmissionCurfewValue.for(binding).within?
+
+      log_result_binding_rejection(surface, "admission_expired")
+      raise Denied.new("sign-in path curfew has passed", code: "expired_admission")
+    end
+
+    def log_result_binding_rejection(surface, reason)
       Rails.logger.info(
         JitLogEvent.format("visa.oidc.browser_binding.rejected", surface: surface.to_s, reason:),
       )
     end
+
+    public
 
     def validate_registration_restart_browser!(binding:, surface:, base_browser_nonce:, base_token:, scope:, method:)
       unless binding.is_a?(admission_binding_model(surface)) && !binding.retired? &&
@@ -404,7 +437,7 @@ class BaseAuthAdmissionCoordinator < ApplicationService
     # D06 Switch. Auth authorizes a short-lived handoff. Visa switches the child under the parent lock.
     def switch_ceremony_progressed?(binding, ceremony)
       ceremony.authentication_evidence_recorded? ||
-        ClientSignUpFlow.exists?(auth_admission_binding_id: binding.id) ||
+        binding.sign_method_started? ||
         ClientEmailCeremonyTransaction.exists?(
           surface: "app", operation: %w(sign_in sign_up), actor_ref: ceremony.authorization_transaction_ref,
           session_ref: ceremony.sid_digest,

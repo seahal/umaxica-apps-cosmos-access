@@ -30,13 +30,16 @@ class VisaDbscAvailabilityInvariantTest < ActiveSupport::TestCase
         configuration_reads(Prism.parse(source).value, path)
       end
 
-    completion_path = "app/controllers/concerns/base_fapi_authorization_result.rb"
-    completion = Prism.parse_file(Rails.root.join(completion_path).to_s).value
-    entry_points = %i(redirect_completed_base_authorization set_root_cookies!)
-    definitions = nodes(completion).grep(Prism::DefNode).select { |node| entry_points.include?(node.name) }
+    {
+      "app/controllers/concerns/base_fapi_authorization_result.rb" => :redirect_completed_base_authorization,
+      "app/controllers/concerns/visa_root_cookie_delivery.rb" => :set_root_cookies!,
+    }.each do |path, entry_point|
+      source = Prism.parse_file(Rails.root.join(path).to_s).value
+      definitions = nodes(source).grep(Prism::DefNode).select { |node| node.name == entry_point }
 
-    assert_equal entry_points.sort, definitions.map(&:name).sort
-    definitions.each { |definition| offenders.concat(configuration_reads(definition, completion_path)) }
+      assert_equal [entry_point], definitions.map(&:name)
+      offenders.concat(configuration_reads(definitions.sole, path))
+    end
 
     assert_empty offenders
     assert_empty FeatureFlags.names.grep(/dbsc|device_bound_session/i)

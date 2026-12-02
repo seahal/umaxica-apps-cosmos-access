@@ -35,8 +35,9 @@ class LayoutMetaTagsTest < ActiveSupport::TestCase
       content = Rails.root.join(path).read
 
       assert_includes content, 'lang="<%= I18n.locale %>"'
-      assert_includes content, 'data-theme="<%= theme_cookie_value %>"'
-      assert_includes content, 'class="<%= theme_html_class %>"'
+      # The theme comes from the verified display snapshot (DisplaySnapshotPresentation).
+      assert_includes content, 'data-theme="<%= theme_cookie_value(display_snapshot_theme) %>"'
+      assert_includes content, 'class="<%= theme_html_class(display_snapshot_theme) %>"'
     end
   end
 end

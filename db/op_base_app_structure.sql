@@ -86,6 +86,236 @@ ALTER TABLE ONLY public.ar_internal_metadata ALTER COLUMN updated_at SET (pg_att
 
 
 --
+-- Name: base_sign_in_activation_credentials; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.base_sign_in_activation_credentials (
+    id bigint NOT NULL,
+    activation_id bigint NOT NULL,
+    grant_ref character varying(21) NOT NULL,
+    encrypted_credentials text CONSTRAINT base_sign_in_activation_credenti_encrypted_credentials_not_null NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+ALTER TABLE ONLY public.base_sign_in_activation_credentials ALTER COLUMN id SET (pg_attver=17394917016);
+ALTER TABLE ONLY public.base_sign_in_activation_credentials ALTER COLUMN activation_id SET (pg_attver=17394917016);
+ALTER TABLE ONLY public.base_sign_in_activation_credentials ALTER COLUMN grant_ref SET (pg_attver=17394917016);
+ALTER TABLE ONLY public.base_sign_in_activation_credentials ALTER COLUMN encrypted_credentials SET (pg_attver=17394917016);
+ALTER TABLE ONLY public.base_sign_in_activation_credentials ALTER COLUMN expires_at SET (pg_attver=17394917016);
+
+
+--
+-- Name: base_sign_in_activation_credentials_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.base_sign_in_activation_credentials_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: base_sign_in_activation_credentials_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.base_sign_in_activation_credentials_id_seq OWNED BY public.base_sign_in_activation_credentials.id;
+
+
+--
+-- Name: base_sign_in_activations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.base_sign_in_activations (
+    id bigint NOT NULL,
+    reservation_id bigint NOT NULL,
+    completion_id character varying(21) NOT NULL,
+    root_session_id bigint NOT NULL,
+    activated_at timestamp with time zone NOT NULL
+);
+ALTER TABLE ONLY public.base_sign_in_activations ALTER COLUMN id SET (pg_attver=17191660160);
+ALTER TABLE ONLY public.base_sign_in_activations ALTER COLUMN reservation_id SET (pg_attver=17191660160);
+ALTER TABLE ONLY public.base_sign_in_activations ALTER COLUMN completion_id SET (pg_attver=17191660160);
+ALTER TABLE ONLY public.base_sign_in_activations ALTER COLUMN root_session_id SET (pg_attver=17191660160);
+ALTER TABLE ONLY public.base_sign_in_activations ALTER COLUMN activated_at SET (pg_attver=17191660160);
+
+
+--
+-- Name: base_sign_in_activations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.base_sign_in_activations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: base_sign_in_activations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.base_sign_in_activations_id_seq OWNED BY public.base_sign_in_activations.id;
+
+
+--
+-- Name: base_sign_in_cookie_deliveries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.base_sign_in_cookie_deliveries (
+    id bigint NOT NULL,
+    activation_id bigint NOT NULL,
+    locator_digest character varying(64) NOT NULL,
+    deadline_at timestamp with time zone NOT NULL
+);
+ALTER TABLE ONLY public.base_sign_in_cookie_deliveries ALTER COLUMN id SET (pg_attver=17394952072);
+ALTER TABLE ONLY public.base_sign_in_cookie_deliveries ALTER COLUMN activation_id SET (pg_attver=17394952072);
+ALTER TABLE ONLY public.base_sign_in_cookie_deliveries ALTER COLUMN locator_digest SET (pg_attver=17394952072);
+ALTER TABLE ONLY public.base_sign_in_cookie_deliveries ALTER COLUMN deadline_at SET (pg_attver=17394952072);
+
+
+--
+-- Name: base_sign_in_cookie_deliveries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.base_sign_in_cookie_deliveries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: base_sign_in_cookie_deliveries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.base_sign_in_cookie_deliveries_id_seq OWNED BY public.base_sign_in_cookie_deliveries.id;
+
+
+--
+-- Name: base_sign_in_cookie_delivery_consumptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.base_sign_in_cookie_delivery_consumptions (
+    id bigint NOT NULL,
+    delivery_id bigint NOT NULL,
+    consumed_at timestamp with time zone NOT NULL
+);
+ALTER TABLE ONLY public.base_sign_in_cookie_delivery_consumptions ALTER COLUMN id SET (pg_attver=17394977144);
+ALTER TABLE ONLY public.base_sign_in_cookie_delivery_consumptions ALTER COLUMN delivery_id SET (pg_attver=17394977144);
+ALTER TABLE ONLY public.base_sign_in_cookie_delivery_consumptions ALTER COLUMN consumed_at SET (pg_attver=17394977144);
+
+
+--
+-- Name: base_sign_in_cookie_delivery_consumptions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.base_sign_in_cookie_delivery_consumptions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: base_sign_in_cookie_delivery_consumptions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.base_sign_in_cookie_delivery_consumptions_id_seq OWNED BY public.base_sign_in_cookie_delivery_consumptions.id;
+
+
+--
+-- Name: base_sign_in_prior_revocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.base_sign_in_prior_revocations (
+    id bigint NOT NULL,
+    reservation_id bigint NOT NULL,
+    prior_root_session_id bigint NOT NULL
+);
+ALTER TABLE ONLY public.base_sign_in_prior_revocations ALTER COLUMN id SET (pg_attver=17191695496);
+ALTER TABLE ONLY public.base_sign_in_prior_revocations ALTER COLUMN reservation_id SET (pg_attver=17191695496);
+ALTER TABLE ONLY public.base_sign_in_prior_revocations ALTER COLUMN prior_root_session_id SET (pg_attver=17191695496);
+
+
+--
+-- Name: base_sign_in_prior_revocations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.base_sign_in_prior_revocations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: base_sign_in_prior_revocations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.base_sign_in_prior_revocations_id_seq OWNED BY public.base_sign_in_prior_revocations.id;
+
+
+--
+-- Name: base_sign_in_reservations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.base_sign_in_reservations (
+    id bigint NOT NULL,
+    public_id character varying(21) NOT NULL,
+    authorization_transaction_id bigint NOT NULL,
+    client_id character varying NOT NULL,
+    subject_ref character varying(21) NOT NULL,
+    browser_binding_digest character varying NOT NULL,
+    sender_thumbprint character varying NOT NULL,
+    authentication_evidence_id bigint NOT NULL,
+    state character varying NOT NULL,
+    deadline_at timestamp with time zone NOT NULL,
+    revision integer DEFAULT 0 NOT NULL,
+    created_at timestamp(6) with time zone NOT NULL,
+    updated_at timestamp(6) with time zone NOT NULL,
+    CONSTRAINT base_sign_in_reservation_revision CHECK ((revision >= 0)),
+    CONSTRAINT base_sign_in_reservation_state CHECK (((state)::text = ANY ((ARRAY['pending'::character varying, 'activated'::character varying, 'cancelled'::character varying, 'expired'::character varying])::text[])))
+);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN id SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN public_id SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN authorization_transaction_id SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN client_id SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN subject_ref SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN browser_binding_digest SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN sender_thumbprint SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN authentication_evidence_id SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN state SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN deadline_at SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN revision SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN created_at SET (pg_attver=17191607704);
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN updated_at SET (pg_attver=17191607704);
+
+
+--
+-- Name: base_sign_in_reservations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.base_sign_in_reservations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: base_sign_in_reservations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.base_sign_in_reservations_id_seq OWNED BY public.base_sign_in_reservations.id;
+
+
+--
 -- Name: client_auth_admission_binding_statuses; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1804,8 +2034,13 @@ CREATE TABLE public.client_sign_in_flows (
     authentication_method character varying,
     authentication_event_at timestamp(6) with time zone,
     authentication_context character varying,
+    auth_admission_binding_id bigint,
+    entry_method character varying DEFAULT 'legacy'::character varying NOT NULL,
+    step character varying DEFAULT 'legacy'::character varying NOT NULL,
+    step_version integer DEFAULT 0 NOT NULL,
     CONSTRAINT chk_app_sign_in_sequence_tickets_lifetime_order CHECK ((issued_at < expires_at)),
     CONSTRAINT chk_app_sign_in_sequence_tickets_retention_order CHECK ((discard_at <= purge_eligible_at)),
+    CONSTRAINT chk_client_sign_in_flow_auth_phase CHECK (((step_version >= 0) AND (((auth_admission_binding_id IS NULL) AND ((entry_method)::text = 'legacy'::text) AND ((step)::text = 'legacy'::text) AND (step_version = 0)) OR ((auth_admission_binding_id IS NOT NULL) AND ((entry_method)::text <> 'legacy'::text) AND ((step)::text <> 'legacy'::text))))),
     CONSTRAINT chk_client_sign_in_flows_pid CHECK ((char_length((public_id)::text) = 21)),
     CONSTRAINT chk_client_sign_in_flows_state_completed_at CHECK (((state_id = 100) = (completed_at IS NOT NULL))),
     CONSTRAINT client_local_authentication_context_valid CHECK (((authentication_context IS NULL) OR ((authentication_context)::text = ANY (ARRAY[('normal'::character varying)::text, ('standby'::character varying)::text])))),
@@ -4292,6 +4527,48 @@ ALTER SEQUENCE public.user_verifications_user_token_id_seq OWNED BY public.clien
 
 
 --
+-- Name: base_sign_in_activation_credentials id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_activation_credentials ALTER COLUMN id SET DEFAULT nextval('public.base_sign_in_activation_credentials_id_seq'::regclass);
+
+
+--
+-- Name: base_sign_in_activations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_activations ALTER COLUMN id SET DEFAULT nextval('public.base_sign_in_activations_id_seq'::regclass);
+
+
+--
+-- Name: base_sign_in_cookie_deliveries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_cookie_deliveries ALTER COLUMN id SET DEFAULT nextval('public.base_sign_in_cookie_deliveries_id_seq'::regclass);
+
+
+--
+-- Name: base_sign_in_cookie_delivery_consumptions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_cookie_delivery_consumptions ALTER COLUMN id SET DEFAULT nextval('public.base_sign_in_cookie_delivery_consumptions_id_seq'::regclass);
+
+
+--
+-- Name: base_sign_in_prior_revocations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_prior_revocations ALTER COLUMN id SET DEFAULT nextval('public.base_sign_in_prior_revocations_id_seq'::regclass);
+
+
+--
+-- Name: base_sign_in_reservations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_reservations ALTER COLUMN id SET DEFAULT nextval('public.base_sign_in_reservations_id_seq'::regclass);
+
+
+--
 -- Name: client_auth_admission_binding_statuses id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4837,6 +5114,54 @@ ALTER TABLE ONLY public.turnstile_replays ALTER COLUMN id SET DEFAULT nextval('p
 
 ALTER TABLE ONLY public.ar_internal_metadata
     ADD CONSTRAINT ar_internal_metadata_pkey PRIMARY KEY (key);
+
+
+--
+-- Name: base_sign_in_activation_credentials base_sign_in_activation_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_activation_credentials
+    ADD CONSTRAINT base_sign_in_activation_credentials_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: base_sign_in_activations base_sign_in_activations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_activations
+    ADD CONSTRAINT base_sign_in_activations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: base_sign_in_cookie_deliveries base_sign_in_cookie_deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_cookie_deliveries
+    ADD CONSTRAINT base_sign_in_cookie_deliveries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: base_sign_in_cookie_delivery_consumptions base_sign_in_cookie_delivery_consumptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_cookie_delivery_consumptions
+    ADD CONSTRAINT base_sign_in_cookie_delivery_consumptions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: base_sign_in_prior_revocations base_sign_in_prior_revocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_prior_revocations
+    ADD CONSTRAINT base_sign_in_prior_revocations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: base_sign_in_reservations base_sign_in_reservations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_reservations
+    ADD CONSTRAINT base_sign_in_reservations_pkey PRIMARY KEY (id);
 
 
 --
@@ -5773,6 +6098,10 @@ CREATE INDEX idx_client_session_limit_resolution_on_oidc_tx ON public.client_ses
 
 CREATE UNIQUE INDEX idx_client_signup_one_in_progress_per_admission ON public.client_sign_up_flows USING btree (auth_admission_binding_id) WHERE (status_id = ANY (ARRAY[(10)::bigint, (20)::bigint, (30)::bigint, (35)::bigint, (36)::bigint, (38)::bigint, (40)::bigint, (60)::bigint]));
 
+CREATE INDEX idx_client_sign_in_flow_auth_admission ON public.client_sign_in_flows USING btree (auth_admission_binding_id);
+
+CREATE UNIQUE INDEX idx_client_sign_in_one_active_per_admission ON public.client_sign_in_flows USING btree (auth_admission_binding_id) WHERE (state_id = ANY (ARRAY[(10)::bigint, (20)::bigint, (40)::bigint, (50)::bigint, (60)::bigint, (65)::bigint]));
+
 
 --
 -- Name: idx_client_step_up_audit_attempts_delivered; Type: INDEX; Schema: public; Owner: -
@@ -5989,6 +6318,13 @@ CREATE INDEX idx_on_actor_ref_session_ref_e19ee6ad85 ON public.client_telephone_
 --
 
 CREATE INDEX idx_on_actor_ref_session_ref_e256c5d4a6 ON public.client_totp_ceremony_transactions USING btree (actor_ref, session_ref);
+
+
+--
+-- Name: idx_on_authorization_transaction_id_94039c88f7; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_on_authorization_transaction_id_94039c88f7 ON public.base_sign_in_reservations USING btree (authorization_transaction_id);
 
 
 --
@@ -6216,6 +6552,13 @@ CREATE UNIQUE INDEX idx_on_stop_id_root_id_1e61df03be ON public.op_app_authority
 
 
 --
+-- Name: idx_on_subject_ref_state_deadline_at_4f0077ad74; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_on_subject_ref_state_deadline_at_4f0077ad74 ON public.base_sign_in_reservations USING btree (subject_ref, state, deadline_at);
+
+
+--
 -- Name: idx_on_transaction_id_b63311dbbc; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6255,6 +6598,90 @@ CREATE UNIQUE INDEX idx_op_app_consumed_jtis_scope ON public.op_consumed_jtis US
 --
 
 CREATE UNIQUE INDEX idx_op_app_inbound_event_receipts_identity ON public.op_inbound_event_receipts USING btree (event_id, issuer, realm, client_id);
+
+
+--
+-- Name: index_base_pending_prior_revocations; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_base_pending_prior_revocations ON public.base_sign_in_prior_revocations USING btree (reservation_id, prior_root_session_id);
+
+
+--
+-- Name: index_base_sign_in_activation_credentials_on_activation_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_base_sign_in_activation_credentials_on_activation_id ON public.base_sign_in_activation_credentials USING btree (activation_id);
+
+
+--
+-- Name: index_base_sign_in_activation_credentials_on_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_base_sign_in_activation_credentials_on_expires_at ON public.base_sign_in_activation_credentials USING btree (expires_at);
+
+
+--
+-- Name: index_base_sign_in_activations_on_completion_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_base_sign_in_activations_on_completion_id ON public.base_sign_in_activations USING btree (completion_id);
+
+
+--
+-- Name: index_base_sign_in_activations_on_reservation_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_base_sign_in_activations_on_reservation_id ON public.base_sign_in_activations USING btree (reservation_id);
+
+
+--
+-- Name: index_base_sign_in_activations_on_root_session_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_base_sign_in_activations_on_root_session_id ON public.base_sign_in_activations USING btree (root_session_id);
+
+
+--
+-- Name: index_base_sign_in_cookie_deliveries_on_activation_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_base_sign_in_cookie_deliveries_on_activation_id ON public.base_sign_in_cookie_deliveries USING btree (activation_id);
+
+
+--
+-- Name: index_base_sign_in_cookie_deliveries_on_locator_digest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_base_sign_in_cookie_deliveries_on_locator_digest ON public.base_sign_in_cookie_deliveries USING btree (locator_digest);
+
+
+--
+-- Name: index_base_sign_in_cookie_delivery_consumptions_on_delivery_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_base_sign_in_cookie_delivery_consumptions_on_delivery_id ON public.base_sign_in_cookie_delivery_consumptions USING btree (delivery_id);
+
+
+--
+-- Name: index_base_sign_in_prior_revocations_on_reservation_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_base_sign_in_prior_revocations_on_reservation_id ON public.base_sign_in_prior_revocations USING btree (reservation_id);
+
+
+--
+-- Name: index_base_sign_in_reservations_on_public_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_base_sign_in_reservations_on_public_id ON public.base_sign_in_reservations USING btree (public_id);
+
+
+--
+-- Name: index_base_sign_in_reservations_on_state_and_deadline_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_base_sign_in_reservations_on_state_and_deadline_at ON public.base_sign_in_reservations USING btree (state, deadline_at);
 
 
 --
@@ -7558,11 +7985,35 @@ ALTER TABLE ONLY public.op_app_grants
 
 
 --
+-- Name: base_sign_in_activations fk_rails_022ba3a03e; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_activations
+    ADD CONSTRAINT fk_rails_022ba3a03e FOREIGN KEY (root_session_id) REFERENCES public.client_tokens(id);
+
+
+--
+-- Name: base_sign_in_activation_credentials fk_rails_033cdbdc8e; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_activation_credentials
+    ADD CONSTRAINT fk_rails_033cdbdc8e FOREIGN KEY (activation_id) REFERENCES public.base_sign_in_activations(id);
+
+
+--
 -- Name: client_oidc_authorization_transactions fk_rails_033ead371e; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.client_oidc_authorization_transactions
     ADD CONSTRAINT fk_rails_033ead371e FOREIGN KEY (secret_sign_in_flow_id) REFERENCES public.client_sign_in_flows(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: base_sign_in_reservations fk_rails_0d442bd4b0; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_reservations
+    ADD CONSTRAINT fk_rails_0d442bd4b0 FOREIGN KEY (authorization_transaction_id) REFERENCES public.client_oidc_authorization_transactions(id);
 
 
 --
@@ -7611,6 +8062,15 @@ ALTER TABLE ONLY public.client_auth_ceremony_sessions
 
 ALTER TABLE ONLY public.client_sign_in_flows
     ADD CONSTRAINT fk_rails_270e4e1241 FOREIGN KEY (state_id) REFERENCES public.client_sign_in_flow_states(id) ON DELETE RESTRICT;
+
+
+--
+--
+-- Name: base_sign_in_cookie_deliveries fk_rails_2912622349; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_cookie_deliveries
+    ADD CONSTRAINT fk_rails_2912622349 FOREIGN KEY (activation_id) REFERENCES public.base_sign_in_activations(id);
 
 
 --
@@ -7723,6 +8183,14 @@ ALTER TABLE ONLY public.op_app_step_up_refresh_credentials
 
 ALTER TABLE ONLY public.client_step_up_sessions
     ADD CONSTRAINT fk_rails_64ec203fd3 FOREIGN KEY (user_token_id) REFERENCES public.client_tokens(id) ON DELETE CASCADE;
+
+
+--
+-- Name: base_sign_in_cookie_delivery_consumptions fk_rails_6e5bd049c9; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_cookie_delivery_consumptions
+    ADD CONSTRAINT fk_rails_6e5bd049c9 FOREIGN KEY (delivery_id) REFERENCES public.base_sign_in_cookie_deliveries(id);
 
 
 --
@@ -7903,11 +8371,27 @@ ALTER TABLE ONLY public.client_step_up_audit_outbox_attempts
 
 
 --
+-- Name: base_sign_in_activations fk_rails_ba110256cb; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_activations
+    ADD CONSTRAINT fk_rails_ba110256cb FOREIGN KEY (reservation_id) REFERENCES public.base_sign_in_reservations(id);
+
+
+--
 -- Name: client_sign_in_flows fk_rails_bd772deef1; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.client_sign_in_flows
     ADD CONSTRAINT fk_rails_bd772deef1 FOREIGN KEY (token_id) REFERENCES public.client_tokens(id) ON DELETE CASCADE;
+
+
+--
+-- Name: base_sign_in_prior_revocations fk_rails_bf285c9e14; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.base_sign_in_prior_revocations
+    ADD CONSTRAINT fk_rails_bf285c9e14 FOREIGN KEY (reservation_id) REFERENCES public.base_sign_in_reservations(id);
 
 
 --
@@ -8337,7 +8821,16 @@ ALTER TABLE ONLY public.client_settings_passkey_candidates
     ADD CONSTRAINT fk_rails_3fcc32528b FOREIGN KEY (enrollment_id) REFERENCES public.client_settings_passkey_enrollments(id) ON DELETE CASCADE;
 
 
+ALTER TABLE ONLY public.client_sign_in_flows
+    ADD CONSTRAINT fk_client_sign_in_flow_auth_admission FOREIGN KEY (auth_admission_binding_id) REFERENCES public.client_auth_admission_bindings(id);
+
+
 INSERT INTO "schema_migrations" (version) VALUES
+('20261130011402'),
+('20261130011401'),
+('20261130011400'),
+('20261130011300'),
+('20261130011200'),
 ('20261129100501'),
 ('20261129100500'),
 ('20261124120000'),

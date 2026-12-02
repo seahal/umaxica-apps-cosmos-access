@@ -13,6 +13,7 @@ class SignInFlowBindingCodec
   SURFACES = %w(app com org).freeze
   MAX_LENGTH = 768
   TTL = 15.minutes
+  AUTH_APP_PURPOSE = "auth_app_sign_flow_phase"
 
   Binding = Data.define(:kind, :surface, :flow_public_id, :phase, :generation, :expires_at)
 
@@ -20,6 +21,14 @@ class SignInFlowBindingCodec
 
   class << self
     public
+
+    def sign_auth_app_phase(payload)
+      Rails.application.message_verifier(VERIFIER_NAME).generate(payload, purpose: AUTH_APP_PURPOSE)
+    end
+
+    def verify_auth_app_phase(value)
+      Rails.application.message_verifier(VERIFIER_NAME).verified(value, purpose: AUTH_APP_PURPOSE)
+    end
 
     def encode(flow:, surface:, phase:)
       normalized_surface = checked_surface(surface)

@@ -17,13 +17,8 @@ module AppSignMethodAvailabilitySupport
   private
 
   def assert_registration_form_stopped(flag, intent:)
-    ceremony = Struct.new(:authorization_transaction_ref, :authentication_evidence_recorded?).new(
-      SecureRandom.uuid,
-      false,
-    )
-    authorization = Struct.new(:oidc_prompt).new("omitted")
-    binding = Struct.new(:authorization_transaction, :entry_intent).new(authorization, intent)
-    browser_session = { BaseFapiAuthAdmission::SESSION_KEY => SecureRandom.uuid }
+    binding, ceremony, = AuthAdmissionTestFactory.admit!(intent:)
+    browser_session = { BaseFapiAuthAdmission::SESSION_KEY => binding.entry_ref }
     page = AppSignInPageBindingValue.parameters(browser_session)
     Flipper.disable(flag)
     @controller.stub(:registration_auth_session, ceremony) do
@@ -81,11 +76,8 @@ class AppPasskeyLoginAvailabilityTest < ActionController::TestCase
   tests Auth::App::Sign::In::PasskeysController
 
   test "passkey login refuses a fresh form when App sign-in is stopped" do
-    browser_session = { BaseFapiAuthAdmission::SESSION_KEY => SecureRandom.uuid }
-    authorization = Struct.new(:oidc_prompt).new("omitted")
-    binding = Struct.new(:authorization_transaction, :entry_intent, :admitted_auth_ceremony_session_id)
-      .new(authorization, "sign_in", SecureRandom.uuid)
-    ceremony = Struct.new(:status_id).new(AuthCeremonySession::STATUS_ADMITTED)
+    binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_in")
+    browser_session = { BaseFapiAuthAdmission::SESSION_KEY => binding.entry_ref }
     Flipper.disable(:sign_in_available_app)
     @controller.stub(:current_fapi_admission, binding) do
       ClientAuthCeremonySession.stub(:find, ceremony) do

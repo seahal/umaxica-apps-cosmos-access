@@ -377,7 +377,9 @@ module Authentication
       payload = { "sub" => "123", "sid" => "sess_1", "scope" => "domain:client", "jti" => "current-jti" }
       FakeTokenScope.token_oidc_jti = "current-jti"
       FakeTokenScope.token_device_session_id = 42
-      FakeTokenScope.token_device_session = Struct.new(:subject_public_id, :public_id, :dpop_jkt, :status_id, :revoked_at)
+      FakeTokenScope.token_device_session = Struct.new(
+        :subject_public_id, :public_id, :dpop_jkt, :status_id, :revoked_at,
+      )
         .new(999, "session_1", nil, DeviceSessionable::STATUS_ACTIVE, nil)
 
       AuthenticationToken.stub(:decode, payload) do

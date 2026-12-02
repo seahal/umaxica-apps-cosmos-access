@@ -97,6 +97,38 @@ class Auth::App::Verification::Registration::EmailsControllerTest < ActionContro
     end
   end
 
+  test "first email enrollment redelivery allows three resends and refuses the next request" do
+    peer = EnrollmentPeer.new
+    ClientAuthApiClient.stub(:new, -> { peer }) do
+      post :create, params: { attempt_ref: peer.reference, email: "resend@example.test" }
+    end
+    transaction = ClientEmailCeremonyTransaction.find_by!(
+      transaction_id: session.dig(
+        Auth::App::Verification::Registration::EmailsController::STATE, "transaction",
+      ),
+    )
+    issued_at = transaction.otp_issued_at
+
+    1.upto(ContactOtpTimingValue::RESEND_LIMIT) do |resend_number|
+      ClientEmailCeremonyTransaction.stub(
+        :database_now, issued_at + (ContactOtpTimingValue::SEND_COOLDOWN * resend_number),
+      ) do
+        post :redeliver, params: { attempt_ref: peer.reference, ri: "jp" }
+      end
+
+      assert_response :see_other
+      assert_equal resend_number, transaction.reload.otp_resend_count
+    end
+
+    assert_no_enqueued_jobs do
+      post :redeliver, params: { attempt_ref: peer.reference, ri: "jp" }
+    end
+    assert_response :unprocessable_content
+    assert_select "p[role=alert]", text: I18n.t("otp.resend.limit_reached")
+    assert_select "form[action=?]", auth_app_verification_registration_email_cancellation_path(ri: "jp")
+    assert_equal ContactOtpTimingValue::RESEND_LIMIT, transaction.reload.otp_resend_count
+  end
+
   { immediately_before: -1, at: 0, immediately_after: 1 }.each do |boundary, offset|
     test "first email enrollment proof #{boundary} ten-minute expiry uses the nearest microsecond" do
       now = ClientEmailCeremonyTransaction.database_now
@@ -143,5 +175,61 @@ class Auth::App::Verification::Registration::EmailsControllerTest < ActionContro
     patch :update, params: { otp_code: "000000" }
 
     assert_response :forbidden
+  end
+
+  test "registration cancellation route keeps the App endpoint contract" do
+    route = Rails.application.routes.recognize_path(
+      "https://#{ENV.fetch("PUBLIC_AUTH_SERVICE_URL")}/verification/registration/email/cancellation", method: :post,
+    )
+
+    assert_equal "auth/app/verification/registration/emails", route.fetch(:controller)
+    assert_equal "cancel", route.fetch(:action)
+
+    redelivery_route = Rails.application.routes.recognize_path(
+      "https://#{ENV.fetch("PUBLIC_AUTH_SERVICE_URL")}/verification/registration/email/redelivery", method: :post,
+    )
+
+    assert_equal "auth/app/verification/registration/emails", redelivery_route.fetch(:controller)
+    assert_equal "redeliver", redelivery_route.fetch(:action)
+  end
+
+  test "cancellation after the code is sent drops browser state and returns an RP error" do
+    peer = EnrollmentPeer.new
+    ClientAuthApiClient.stub(:new, -> { peer }) do
+      post :create, params: { attempt_ref: peer.reference, email: "first@example.test" }
+    end
+    get :edit, params: { ri: "jp" }
+
+    assert_select "form[action=?]", auth_app_verification_registration_email_cancellation_path(ri: "jp")
+    post :cancel, params: { ri: "jp" }
+
+    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/email/completion?" \
+                         "error=access_denied&ri=jp", status: :see_other
+    assert_nil session[Auth::App::Verification::Registration::EmailsController::STATE]
+    patch :update, params: { otp_code: "000000" }
+
+    assert_response :forbidden
+  end
+
+  test "cancellation from the admission page posts its reference and returns an RP error" do
+    reference = SecureRandom.urlsafe_base64(32)
+    get :new, params: { attempt_ref: reference, ri: "us" }
+
+    assert_select "form[action=?]", auth_app_verification_registration_email_cancellation_path(ri: "us") do
+      assert_select "input[name=attempt_ref][value=?]", reference
+    end
+    post :cancel, params: { attempt_ref: reference, ri: "us" }
+
+    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/email/completion?" \
+                         "error=access_denied&ri=us", status: :see_other
+  end
+
+  test "cancellation without browser state refuses a missing or malformed attempt reference" do
+    post :cancel
+
+    assert_response :bad_request
+    post :cancel, params: { attempt_ref: "short" }
+
+    assert_response :bad_request
   end
 end

@@ -14,10 +14,10 @@ module Auth
 
       prepend_before_action :apply_default_no_store
       before_action :apply_auth_passkey_script_free_policy
-      before_action :load_step_up_passkey_ceremony
       rescue_from Webauthn::ChallengeStore::ChallengeError, JSON::ParserError,
                   IdentityStepUpCeremonyContract::Error, ActionController::ParameterMissing,
                   with: :refuse_step_up_passkey
+      rescue_from RateLimit::CounterUnavailable, with: :rate_limit_unavailable
 
       ensure_fqdn_gate_first!
       rate_limit(
@@ -30,6 +30,7 @@ module Auth
         only: %i(show email totp cancel),
         store: required_rate_limit_store, with: -> { head :too_many_requests },
       )
+      before_action :load_step_up_passkey_ceremony
       before_action :require_auth_passkey_authenticity_token!,
                     if: -> { action_name.in?(%w(options create)) }
       after_action :allow_auth_passkey_module_script, only: :show, if: :passkey_step_up_available?
@@ -59,6 +60,8 @@ module Auth
         render_step_up_email_code(contact_ref:)
       rescue BaseStepUpEmail::CoolingDown
         render_step_up_email_code(contact_ref:, status: :too_many_requests, resend_wait: true)
+      rescue BaseStepUpEmail::ResendLimitReached
+        render_step_up_email_code(contact_ref:, status: :unprocessable_content, resend_limit_reached: true)
       rescue BaseStepUpEmail::Unavailable
         head :service_unavailable
       rescue BaseStepUpEmail::Refused, ActiveRecord::RecordNotFound
@@ -122,15 +125,24 @@ module Auth
         @step_up_ceremony&.allowed_methods_array&.include?("passkey")
       end
 
+      def rate_limit_unavailable = head :service_unavailable
+
       def email_step_up_allowed? = @step_up_ceremony.allowed_methods_array.include?("email_otp")
 
       def totp_step_up_allowed? = @step_up_ceremony.allowed_methods_array.include?("totp")
 
       def step_up_contact_ref?(contact_ref) = contact_ref.is_a?(String) && contact_ref.bytesize == 21
 
-      def render_step_up_email_code(contact_ref:, status: :ok, invalid_code: false, resend_wait: false)
+      def render_step_up_email_code(contact_ref:, status: :ok, invalid_code: false, resend_wait: false,
+                                    resend_limit_reached: false)
         render "auth/shared/step_up_email", layout: false, status:,
-                                            locals: { choices: nil, contact_ref:, invalid_code:, resend_wait: }
+                                            locals: {
+                                              choices: nil,
+                                              contact_ref:,
+                                              invalid_code:,
+                                              resend_wait:,
+                                              resend_limit_reached:,
+                                            }
       end
     end
   end

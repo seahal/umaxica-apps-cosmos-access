@@ -256,3 +256,34 @@ Decision:
   Cancellation with such a root still cancels and leaves the root untouched.
 - This does not change cookie attributes, cooldown, the waiting-slot rules or the establishment
   point.
+
+## Base App and Org pending reservation amendment (2026-11-30)
+
+The owner approved a separate pending reservation for Base App and Org sign-in. Visa holds
+the subject admission lock when counting both non-expired reservations and active roots.
+The limits for the coordinated path are two for App and one for Org. A reservation carries
+the earlier deadline of the original sign-in curfew and its applicable shorter bounds.
+It creates no Visa root, browser session cookie, ordinary authorization code or grant.
+
+The same Visa writer decides activation, cancellation and expiry. It verifies the current
+bound authentication evidence before activation. After Visa activation, Base owns its
+local session issuance. An authenticated Base expiry tombstone can authorize revocation
+of only the root that Visa activated for the reservation. An unknown or unavailable Base
+disposition is insufficient to revoke it. Keep the coordinated availability flag closed
+until the full credential delivery and Base recovery flow is verified in both realms.
+
+Activation writes the ordinary OIDC grant and short-lived encrypted recovery material with
+the root and activation receipt. Authenticated retries name the same activation and grant.
+After Base confirms its local commit, Visa can issue a browser delivery locator until the
+immutable deadline. The original Visa browser proves its admission on a CSRF-protected POST
+and consumes delivery once. The consumption record and transition references remain after
+credential material expires. A committed disposition excludes compensation even when the
+delivery window has expired.
+
+## Org OIDC ordinary session cap amendment (2026-12-01)
+
+Regular Visa Org OIDC result finalization enforces the operator's two ordinary-session limit under
+the Org subject advisory lock. At the limit, a new ordinary session is refused; it does not stop an
+existing root or create a new resolution record. Reauthentication that replaces the current browser
+root does not add another session. The separately coordinated Base Org pending-reservation path
+retains its approved capacity of one.

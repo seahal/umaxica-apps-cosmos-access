@@ -3,21 +3,18 @@
 # Pure request presentation context. The includer explicitly registers its callbacks and
 # supplies request, params and redirect_to. No persisted Preference or actor is loaded.
 module VisaBrowserRequestContext
+  extend ActiveSupport::Concern
+
+  include ::DisplaySnapshotPresentation
+
   private
 
-  def with_visa_request_locale
-    requested = params[:lx]
-    locale =
-      case requested
-      when String
-        case requested.downcase
-        when "en" then :en
-        when "ja" then :ja
-        else I18n.default_locale
-        end
-      else I18n.default_locale
-      end
-    I18n.with_locale(locale) { yield }
+  def with_visa_request_locale(&)
+    with_display_snapshot_presentation(&)
+  end
+
+  def display_snapshot_realm
+    self.class.base_admission_surface_name
   end
 
   def normalize_visa_browser_region!
@@ -33,7 +30,7 @@ module VisaBrowserRequestContext
     else
       return unless request.get? || request.head? || params[:ri].present?
 
-      query["ri"] = RequestContextContract.default_region
+      query["ri"] = display_snapshot_values.fetch("region")
     end
     target = "#{request.path}?#{query.to_query}"
     redirect_to(target, allow_other_host: false, status: (request.get? || request.head?) ? :found : :see_other)

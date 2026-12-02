@@ -81,6 +81,15 @@ class OpAuthorityStopCommitter
       ).call
     end
 
+    # A Base expiry receipt can terminate only the root created by its activation.
+    def stop_expired_base_activation(root:, principal_public_id:, authority_evidence_ref:)
+      new(
+        realm: realm_for_root(root), cause: "revoke_others", scope: "root", principal_public_id:,
+        authority_evidence_ref:, roots: [root], idempotency_key: "base-sign-in-expired:#{root.public_id}",
+        exact_root: true,
+      ).call
+    end
+
     # One grant (refresh family) only; its root is kept (`grant` scope).
     def stop_grant(grant:, cause:, principal_public_id:, authority_evidence_ref:)
       new(
@@ -112,7 +121,7 @@ class OpAuthorityStopCommitter
   end
 
   def initialize(realm:, cause:, scope:, principal_public_id:, authority_evidence_ref:, idempotency_key:,
-                 roots: [], grant: nil, cutoff_epoch: nil, require_current: false)
+                 roots: [], grant: nil, cutoff_epoch: nil, require_current: false, exact_root: false)
     @realm = realm.to_s
     @config = REALMS.fetch(@realm)
     @cause = cause.to_s
@@ -124,6 +133,7 @@ class OpAuthorityStopCommitter
     @grant = grant
     @cutoff_epoch = cutoff_epoch
     @require_current = require_current
+    @exact_root = exact_root
     validate!
   end
 
@@ -301,24 +311,38 @@ class OpAuthorityStopCommitter
   def lock_root_chain(root, now)
     device = config.fetch(:device).lock.find(root.device_session_id)
     locked_root = config.fetch(:root).lock.find(root.id)
-    if @require_current && !(device.usable? && device.current_refresh_token_id == locked_root.id &&
-          device.subject_public_id == principal_public_id && locked_root.subject_public_id == principal_public_id &&
-          locked_root.active_status?(now) && locked_root.rotated_at.nil?)
-      return [nil, []]
-    end
+    validate_exact_root_subject!(device, locked_root) if @exact_root
+    return [nil, []] if @require_current && !current_root?(device, locked_root, now)
 
-    live = config.fetch(:grant).where(revoked_at: nil)
-    scope_rows = live.where(config.fetch(:root_key) => locked_root.id)
-    scope_rows = scope_rows.or(live.where(device_session_id: locked_root.device_session_id)) if
-      locked_root.device_session_id && cause != "rp_initiated_logout"
+    scope_rows = live_grants_for_root(locked_root)
     grants = scope_rows.order(:id).lock.to_a
     ActiveRecord::Associations::Preloader.new(
       records: grants,
       associations: config.fetch(:device_session_association),
     ).call if grants.any?
-    return [nil, []] if locked_root.revoked? && grants.empty?
+    return [nil, []] if locked_root.revoked? && grants.empty? && !@exact_root
 
     [locked_root, grants]
+  end
+
+  def validate_exact_root_subject!(device, root)
+    return if device.subject_public_id == principal_public_id && root.subject_public_id == principal_public_id
+
+    raise Refused, "activation expiry root subject changed"
+  end
+
+  def current_root?(device, root, now)
+    device.usable? && device.current_refresh_token_id == root.id &&
+      device.subject_public_id == principal_public_id && root.subject_public_id == principal_public_id &&
+      root.active_status?(now) && root.rotated_at.nil?
+  end
+
+  def live_grants_for_root(root)
+    live = config.fetch(:grant).where(revoked_at: nil)
+    matches = live.where(config.fetch(:root_key) => root.id)
+    return matches if !root.device_session_id || @exact_root || cause == "rp_initiated_logout"
+
+    matches.or(live.where(device_session_id: root.device_session_id))
   end
 
   def lock_grant_chain(target)

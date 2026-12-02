@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,23 +18,26 @@
         <p class="auth-app-description"><%= t("sign.app.registration.email.edit.code_instructions") %></p>
       </header>
       <div class="auth-app-body">
-        <% if flash[:notice] %>
-          <p role="status"><%= flash[:notice] %></p>
-        <% end %>
         <% if @error_message %>
           <p role="alert"><%= @error_message %></p>
         <% end %>
+        <% if @new_ceremony_path %>
+          <%= button_to t("otp.resend.start_new_ceremony"), @new_ceremony_path, method: :delete,
+                        class: "auth-app-link" %>
+        <% end %>
         <%# Use a session CSRF token because the buttons submit to POST and PATCH on the same path. %>
-        <%= form_with url: auth_app_sign_up_requirements_email_otp_path, method: :post, local: true,
+        <%= form_with url: auth_app_sign_up_requirements_email_otp_path(@sign_up_step_query), method: :post, local: true,
                       authenticity_token: form_authenticity_token, class: "auth-app-fields" do |form| %>
           <%= form.label :otp_code, "確認コード" %>
           <%= form.text_field :otp_code, required: true, inputmode: "numeric", autocomplete: "one-time-code" %>
           <%= render "auth/app/base_app_email_registrations/turnstile", action: "signup_email_otp" %>
           <%= form.button t("sign.app.authentication.email.edit.submit"),
                           name: "_method", value: "patch", class: "auth-app-primary" %>
-          <%= form.button t("otp.resend.button"), formnovalidate: true, class: "auth-app-link" %>
+          <% unless @new_ceremony_path %>
+            <%= form.button t("otp.resend.button"), formnovalidate: true, class: "auth-app-link" %>
+          <% end %>
         <% end %>
-        <%= render "auth/app/sign/cancel", path: auth_app_sign_up_requirements_email_otp_path, method: :delete %>
+        <%= render "auth/app/sign/cancel", path: auth_app_sign_up_requirements_email_otp_path(@sign_up_step_query), method: :delete %>
       </div>
     </div>
   </main>

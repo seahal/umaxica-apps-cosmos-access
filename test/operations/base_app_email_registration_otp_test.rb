@@ -39,10 +39,10 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
     initial_code = queued_signup_code
 
     assert_no_enqueued_jobs do
-      assert_raises(BaseAppEmailRegistrationOtpOperation::Refused) { otp.issue(destination:) }
+      assert_raises(EmailCeremonyOtp::ResendCoolingDown) { otp.issue(destination:) }
     end
 
-    initial.update_column(:updated_at, 31.seconds.ago)
+    initial.update_column(:otp_issued_at, 31.seconds.ago)
     replacement = nil
     assert_enqueued_jobs 1 do
       replacement = otp.issue(destination:)
@@ -70,12 +70,40 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
     assert_equal initial.otp_expires_at, replacement.otp_expires_at
   end
 
+  test "sign-up permits three resends at the cooldown boundary and refuses the fourth" do
+    destination = "signup-resend-#{SecureRandom.hex(8)}@example.test"
+    _binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
+    otp = BaseAppEmailRegistrationOtpOperation.new(ceremony:)
+    transaction = otp.issue(destination:)
+    issued_at = transaction.otp_issued_at
+
+    1.upto(ContactOtpTimingValue::RESEND_LIMIT) do |resend_number|
+      decision_time = issued_at + (ContactOtpTimingValue::SEND_COOLDOWN * resend_number)
+
+      ClientEmailCeremonyTransaction.stub(:database_now, decision_time) do
+        assert_equal transaction, otp.issue(destination:)
+      end
+
+      assert_equal resend_number, transaction.reload.otp_resend_count
+      assert_equal decision_time, transaction.otp_issued_at
+    end
+
+    assert_no_enqueued_jobs do
+      ClientEmailCeremonyTransaction.stub(
+        :database_now, issued_at + (ContactOtpTimingValue::SEND_COOLDOWN * (ContactOtpTimingValue::RESEND_LIMIT + 1)),
+      ) do
+        assert_raises(EmailCeremonyOtp::ResendLimitReached) { otp.issue(destination:) }
+      end
+    end
+    assert_equal ContactOtpTimingValue::RESEND_LIMIT, transaction.reload.otp_resend_count
+  end
+
   test "the queued mailer delivers only the current generation to the test transport" do
     destination = "signup-#{SecureRandom.hex(8)}@example.test"
     _binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
     otp = BaseAppEmailRegistrationOtpOperation.new(ceremony:)
     initial = otp.issue(destination:)
-    initial.update_column(:updated_at, 31.seconds.ago)
+    initial.update_column(:otp_issued_at, 31.seconds.ago)
     otp.issue(destination:)
 
     Email::App::OtpMailer.stub(:delivery_method, :test) do
@@ -91,7 +119,7 @@ class BaseAppEmailRegistrationOtpTest < ActiveSupport::TestCase
     destination = "signup-#{SecureRandom.hex(8)}@example.test"
     _binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
     otp = BaseAppEmailRegistrationOtpOperation.new(ceremony:)
-    otp.issue(destination:).update_column(:updated_at, 31.seconds.ago)
+    otp.issue(destination:).update_column(:otp_issued_at, 31.seconds.ago)
     ceremony.cancel!
 
     assert_no_enqueued_jobs do

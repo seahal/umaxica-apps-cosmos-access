@@ -70,7 +70,11 @@ module Auth
                 selected_identity_key = "app:#{identity&.subject_ref || 0}"
               end
 
-              challenge_id, options = issue_challenge!(admission, selected_identity_key:)
+              challenge_id, options, flow = issue_challenge!(admission, selected_identity_key:)
+              if flow
+                response.set_header("X-Auth-Flow-Binding", SignFlowBindingCodec.encode(flow))
+              end
+
               render json: { challenge_id:, options: }
             rescue AuthCeremonySession::InvalidTransition, BaseAuthAdmissionCoordinator::Denied,
                    ActiveRecord::RecordNotFound, ArgumentError

@@ -1,0 +1,57 @@
+stateDiagram-v2
+    %% Auth App local ceremony. These edges do not issue a Visa session.
+    %% Entry / toggle refuse once a Flow exists, even after terminal transition.
+    %% Read phase mismatch has no edge. Signed owned unsafe mismatch halts.
+    state "ClientSignInFlow" as SignIn {
+        [*] --> InPrimary: claim_sign_in_method!
+        state "PRIMARY_PENDING" as InPrimary
+        state "COMPLETED" as InComplete
+        state "HALTED" as InHalted
+        state "CANCELLED" as InCancelled
+        state "EXPIRED" as InExpired
+        InPrimary --> InPrimary: renew_auth_phase!
+        InPrimary --> InPrimary: retry owned Secret with a new generation
+        InPrimary --> InComplete: complete_sign_in! and record ceremony evidence
+        InPrimary --> InHalted: halt_sign_in!
+        InPrimary --> InCancelled: cancel_sign_in! and cancel parent
+        InPrimary --> InExpired: expire_sign_in!
+    }
+    state "ClientSignUpFlow" as SignUp {
+        [*] --> UpStarted
+        state "STARTED" as UpStarted
+        state "SOCIAL_CALLBACK_PENDING" as UpSocial
+        state "CONTACT_PENDING" as UpContact
+        state "SOCIAL_CALLBACK_PENDING" as UpSocial
+        state "CONTACT_VERIFIED" as UpVerified
+        state "GUARDRAIL_PENDING" as UpGuard
+        state "CHECKPOINT_PENDING" as UpCheckpoint
+        state "FINALIZING" as UpFinal
+        state "COMPLETED" as UpComplete
+        state "HALTED" as UpHalted
+        state "CANCELLED" as UpCancelled
+        UpStarted --> UpSocial: verified Google or Apple callback
+        UpSocial --> UpVerified: confirm social identity
+        UpSocial --> UpHalted: halt_sign_up!
+        UpSocial --> UpCancelled: consume candidate and cancel parent
+        UpStarted --> UpContact: claim_contact_sign_up! via advance_sign_up_to_contact!
+        UpStarted --> UpSocial: start_sign_up_social_callback!
+        UpContact --> UpContact: renew_auth_contact_phase!
+        UpContact --> UpVerified: verify_sign_up_contact!
+        UpSocial --> UpVerified: verify_sign_up_contact!
+        UpVerified --> UpGuard: advance_auth_registration_to_requirements!
+        UpGuard --> UpCheckpoint: complete_auth_registration!
+        UpCheckpoint --> UpFinal: begin_sign_up_finalization!
+        UpFinal --> UpComplete: complete_sign_up!
+        note right of UpComplete
+            New registration records evidence and hands off to Visa.
+            Existing-account refusal opens Sign In without evidence.
+        end note
+        UpContact --> UpHalted: halt_sign_up!
+        UpSocial --> UpHalted: halt_sign_up!
+        UpVerified --> UpHalted: halt_sign_up!
+        UpGuard --> UpHalted: halt_sign_up!
+        UpContact --> UpCancelled: cancel_sign_up! and cancel parent
+        UpSocial --> UpCancelled: cancel_sign_up! and cancel parent
+        UpVerified --> UpCancelled: cancel_sign_up! and cancel parent
+        UpGuard --> UpCancelled: cancel_sign_up! and cancel parent
+    }

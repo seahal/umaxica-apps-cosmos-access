@@ -1,8 +1,7 @@
 # Sign-Up to Sign-In Transition (2026-11-20)
 
-Owner: Access (`auth`) with Governance (registration). Status: **pending** (owner, 2026-11-20). The
-owner wants to follow an external implementation guideline for how sign-up should lead into sign-in,
-if one exists, before changing anything.
+Owner: Access (`auth`) with Governance (registration). Status: **decided** (owner, 2026-11-30;
+recorded in `adr/sign-up-finalization-in-auth.md`).
 
 ## Current behaviour and decisions
 
@@ -65,3 +64,20 @@ This option remains a proposal. No implementation is requested.
 
 Find an external implementation guideline for the sign-up-to-sign-in transition (OWASP, OpenID
 Foundation guidance for `prompt=create`, platform guidance), then let the owner choose.
+
+## Resolution (2026-11-30)
+
+Owner decision recorded in `adr/sign-up-finalization-in-auth.md` ("Unified automatic sign-in
+handoff and three-layer step binding for App registration"):
+
+- All four App sign-up paths (email, telephone, Google, and Apple) complete directly into
+  automatic sign-in via the same shared authentication-evidence and OIDC handoff component used by
+  Sign In (`record_authentication_evidence!` → `auth_app_sign_oidc_handoff_path` → Visa
+  `/oidc/result` → `AuthenticationBase#log_in`).
+- Governance returns `sub` and the authentication epoch (`aep` in H2 for email/Google/Apple;
+  `authentication_epoch` in `registration_credential` for telephone).
+- Existing-account responses (`sign_in_instead`) continue to redirect to ordinary sign-in without
+  recording authentication evidence.
+- Before implementing the Rails changes, align all four App sign-up paths on three-layer step
+  binding (database-backed state machine, Rails session, and `?ceremony=...` GET parameter page
+  binding).

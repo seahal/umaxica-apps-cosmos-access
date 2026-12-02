@@ -1,6 +1,9 @@
 # APP Email sign-in OTP mail is never produced
 
-Status: Proposed on 2026-11-25. Not accepted for implementation.
+Status: Structured suppression logging implemented and database-verified on 2026-12-01. The
+requested regression group passed against the disposable PostgreSQL test cluster (141 runs, 3,430
+assertions). This verifies the observability fix; it does not claim that every historical local
+delivery failure was reproduced.
 
 ## Symptom
 
@@ -44,3 +47,9 @@ started dev server, so an earlier OTP went to SMTP. Restarting `bin/dev` under a
 - A suppressed delivery is observable (a structured log event without the code or address), per
   `generic/no-silent-fallback.mdc`.
 - A regression test covers issue → enqueue → delivery of the sign-in OTP mail.
+
+## Implementation
+
+The issue-to-delivery verifier mismatch and silent suppression paths now emit safe structured
+reason-code events. Regression coverage verifies delivery suppression without including the
+address, code, token, or other PII.

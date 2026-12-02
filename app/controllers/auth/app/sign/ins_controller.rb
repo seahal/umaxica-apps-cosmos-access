@@ -20,6 +20,10 @@ module Auth
 
           binding = current_fapi_admission
           return render_app_sign_in_ended unless binding
+
+          registration_entry = binding.registration_sign_in_entry?(session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY])
+          return render_app_sign_in_ended if binding.sign_method_started? && !registration_entry
+
           return render_invalid unless admission_intent(binding) == "sign_in" ||
             session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY] == binding.entry_ref
 

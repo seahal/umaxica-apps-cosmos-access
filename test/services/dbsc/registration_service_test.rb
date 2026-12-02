@@ -7,7 +7,10 @@ require "test_helper"
 class DbscRegistrationServiceTest < ActiveSupport::TestCase
   test "sets user token to active dbsc state" do
     token = client_token
-    token.dbsc_challenges.create!(purpose: "registration", challenge: "challenge-1", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: OpenSSL::Digest::SHA256.hexdigest("challenge-1"),
+      expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+    )
     private_key = OpenSSL::PKey::EC.generate("prime256v1")
     public_jwk = JWT::JWK.new(private_key).export
 
@@ -31,7 +34,10 @@ class DbscRegistrationServiceTest < ActiveSupport::TestCase
 
   test "returns challenge_expired when the registration challenge expired" do
     token = client_token
-    token.dbsc_challenges.create!(purpose: "registration", challenge: "old-challenge", expires_at: 5.minutes.ago)
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: OpenSSL::Digest::SHA256.hexdigest("old-challenge"),
+      expires_at: 5.minutes.ago,
+    )
     private_key = OpenSSL::PKey::EC.generate("prime256v1")
     public_jwk = JWT::JWK.new(private_key).export
 
@@ -64,7 +70,10 @@ class DbscRegistrationServiceTest < ActiveSupport::TestCase
 
   test "rejects registration proof with mismatched audience" do
     token = client_token
-    token.dbsc_challenges.create!(purpose: "registration", challenge: "aud-challenge", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: OpenSSL::Digest::SHA256.hexdigest("aud-challenge"),
+      expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+    )
     private_key = OpenSSL::PKey::EC.generate("prime256v1")
     public_jwk = JWT::JWK.new(private_key).export
 
@@ -86,7 +95,10 @@ class DbscRegistrationServiceTest < ActiveSupport::TestCase
 
   test "does not mutate state when the proof envelope is valid but its signature is invalid" do
     token = client_token
-    token.dbsc_challenges.create!(purpose: "registration", challenge: "signature-challenge", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: OpenSSL::Digest::SHA256.hexdigest("signature-challenge"),
+      expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+    )
     verification_key = OpenSSL::PKey::EC.generate("prime256v1")
     signing_key = OpenSSL::PKey::EC.generate("prime256v1")
     public_jwk = JWT::JWK.new(verification_key).export
@@ -120,7 +132,10 @@ class DbscRegistrationServiceTest < ActiveSupport::TestCase
   # kept because either one alone would leave the invariant implicit.
   test "refuses to bind a session to a symmetric registration JWK" do
     token = client_token
-    token.dbsc_challenges.create!(purpose: "registration", challenge: "oct-challenge", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: OpenSSL::Digest::SHA256.hexdigest("oct-challenge"),
+      expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+    )
     shared_secret = "attacker-known-secret"
 
     proof = JWT.encode(
@@ -152,7 +167,10 @@ class DbscRegistrationServiceTest < ActiveSupport::TestCase
       user_token_dbsc_status_id: ClientTokenDbscStatus::ACTIVE,
       dbsc_session_id: "bound-session", dbsc_public_key: JWT::JWK.new(bound_key).export,
     )
-    token.dbsc_challenges.create!(purpose: "registration", challenge: "replacement-challenge", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: OpenSSL::Digest::SHA256.hexdigest("replacement-challenge"),
+      expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+    )
     before = token.reload.attributes
     replacement_key = OpenSSL::PKey::EC.generate("prime256v1")
     proof = JWT.encode(
@@ -169,7 +187,10 @@ class DbscRegistrationServiceTest < ActiveSupport::TestCase
 
   test "a second registration after a successful one is refused and the first key stays bound" do
     token = client_token
-    token.dbsc_challenges.create!(purpose: "registration", challenge: "first-challenge", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+    token.dbsc_challenges.create!(
+      purpose: "registration", challenge: OpenSSL::Digest::SHA256.hexdigest("first-challenge"),
+      expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+    )
     first_key = OpenSSL::PKey::EC.generate("prime256v1")
     first_jwk = JWT::JWK.new(first_key).export
     first_proof = JWT.encode(
@@ -179,7 +200,10 @@ class DbscRegistrationServiceTest < ActiveSupport::TestCase
 
     assert DbscRegistrationService.call(record: token, proof: first_proof, session_id: "first-session")[:ok]
 
-    token.reload.dbsc_challenges.create!(purpose: "registration", challenge: "second-challenge", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+    token.reload.dbsc_challenges.create!(
+      purpose: "registration", challenge: OpenSSL::Digest::SHA256.hexdigest("second-challenge"),
+      expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+    )
     second_key = OpenSSL::PKey::EC.generate("prime256v1")
     second_proof = JWT.encode(
       { "jti" => "second-challenge", "aud" => "https://test.host/registration", "iat" => Time.current.to_i },

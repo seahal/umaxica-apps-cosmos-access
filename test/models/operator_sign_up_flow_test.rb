@@ -39,19 +39,13 @@ class FlowSignUpTest < ActiveSupport::TestCase
     assert_not @record.sign_up_cancelable?
   end
 
-  test "sign-up advancement refuses without Governance and preserves the existing flow" do
-    original = @record.reload.attributes
-    [
-      -> { @record.advance_sign_up_to_contact! },
-      -> { @record.advance_sign_up_to_credential! },
-      -> { @record.verify_sign_up_contact! },
-      -> { @record.start_sign_up_social_callback! },
-      -> { @record.begin_sign_up_finalization! },
-      -> { @record.complete_sign_up! },
-    ].each do |advance|
-      assert_raises(GovernanceLookupUnavailableError) { advance.call }
-      assert_equal original, @record.reload.attributes
-    end
+  # Sign-up finalization moved into Auth (adr/sign-up-finalization-in-auth.md): every accepted
+  # entry method is Auth-owned, so registration advances locally instead of asking Governance.
+  test "an Auth-owned registration advances to the contact phase without a Governance lookup" do
+    @record.advance_sign_up_to_contact!
+
+    assert_predicate @record.reload, :sign_up_contact_pending?
+    assert_includes ClientSignUpFlow::ENTRY_METHODS, @record.entry_method
   end
 
   test "discard_sign_up preserves the retention deadline" do

@@ -22,7 +22,9 @@ class OpStepUpPersistenceUniquenessTest < ActiveSupport::TestCase
           parent_model.create_transaction!(
             surface: surface, intent: "step_up", client_id: client_id,
             redirect_uri: "https://base.example.test/step-up/callback", response_type: "code", scope: "openid",
-            state: "context-#{number}", nonce: "nonce-#{number}", pkce: { code_challenge: "a" * 43, code_challenge_method: "S256" }, login_challenge: "#{surface}-challenge-#{number}",
+            state: "context-#{number}", nonce: "nonce-#{number}",
+            pkce: { code_challenge: "a" * 43, code_challenge_method: "S256" },
+            login_challenge: "#{surface}-challenge-#{number}",
             login_challenge_expires_at: now + 1.minute, expires_at: now + 15.minutes, now: now,
           )
         end
@@ -75,7 +77,9 @@ class OpStepUpPersistenceUniquenessTest < ActiveSupport::TestCase
           authorization = authorization_model.create_transaction!(
             surface: surface, intent: "step_up", client_id: client_id,
             redirect_uri: "https://base.example.test/step-up/callback", response_type: "code", scope: "openid",
-            state: "context-#{number}", nonce: "nonce-#{number}", pkce: { code_challenge: "a" * 43, code_challenge_method: "S256" }, login_challenge: "#{surface}-challenge-#{number}",
+            state: "context-#{number}", nonce: "nonce-#{number}",
+            pkce: { code_challenge: "a" * 43, code_challenge_method: "S256" },
+            login_challenge: "#{surface}-challenge-#{number}",
             login_challenge_expires_at: now + 1.minute, expires_at: now + 15.minutes, now: now,
           )
           context_model.create!(

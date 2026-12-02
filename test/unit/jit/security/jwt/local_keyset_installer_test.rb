@@ -58,7 +58,9 @@ module Jit
         test "Org Base public key pin survives local private-key setup" do
           JitSecurityJwtLocalKeysetInstaller.install!(store_path: @store_path)
           prefix = "OIDC_CLIENT_BASE_RP_ORG_WW"
-          keyset = JSON.parse(ENV.fetch("#{prefix}_PUBLIC_KEYSET"))
+          # The installer leaves ENV unset when credentials already pin this keyset, so read it
+          # through the same key source the installer consults.
+          keyset = JSON.parse(JitSecurityJwtKeySource.new.value("#{prefix}_PUBLIC_KEYSET"))
           alias_key = keyset.fetch("keys").first.merge("kid" => "fixture-governance-base-org-ww")
           keyset.fetch("keys") << alias_key
           pinned = JSON.generate(keyset)

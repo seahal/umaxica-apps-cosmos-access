@@ -1,0 +1,3 @@
+<% content_for :page_title, t("visa.app.sign.in.resolution.title") %>
+<%= render template: "visa/shared/base_sign_in_resolution",
+           locals: { pending:, choices:, resolution_path:, form_values:, error: } %>

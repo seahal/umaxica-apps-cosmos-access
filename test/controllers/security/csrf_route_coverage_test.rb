@@ -19,6 +19,7 @@ module Security
       %r{\A/oidc/session_status(?:\(\.:format\))?\z},
       %r{\A/oauth/token(?:\(\.:format\))?\z},
       %r{\A/oauth/revoke(?:\(\.:format\))?\z},
+      %r{\A/oauth/base_sign_in/(?:reservation|activation|cancellation|disposition)(?:\(\.:format\))?\z},
       # Apple Server Notifications: machine-to-machine from Apple, JWS-signature verified, no browser CSRF token.
       %r{\A/apple/notifications(?:\(\.:format\))?\z},
       # Server-to-server Base owner APIs and OP back-channel logout:

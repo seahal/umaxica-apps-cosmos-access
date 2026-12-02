@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -25,6 +25,8 @@
       <% end %>
       <%= submit_tag t("actions.continue"), class: "auth-app-primary" %>
     <% end %>
+    <%= render "auth/app/sign/cancel", path: auth_app_verification_registration_totp_cancellation_path(ri: params[:ri]),
+                                      method: :post, params: {} %>
   </div></main>
   <%= render "auth/app/sign/footer" %>
 </body>

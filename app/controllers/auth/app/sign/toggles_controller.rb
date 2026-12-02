@@ -60,6 +60,10 @@ module Auth
               end
 
               ceremony = ClientAuthCeremonySession.lock.find(current_binding.admitted_auth_ceremony_session_id)
+              if current_binding.sign_method_started?
+                raise BaseAuthAdmissionCoordinator::Denied.new("authentication started", code: "method_started")
+              end
+
               if current_contact_flow?(ceremony)
                 raise BaseAuthAdmissionCoordinator::Denied.new(
                   "authentication started",

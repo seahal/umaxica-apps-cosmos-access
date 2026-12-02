@@ -24,6 +24,7 @@ class TelephoneSignUpOtpDeliveryGuardTest < ActiveSupport::TestCase
     assert TelephoneSignUpOtpDeliveryGuard.call(binding:, destination:, code:) { delivered += 1 }
     assert_not TelephoneSignUpOtpDeliveryGuard.call(binding:, destination: "+819098765432", code:) { delivered += 1 }
 
+    transaction.update_column(:otp_issued_at, 31.seconds.ago)
     transaction.reissue_telephone_otp!
 
     assert_not TelephoneSignUpOtpDeliveryGuard.call(binding:, destination:, code:) { delivered += 1 }

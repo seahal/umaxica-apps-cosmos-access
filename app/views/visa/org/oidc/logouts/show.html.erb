@@ -7,6 +7,9 @@
                 method: :post,
                 local: true,
                 class: "ui-actions" do |form| %>
+    <% if @oidc_logout_confirmation_nonce %>
+      <%= hidden_field_tag :logout_confirmation_nonce, @oidc_logout_confirmation_nonce %>
+    <% end %>
     <%= form.submit t("sign.shared.sign_out.button"), class: "ui-button ui-button--danger" %>
     <% if @oidc_logout_cancel_label.present? %>
       <%= form.button @oidc_logout_cancel_label,

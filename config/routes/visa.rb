@@ -62,6 +62,12 @@ scope(module: :visa, as: :visa) do
         resource(:csp_violation_report, only: :create, path: "csp-violation-report")
 
         namespace(:oauth) do
+          namespace :base_sign_in do
+            resource :reservation, only: :create
+            resource :activation, only: %i(show create)
+            resource :cancellation, only: :create
+            resource :disposition, only: :create
+          end
           if surface_namespace == :app
             get "authorize/bootstrap", to: "authorizations#bootstrap", as: :authorization_bootstrap
           end
@@ -98,9 +104,9 @@ scope(module: :visa, as: :visa) do
 
         namespace :sign do
           namespace :in do
-            if surface_namespace == :app
-              resource :resolution, only: %i(show create destroy)
-            else
+            resource :resolution, only: %i(show create destroy)
+            resource :session_delivery, only: %i(show create) if %i(app org).include?(surface_namespace)
+            if surface_namespace == :org
               resource :limitation, only: %i(show update destroy),
                                     controller: "/visa/#{surface_namespace}/unavailable_ceremonies"
               post "limitation", to: "/visa/#{surface_namespace}/unavailable_ceremonies#update",

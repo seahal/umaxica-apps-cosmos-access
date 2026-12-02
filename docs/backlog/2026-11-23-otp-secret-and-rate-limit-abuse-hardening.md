@@ -1,6 +1,7 @@
 # OTP, Secret, OAuth Authorize, and Endpoint Rate-Limit Abuse Hardening
 
-Status: Open (recorded from read-only code audit on 2026-11-23). Owner: Access (`auth`, `visa`).
+Status: Requested remediation implemented and verified on 2026-12-01; broader findings remain
+open. Owner: Access (`auth`, `visa`).
 Baseline: `72009faeee9c67eb0c73d704cbfe77223377d6f9` plus working tree. Standards: OWASP ASVS 5.0
 (V2.4, V4.1, V16.5), NIST SP 800-63B-4 (§5.1.1, §5.1.3.2, §5.2.2). Related:
 [`2026-10-22-login-rate-limit-guarantees.md`](2026-10-22-login-rate-limit-guarantees.md),
@@ -129,3 +130,28 @@ controllers.
 - Unsolved Turnstile requests do not debit victim destination/identifier rate-limit buckets.
 - `Social::LinkStartsController` and the 7 uncovered endpoints enforce fail-closed rate limits
   before expensive DB or signing work.
+
+## Requested remediation status (2026-12-01)
+
+- Finding 1 is implemented: the anonymous OAuth authorize bucket is scoped to the browser/IP,
+  attacker-controlled key components are bounded and hashed, rate-limit layer/rule details are no
+  longer returned, and unsupported response formats receive the generic fallback.
+- The requested cancellation/cooldown fix in finding 2 is implemented: rebinding Step-Up Email
+  preserves its failure and issue-time facts. The remaining Step-Up delivery quotas and assurance
+  policy in that broader finding are still open.
+- Finding 3 is implemented with immutable OTP issue timestamps and cancellation-independent
+  cooldown checks.
+- The requested email-registration `update` throttle, post-Turnstile telephone destination budget,
+  telephone response timing, Step-Up rate-limit ordering/unavailable response, and secret verification
+  lock fix in finding 4 are implemented. The separate sign-in and secret-controller destination
+  budget ordering findings remain open.
+- The requested `Social::LinkStartsController` rate limit and unavailable-counter response in
+  finding 5 are implemented. The other listed endpoint families remain open.
+- OTP delivery suppression now emits a structured event containing only a reason code. Regression
+  tests cover the requested boundaries and log redaction.
+
+The requested OTP, rate-limit, secret verification and social-link regression group passed against
+the disposable PostgreSQL test cluster (141 runs, 3,430 assertions).
+
+The backlog remains open for the explicitly listed endpoint, quota, and assurance gaps outside the
+requested remediation set.

@@ -130,8 +130,11 @@ class Visa::App::Oidc::ResultsControllerTest < ActionDispatch::IntegrationTest
       challenge = root.dbsc_challenges.find_by!(purpose: "registration")
 
       assert_not_equal previous_challenge, challenge.challenge
-      assert_equal DbscHeaderSerializer.registration(path: "/dbsc/session", challenge: challenge.challenge),
-                   response.headers["Secure-Session-Registration"]
+      registration = response.headers.fetch("Secure-Session-Registration")
+      value = registration[/challenge="([^"]+)"/, 1]
+
+      assert_equal challenge.challenge, OpenSSL::Digest::SHA256.hexdigest(value)
+      assert_equal DbscHeaderSerializer.registration(path: "/dbsc/session", challenge: value), registration
       assert response.cookies.key?(AuthenticationCookieName.refresh)
       assert_not root.reload.binding_method_dbsc?
 

@@ -89,6 +89,8 @@ class RetentionPurgeJob < ApplicationJob
     realm = { OperatorToken => "org" }.fetch(klass)
     klass.where(purge_eligible_at: ..now).in_batches(of: batch_size) do |batch|
       ids = batch.pluck(:id)
+      reservation_roots = OpBaseOrgSignInActivation.where(root_session_id: ids).pluck(:root_session_id)
+      ids -= reservation_roots
       held = OpAuthorityStopPurger.release_roots!(realm:, root_ids: ids)
       klass.where(id: ids - held).delete_all
     end

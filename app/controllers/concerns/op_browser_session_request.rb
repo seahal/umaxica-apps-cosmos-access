@@ -93,7 +93,7 @@ module OpBrowserSessionRequest
     set_dbsc_cookie!(secret, expires_at: expires_at)
   end
 
-  def issue_dbsc_challenge_for!(root, purpose:)
+  def issue_dbsc_challenge_for!(root, purpose:, challenge_digest: nil)
     ActiveRecord::Base.connected_to(role: :writing) do
       root.with_lock do
         next if root.binding_method_dbsc? != (purpose == "renewal")
@@ -101,7 +101,10 @@ module OpBrowserSessionRequest
         challenge = root.dbsc_challenges.find_or_initialize_by(purpose: purpose)
         next challenge if purpose == "renewal" && challenge.persisted? && Time.current < challenge.expires_at
 
-        challenge.update!(challenge: SecureRandom.urlsafe_base64(32), expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+        challenge.update!(
+          challenge: challenge_digest || SecureRandom.urlsafe_base64(32),
+          expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
+        )
         challenge
       end
     end
@@ -111,10 +114,12 @@ module OpBrowserSessionRequest
     return unless root
     return if root.binding_method_dbsc?
 
-    registration = issue_dbsc_challenge_for!(root, purpose: "registration")
+    challenge = "#{root.public_id}.#{SecureRandom.urlsafe_base64(32)}"
+    registration = issue_dbsc_challenge_for!(
+      root, purpose: "registration", challenge_digest: DbscProofVerifier.registration_challenge_digest(challenge),
+    )
     return unless registration && Time.current < registration.expires_at
 
-    challenge = registration.challenge
     value = DbscHeaderSerializer.registration(path: token_dbsc_path, challenge: challenge)
     response.set_header(AuthIoKeys::Headers::DBSC_REGISTRATION, value)
     response.set_header(AuthIoKeys::Headers::SECURE_DBSC_REGISTRATION, value)
@@ -124,6 +129,18 @@ module OpBrowserSessionRequest
     return if public_id.blank?
 
     token_class.find_by(public_id: public_id)
+  end
+
+  def token_from_refresh_cookie
+    parsed = token_class.parse_refresh_token(cookies[AuthenticationCookieName.refresh].to_s)
+    return unless parsed
+
+    public_id, verifier = parsed
+    root = find_refresh_token_record(public_id)
+    return unless root&.refresh_token_digest_matches?(verifier) && root.active_status?
+
+    device = root.device_session_record
+    root if device.usable? && device.current_refresh_token_id == root.id
   end
 
   def refresh_access_token(secret)
@@ -148,6 +165,7 @@ module OpBrowserSessionRequest
     end
     install_browser_refresh_cookies(result, credentials)
     issue_dbsc_registration_header_for(result.token)
+    @browser_refresh_root_ids = [result.previous_token.public_id, result.token.public_id]
     credentials
   rescue RefreshRefused => e
     OpAuthorityStopCommitter.stop_root(
@@ -222,7 +240,7 @@ module OpBrowserSessionRequest
 
   def valid_dbsc_cookie?(root)
     credential = root.dbsc_credential
-    secret = cookies[AuthenticationCookieName.dbsc]
+    secret = BrowserCredentialCookie.read(cookies, AuthenticationCookieName.dbsc)
     return false unless credential && secret.present? && Time.current < credential.expires_at
 
     secure_browser_value?(credential.secret_digest, SHA3::Digest::SHA3_384.digest(secret))

@@ -4,12 +4,23 @@ module Auth
   module App
     module Social
       class LinkStartsController < ::ApplicationController
+        include ::RateLimit
+
         AUTHENTICATION_MODE = :open
         BROWSER_FLOW_BINDING_KEY = :browser_flow_binding_secret
         FLOW_ID = /\A[A-Za-z0-9_-]{21}\z/
 
         before_action :protect_link_response
         before_action :verify_link_origin, only: :create
+
+        rate_limit(
+          to: RateLimitProfiles.interactive_post_ip.to, within: RateLimitProfiles.interactive_post_ip.within,
+          by: -> { request.remote_ip }, store: required_rate_limit_store,
+          with: -> { render_rate_limited(retry_after: RateLimitProfiles.interactive_post_ip.retry_after) },
+          scope: "auth_app_social_link_start", name: "ip_burst", only: :create,
+        )
+
+        rescue_from RateLimit::CounterUnavailable, with: :unavailable
 
         public
 
@@ -69,6 +80,10 @@ module Auth
 
         def refuse
           render plain: t("sign.app.authentication.operation_unavailable"), status: :bad_request
+        end
+
+        def unavailable
+          render plain: t("sign.app.authentication.operation_unavailable"), status: :service_unavailable
         end
       end
     end

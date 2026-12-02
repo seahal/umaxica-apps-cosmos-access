@@ -5,6 +5,8 @@ require "test_helper"
 class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::TestCase
   include ActiveJob::TestHelper
 
+  self.fixture_table_names = []
+
   class UnavailableDestinationCounter
     def increment(key, _amount, **)
       key.include?("email_sustained") ? nil : 1
@@ -14,6 +16,8 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
   test "a refused email enqueue does not advance the registration" do
     @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
     @request.env["HTTPS"] = "on"
+    @request.headers["Sec-Fetch-Mode"] = "navigate"
+    @request.headers["Sec-Fetch-Dest"] = "document"
     registration_key = BaseAppEmailRegistrationSession::SESSION_KEY
     deliveries = [
       ->(*) { raise ActiveJob::EnqueueError, "fixture queue detail" },
@@ -41,6 +45,7 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
                       post :create, params: {
                         :email => "signup-#{SecureRandom.hex(8)}@example.test",
                         :confirm_policy => "1",
+                        :ceremony => AppSignInPageBindingValue.parameters(session).fetch(:ceremony),
                         "cf-turnstile-response" => "fixture-challenge",
                       }
                     end
@@ -64,9 +69,35 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
     end
   end
 
+  test "an old signed email OTP page is gone after cancellation clears the browser session" do
+    @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
+    @request.env["HTTPS"] = "on"
+    @request.headers["Sec-Fetch-Mode"] = "navigate"
+    @request.headers["Sec-Fetch-Dest"] = "document"
+    binding, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
+    flow = binding.sign_up_flows.create!(
+      entry_method: "email", step: "start", nonce_digest: Digest::SHA256.hexdigest(SecureRandom.urlsafe_base64(32)),
+      expires_at: binding.curfew_at,
+    )
+    flow.advance_sign_up_to_contact!
+    fb = SignFlowBindingCodec.encode(flow)
+    flow.cancel_sign_up!
+
+    @request.query_string = { fb: }.to_query
+    get :show, params: { fb: }
+
+    assert_response :gone
+    assert_nil response.location
+    assert_equal "private, no-store", response.headers["Cache-Control"]
+    assert_select 'input[name="otp_code"]', count: 0
+    assert_predicate flow.reload, :sign_up_cancelled?
+  end
+
   test "the accepted email OTP advances the current Auth ceremony to birthdate" do
     @request.host = ENV.fetch("PUBLIC_AUTH_SERVICE_URL")
     @request.env["HTTPS"] = "on"
+    @request.headers["Sec-Fetch-Mode"] = "navigate"
+    @request.headers["Sec-Fetch-Dest"] = "document"
     binding, ceremony, = AuthAdmissionTestFactory.admit!(intent: "sign_up")
     admission_key = BaseFapiAuthAdmission::SESSION_KEY
     session[admission_key] = binding.entry_ref
@@ -75,7 +106,7 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
       BaseAuthAdmissionCoordinator.stub(:find_admission_binding!, binding) do
         BaseAuthAdmissionCoordinator.stub(:validate_switch_request!, nil) do
           email = "signup-#{SecureRandom.hex(8)}@example.test"
-          fields = { email:, confirm_policy: "1" }
+          fields = AppSignInPageBindingValue.parameters(session).merge(email:, confirm_policy: "1")
           assert_no_enqueued_jobs do
             post :create, params: fields
 
@@ -86,11 +117,13 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
           challenge = { "cf-turnstile-response" => "fixture-challenge" }
 
           Rails.configuration.x.rate_limit.fetch(:store).with(UnavailableDestinationCounter.new) do
-            assert_no_enqueued_jobs do
-              post :create, params: fields.merge(challenge)
+            TurnstileVerifierStub.stub(:verify_for_ceremony, { "success" => true }) do
+              assert_no_enqueued_jobs do
+                post :create, params: fields.merge(challenge)
 
-              assert_response :service_unavailable
-              assert_nil session[BaseAppEmailRegistrationSession::SESSION_KEY]
+                assert_response :service_unavailable
+                assert_nil session[BaseAppEmailRegistrationSession::SESSION_KEY]
+              end
             end
           end
 
@@ -108,8 +141,8 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
             end
           end
 
-          assert_redirected_to auth_app_sign_up_requirements_email_otp_path
-          get :show
+          fb = assert_registration_phase(auth_app_sign_up_requirements_email_otp_path, binding, "contact")
+          get :show, params: { fb: }
 
           assert_response :ok
           script_sources = @controller.request.content_security_policy.directives.fetch("script-src")
@@ -127,11 +160,12 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
           assert_no_enqueued_jobs do
             post :create
 
-            assert_response :unprocessable_content
+            assert_response :gone
           end
 
           otp_ref = session.fetch(BaseAppEmailRegistrationSession::SESSION_KEY).fetch("otp_ref")
-          ClientEmailCeremonyTransaction.find_by!(transaction_id: otp_ref).update_column(:updated_at, 31.seconds.ago)
+          ClientEmailCeremonyTransaction.find_by!(transaction_id: otp_ref)
+            .update_column(:otp_issued_at, 31.seconds.ago)
           verify_challenge =
             lambda do |expected_action:, **|
               assert_equal "signup_email_otp", expected_action
@@ -140,32 +174,49 @@ class Auth::App::BaseAppEmailRegistrationsControllerTest < ActionController::Tes
 
           TurnstileVerifierStub.stub(:verify_for_ceremony, verify_challenge) do
             assert_enqueued_jobs 1 do
+              @request.query_string = { fb: }.to_query
+              @request.path = auth_app_sign_up_requirements_email_otp_path
               post :create, params: challenge
             end
           end
 
-          assert_redirected_to auth_app_sign_up_requirements_email_otp_path
+          fb = assert_registration_phase(auth_app_sign_up_requirements_email_otp_path, binding, "contact")
           job = enqueued_jobs.reverse.find { |entry| entry.fetch(:job) == OtpMailDeliveryJob }
           mailer_options = ActiveJob::Arguments.deserialize(job.fetch(:args)).last
           code = OutboundSensitivePayload.decrypt_email_otp(mailer_options.fetch(:params).fetch(:encrypted_hotp_token))
 
+          @request.query_string = { fb: }.to_query
           patch :update, params: { otp_code: code }
 
           assert_response :unprocessable_content
           assert_equal "email_otp", session.fetch(BaseAppEmailRegistrationSession::SESSION_KEY).fetch("phase")
 
           TurnstileVerifierStub.stub(:verify_for_ceremony, verify_challenge) do
+            @request.query_string = { fb: }.to_query
             patch :update, params: { otp_code: code }.merge(challenge)
           end
 
-          assert_redirected_to auth_app_sign_up_requirements_email_birthdate_path
+          assert_registration_phase(auth_app_sign_up_requirements_email_birthdate_path, binding, "contact_verified")
           state = session.fetch(BaseAppEmailRegistrationSession::SESSION_KEY)
 
           assert_equal "email_verified", state.fetch("phase")
           assert_kind_of Integer, state.fetch("proved_at")
-          assert_not state.key?("otp_ref")
+          assert_equal otp_ref, state.fetch("otp_ref")
         end
       end
     end
+  end
+
+  private
+
+  def assert_registration_phase(path, binding, phase)
+    location = URI.parse(response.location)
+
+    assert_equal path, location.path
+    fb = URI.decode_www_form(location.query).to_h.fetch("fb")
+    flow = binding.association(:sign_up_flows).scope.sole
+
+    assert SignFlowBindingCodec.current?(SignFlowBindingCodec.decode(fb), flow, phase:)
+    fb
   end
 end

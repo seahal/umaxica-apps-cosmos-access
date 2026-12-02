@@ -3,6 +3,8 @@
 require "test_helper"
 
 class PasskeySignInIdentityResolverQueryTest < ActiveSupport::TestCase
+  self.fixture_table_names = []
+
   test "resolves a normalized email to the identity returned by Base" do
     identifier = " User@example.com "
     subject_ref = "a" * 21

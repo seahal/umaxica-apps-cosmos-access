@@ -122,12 +122,24 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
 
       assert_equal 200, browser.response.status
       assert_equal pending, browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+      retry_fields = fields.merge(state: "different-request")
       browser.get(
-        "/oidc/logout", params: fields.merge(state: "different-request"), headers: app_cross_site_navigation_headers,
+        "/oidc/logout",
+        params: retry_fields,
+        headers: app_cross_site_navigation_headers.merge("Sec-Fetch-Dest" => "iframe"),
       )
 
       assert_equal 403, browser.response.status
       assert_equal pending, browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+
+      browser.get("/oidc/logout", params: retry_fields, headers: app_cross_site_navigation_headers)
+
+      assert_equal 200, browser.response.status
+      replacement = browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+      nonce = Nokogiri::HTML(browser.response.body).at_css("input[name=logout_confirmation_nonce]")["value"]
+
+      assert_equal retry_fields.fetch(:state), replacement.fetch("state")
+      assert_nil replacement["root_public_id"]
       assert_equal stops, OpAppAuthorityStop.count
       assert_not_predicate root.reload, :revoked?
       assert_app_logout_auth_cookies_untouched(browser)
@@ -135,9 +147,15 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
       browser.cookies << app_logout_access_cookie(root)
       browser.post("/oidc/logout/confirmation?ri=jp")
 
+      assert_equal 403, browser.response.status
+      assert_not_predicate root.reload, :revoked?
+      assert_equal stops, OpAppAuthorityStop.count
+
+      browser.post("/oidc/logout/confirmation?ri=jp", params: { logout_confirmation_nonce: nonce })
+
       assert_predicate root.reload, :revoked?
       assert_equal stops + 1, OpAppAuthorityStop.count
-      assert_app_logout_return(browser, fields)
+      assert_app_logout_return(browser, retry_fields)
     end
   end
 
@@ -864,9 +882,19 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
         },
       )
 
-      assert_equal 403, browser.response.status
-      assert_nil browser.response.location
-      assert_equal original_pending, browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+      if realm == "app"
+        assert_equal 303, browser.response.status
+        browser.follow_redirect!
+
+        assert_equal 200, browser.response.status
+        assert_equal "changed-state",
+                     browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY].fetch("state")
+      else
+        assert_equal 403, browser.response.status
+        assert_nil browser.response.location
+        assert_equal original_pending, browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+      end
+      current_pending = browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY].deep_dup
       browser.get(
         "/oidc/logout", params: {
           client_id: second_client.client_id,
@@ -878,7 +906,7 @@ class OidcCurrentDeviceLogoutTest < ActionDispatch::IntegrationTest
 
       assert_equal 403, browser.response.status
       assert_nil browser.response.location
-      assert_equal original_pending, browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
+      assert_equal current_pending, browser.request.session[SignOidcLogout::OIDC_LOGOUT_REQUEST_SESSION_KEY]
       assert_equal stop_count, config.fetch(:stop).count
       assert_not_predicate root.reload, :revoked?
       assert_predicate root.device_session.reload, :usable?

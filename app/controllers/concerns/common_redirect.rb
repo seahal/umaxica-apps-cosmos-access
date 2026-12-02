@@ -22,6 +22,12 @@ module CommonRedirect
 
   private
 
+  def redirect_to_app_oidc_cancellation(reference:, transaction_ref:)
+    uri = URI.join(OidcIssuer.for_resource_type("client"), visa_app_oidc_cancellation_path)
+    uri.query = URI.encode_www_form(cancellation_ref: reference, transaction_ref:)
+    redirect_to(uri.to_s, status: :see_other, allow_other_host: true)
+  end
+
   def redirect_to_surface_url(url, preserve_query_keys: [], **)
     uri = URI.parse(url.to_s)
     if uri.host.nil?

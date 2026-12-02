@@ -36,7 +36,7 @@ class DbscRegistrationService < ApplicationService
   def register
     challenge = record.dbsc_challenges.find_by(purpose: "registration")
     verifier = DbscProofVerifier.new(
-      proof: proof, challenge: challenge&.challenge, challenge_expires_at: challenge&.expires_at,
+      proof: proof, challenge_digest: challenge&.challenge, challenge_expires_at: challenge&.expires_at,
       now: now, expected_audience: expected_audience,
     )
     validation = verifier.call

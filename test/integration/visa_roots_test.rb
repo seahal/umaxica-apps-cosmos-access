@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../support/dbsc_registration_challenge_helper"
 
 class VisaRootsTest < ActionDispatch::IntegrationTest
+  include DbscRegistrationChallengeHelper
+
   self.fixture_table_names = []
 
   test "Visa APP and ORG DBSC registration refuse a missing session without creating tokens" do
@@ -15,9 +18,151 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       end
 
       assert_equal 422, browser.response.status
-      assert_equal "record_missing", browser.response.parsed_body.fetch("error_code")
+      assert_equal "invalid_registration_value", browser.response.parsed_body.fetch("error_code")
       assert_not browser.response.cookies.key?(AuthenticationCookieName.dbsc)
     end
+  end
+
+  [
+    ["client", ClientToken, Visa::App::Dbsc::SessionsController],
+    ["operator", OperatorToken, Visa::Org::Dbsc::SessionsController],
+  ].each do |realm, token_class, controller|
+    test "Visa #{realm} registers with Strict cookies omitted and renews only the matching DBSC session" do
+      host = OidcIssuer.host_for_resource_type(realm)
+      browser = dbsc_browser(host)
+      root = dbsc_root(token_class)
+      refresh = root.rotate_refresh_token!
+      value = stage_dbsc_registration(root)
+      key = OpenSSL::PKey::EC.generate("prime256v1")
+      proof = dbsc_proof(host, value, key, registration: true)
+      original_forgery_setting = controller.allow_forgery_protection
+      controller.allow_forgery_protection = true
+
+      # Rack does not enforce SameSite. Omit root cookies as on a cross-site sign-in return.
+      dbsc_post(browser, host, proof:, fetch_site: "cross-site")
+
+      assert_equal 403, browser.response.status
+      assert_not root.reload.binding_method_dbsc?
+
+      dbsc_post(browser, host, proof:)
+
+      assert_equal 201, browser.response.status
+      assert_predicate root.reload, :binding_method_dbsc?
+      assert_not root.dbsc_challenges.exists?(purpose: "registration")
+      assert_nil browser.cookies[AuthenticationCookieName.refresh]
+      previous_digest = root.dbsc_credential.secret_digest
+
+      dbsc_post(browser, host, proof:)
+
+      assert_equal 422, browser.response.status
+      assert_equal "already_bound", browser.response.parsed_body.fetch("error_code")
+      assert_equal previous_digest, root.dbsc_credential.reload.secret_digest
+      assert_nil browser.response.headers["Set-Cookie"]
+
+      browser.cookies[AuthenticationCookieName.refresh] = refresh
+      stale_id = SecureRandom.urlsafe_base64(24)
+      dbsc_post(browser, host, session_id: stale_id)
+
+      assert_dbsc_termination(browser, stale_id)
+      assert_not root.dbsc_challenges.exists?(purpose: "renewal")
+      assert_equal previous_digest, root.dbsc_credential.reload.secret_digest
+
+      dbsc_post(browser, host, session_id: root.dbsc_session_id)
+
+      assert_equal 403, browser.response.status
+      nonce = browser.response.headers.fetch("Secure-Session-Challenge")[/\A"([^"]+)"/, 1]
+      dbsc_post(browser, host, session_id: root.dbsc_session_id, proof: dbsc_proof(host, nonce, key))
+
+      assert_equal 204, browser.response.status
+      assert_not_equal previous_digest, root.dbsc_credential.reload.secret_digest
+      assert_nil root.reload.rotated_at
+    ensure
+      controller.allow_forgery_protection = original_forgery_setting unless original_forgery_setting.nil?
+    end
+  end
+
+  test "Visa ends a stale DBSC session for an unbound root without minting any cookie" do
+    host = OidcIssuer.host_for_resource_type("client")
+    browser = dbsc_browser(host)
+    root = dbsc_root(ClientToken)
+    browser.cookies[AuthenticationCookieName.refresh] = root.rotate_refresh_token!
+    session_id = SecureRandom.urlsafe_base64(24)
+    before = root.reload.attributes
+    logged = []
+    Rails.logger.stub(:info, ->(message = nil) { logged << message.to_s }) do
+      dbsc_post(browser, host, session_id:)
+    end
+
+    assert_dbsc_termination(browser, session_id)
+    assert_equal before, root.reload.attributes
+    assert_nil root.dbsc_credential
+    assert_empty root.dbsc_challenges
+    refusal = logged.find { |line| line.include?("dbsc.verification.refused") }
+
+    assert_includes refusal, "stale_session_id"
+    assert_not_includes refusal, session_id
+  end
+
+  test "Visa refuses DBSC registration for a rotated or revoked root even without root cookies" do
+    host = OidcIssuer.host_for_resource_type("client")
+    browser = dbsc_browser(host)
+    key = OpenSSL::PKey::EC.generate("prime256v1")
+    [:rotated_at, :revoked].each do |state|
+      root = dbsc_root(ClientToken)
+      root.rotate_refresh_token!
+      value = stage_dbsc_registration(root)
+      if state == :rotated_at
+        rotation = ClientToken.rotate_refresh!(presented_refresh_digest: root.refresh_token_digest)
+
+        assert_equal :rotated, rotation.fetch(:status)
+      else
+        root.revoke!
+      end
+      dbsc_post(browser, host, proof: dbsc_proof(host, value, key, registration: true))
+
+      assert_equal 422, browser.response.status
+      assert_equal "inactive_root", browser.response.parsed_body.fetch("error_code")
+      assert_not root.reload.binding_method_dbsc?
+      assert_nil root.dbsc_credential
+      assert_nil browser.response.headers["Set-Cookie"]
+    end
+  end
+
+  test "Visa refuses a DBSC registration value addressed to a different root or in conflict with its cookies" do
+    host = OidcIssuer.host_for_resource_type("client")
+    browser = dbsc_browser(host)
+    root = dbsc_root(ClientToken)
+    refresh = root.rotate_refresh_token!
+    other = dbsc_root(ClientToken)
+    other_refresh = other.rotate_refresh_token!
+    value = stage_dbsc_registration(root)
+    stage_dbsc_registration(other)
+    key = OpenSSL::PKey::EC.generate("prime256v1")
+    wrong_value = value.sub(root.public_id, other.public_id)
+    dbsc_post(browser, host, proof: dbsc_proof(host, wrong_value, key, registration: true))
+
+    assert_equal 422, browser.response.status
+    assert_equal "challenge_mismatch", browser.response.parsed_body.fetch("error_code")
+
+    browser.cookies[AuthenticationCookieName.refresh] = other_refresh
+    proof = dbsc_proof(host, value, key, registration: true)
+    dbsc_post(browser, host, proof:)
+
+    assert_equal 422, browser.response.status
+    assert_equal "credential_mismatch", browser.response.parsed_body.fetch("error_code")
+    assert_not root.reload.binding_method_dbsc?
+    assert_not other.reload.binding_method_dbsc?
+    assert_nil browser.response.headers["Set-Cookie"]
+
+    browser.cookies[AuthenticationCookieName.refresh] = refresh
+    browser.cookies[AuthenticationCookieName.access] = dbsc_access_cookie(other)
+    dbsc_post(browser, host, proof:)
+
+    assert_equal 422, browser.response.status
+    assert_equal "credential_mismatch", browser.response.parsed_body.fetch("error_code")
+    assert_not root.reload.binding_method_dbsc?
+    assert_not other.reload.binding_method_dbsc?
+    assert_nil browser.response.headers["Set-Cookie"]
   end
 
   test "Visa APP and ORG automatic refresh advertise realm-local DBSC registration" do
@@ -51,7 +196,7 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       browser.https!
       browser.cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
 
-      browser.get("/oidc/logout", params: { ri: "jp" })
+      browser.post("/oidc/logout", params: { ri: "jp" })
 
       assert_equal 200, browser.response.status, host
       replacement = configuration.fetch(:token_class).find(device.reload.current_refresh_token_id)
@@ -64,8 +209,18 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       assert_equal registration, browser.response.headers[AuthIoKeys::Headers::DBSC_REGISTRATION], host
       assert_includes registration, "(ES256 RS256);", host
       assert_includes registration, 'path="/dbsc/session"', host
-      assert_includes registration, "challenge=", host
-      assert_predicate replacement.dbsc_challenges.find_by(purpose: "registration").challenge, :present?, host
+      value = registration[/challenge="([^"]+)"/, 1]
+      stored_digest = replacement.dbsc_challenges.find_by!(purpose: "registration").challenge
+
+      assert_equal OpenSSL::Digest::SHA256.hexdigest(value), stored_digest, host
+
+      # Rack does not enforce SameSite. Use a fresh jar to model the root cookies being withheld.
+      without_root_cookies = dbsc_browser(host)
+      key = OpenSSL::PKey::EC.generate("prime256v1")
+      dbsc_post(without_root_cookies, host, proof: dbsc_proof(host, value, key, registration: true))
+
+      assert_equal 201, without_root_cookies.response.status, host
+      assert_predicate replacement.reload, :binding_method_dbsc?
     end
   end
 
@@ -98,17 +253,22 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
               )
               headers["Sec-Secure-Session-Id"] = DbscHeaderSerializer.string(session_id)
             end
-            nonce = token.dbsc_challenges.create!(
-              purpose: purpose, challenge: SecureRandom.hex(16),
-              expires_at: now + Rational(offset, 1_000_000),
-            )
+            expires_at = now + Rational(offset, 1_000_000)
+            nonce =
+              if purpose == "registration"
+                stage_dbsc_registration(token, expires_at: expires_at)
+              else
+                token.dbsc_challenges.create!(
+                  purpose: "renewal", challenge: SecureRandom.hex(16), expires_at: expires_at,
+                ).challenge
+              end
             browser = open_session
             host = ENV.fetch(host_key)
             browser.host!(host)
             browser.https!
             browser.cookies[AuthenticationCookieName.refresh] = token.rotate_refresh_token!
             proof = JWT.encode(
-              { "jti" => nonce.challenge, "aud" => "https://#{host}/dbsc/session" },
+              { "jti" => nonce, "aud" => "https://#{host}/dbsc/session" },
               key, "ES256", jwt_headers,
             )
             headers["Secure-Session-Response"] = DbscHeaderSerializer.string(proof)
@@ -135,10 +295,7 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       authentication_epoch: 0, subject_public_id: device.subject_public_id,
       device_session: device,
     )
-    token.dbsc_challenges.create!(
-      purpose: "registration", challenge: SecureRandom.hex(16),
-      expires_at: ClientToken.database_now + DbscProofVerifier::CHALLENGE_TTL,
-    )
+    registration = stage_dbsc_registration(token, expires_at: ClientToken.database_now + DbscProofVerifier::CHALLENGE_TTL)
     browser = open_session
     host = ENV.fetch("PUBLIC_VISA_SERVICE_URL")
     browser.host!(host)
@@ -147,7 +304,7 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     key = OpenSSL::PKey::EC.generate("prime256v1")
     jwk = JWT::JWK.new(key, use: "sig", kid: SecureRandom.uuid)
     wrong_host = ENV.fetch("PUBLIC_VISA_STAFF_URL")
-    payload = { "jti" => token.reload.dbsc_challenges.find_by(purpose: "registration").challenge,
+    payload = { "jti" => registration,
                 "aud" => "https://#{wrong_host}/dbsc/session",
                 "iat" => Time.current.to_i, }
     proof = JWT.encode(payload, key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export })
@@ -209,10 +366,7 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       authentication_epoch: 0, subject_public_id: device.subject_public_id,
       device_session: device,
     )
-    token.dbsc_challenges.create!(
-      purpose: "registration", challenge: SecureRandom.hex(16),
-      expires_at: OperatorToken.database_now + DbscProofVerifier::CHALLENGE_TTL,
-    )
+    registration = stage_dbsc_registration(token, expires_at: OperatorToken.database_now + DbscProofVerifier::CHALLENGE_TTL)
     browser = open_session
     host = ENV.fetch("PUBLIC_VISA_STAFF_URL")
     browser.host!(host)
@@ -221,7 +375,7 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
     key = OpenSSL::PKey::EC.generate("prime256v1")
     jwk = JWT::JWK.new(key, use: "sig", kid: SecureRandom.uuid)
     wrong_host = ENV.fetch("PUBLIC_VISA_SERVICE_URL")
-    payload = { "jti" => token.reload.dbsc_challenges.find_by(purpose: "registration").challenge,
+    payload = { "jti" => registration,
                 "aud" => "https://#{wrong_host}/dbsc/session",
                 "iat" => Time.current.to_i, }
     proof = JWT.encode(payload, key, "ES256", { "typ" => "dbsc+jwt", "jwk" => jwk.export })
@@ -297,5 +451,50 @@ class VisaRootsTest < ActionDispatch::IntegrationTest
       assert_response :not_found
       assert_equal "unknown_host", response.parsed_body.fetch("error")
     end
+  end
+
+  private
+
+  def dbsc_browser(host)
+    open_session.tap do |browser|
+      browser.host!(host)
+      browser.https!
+    end
+  end
+
+  def dbsc_root(token_class)
+    token_class.create!(authentication_epoch: 0, subject_public_id: PublicId.generate)
+  end
+
+  def dbsc_proof(host, value, key, registration: false)
+    header = { "typ" => "dbsc+jwt" }
+    header["jwk"] = JWT::JWK.new(key).export if registration
+    JWT.encode({ "jti" => value, "aud" => "https://#{host}/dbsc/session" }, key, "ES256", header)
+  end
+
+  def dbsc_access_cookie(root)
+    claims = AuthorizationTokenClaims.build(
+      resource: nil, subject: root.subject_public_id, resource_type: "client",
+      issued_at: Time.current, access_token_ttl: 60.seconds, session_public_id: root.device_session.public_id,
+      oidc_jti: root.oidc_jti, authentication_context: root.strict_authentication_context_value.to_s,
+    )
+    JitSecurityJwtKeyring.encode(
+      claims, typ: SecurityJwtAuthAccessTokenCodec::TOKEN_TYPE,
+              issuer_id: OidcIssuer.jwt_issuer_id_for_resource_type("client"),
+    )
+  end
+
+  def dbsc_post(browser, host, proof: nil, session_id: nil, fetch_site: "same-origin")
+    headers = { "Origin" => "https://#{host}", "Sec-Fetch-Site" => fetch_site }
+    headers["Sec-Secure-Session-Id"] = session_id if session_id
+    headers["Secure-Session-Response"] = proof if proof
+    browser.post("/dbsc/session", as: :json, headers: headers)
+  end
+
+  def assert_dbsc_termination(browser, session_id)
+    assert_equal 200, browser.response.status
+    assert_equal({ "session_identifier" => session_id, "continue" => false }, browser.response.parsed_body)
+    assert_nil browser.response.headers["Secure-Session-Challenge"]
+    assert_nil browser.response.headers["Set-Cookie"]
   end
 end

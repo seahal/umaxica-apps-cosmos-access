@@ -1,0 +1,24 @@
+# == Schema Information
+#
+# Table name: chronicle_retention_policies
+# Database name: chronicle
+#
+#  id            :bigint           not null, primary key
+#  code          :string           not null
+#  name          :string           not null
+#  duration_days :integer          not null
+#  permanent     :boolean          not null
+#  created_at    :datetime         not null
+#  updated_at    :datetime         not null
+#
+# Mirrors the migration-owned catalog in db/seeds/chronicle_retention_policies.rb.
+compliance:
+  code: compliance
+  name: Compliance
+  duration_days: 365
+  permanent: false
+security:
+  code: security
+  name: Security
+  duration_days: 365
+  permanent: false

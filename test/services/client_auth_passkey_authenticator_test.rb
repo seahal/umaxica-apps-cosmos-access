@@ -27,6 +27,10 @@ class ClientAuthPasskeyAuthenticatorTest < ActiveSupport::TestCase
     def call(operation:, attributes:)
       operations << [operation, attributes]
       case operation
+      when "passkey_identity_lookup"
+        ClientAuthApiClient::Result.new(
+          status: :verified, claims: { "result" => "resolved", "sub" => SUBJECT }, reason: nil,
+        )
       when "credential_lookup"
         ClientAuthApiClient::Result.new(
           status: :verified,
@@ -79,37 +83,44 @@ class ClientAuthPasskeyAuthenticatorTest < ActiveSupport::TestCase
     @now = Time.current.change(usec: 0)
   end
 
-  test "verifies an assertion against the signed H3 record before committing the credential" do
-    signing_key = OpenSSL::PKey::RSA.generate(3072)
-    api = nil
-    result =
-      BaseAppH3DevelopmentKeys.stub(:record_private_key, signing_key) do
-        record = BaseAppH3CredentialRecord.issue(
-          subject: SUBJECT,
-          credential_id: @credential_id,
-          public_key: @record_claims.fetch("public_key"),
-          user_handle: @record_claims.fetch("user_handle"),
-          backup_eligible: false,
-          sign_count: 0,
-          now: @now,
-        )
-        api = ApiClient.new(credential_record: record)
-        with_dependencies(api, nil) do
-          ClientAuthPasskeyAuthenticator.new(api_client: api, now: -> { @now }).call(
-            credential_params: @assertion, challenge: @challenge,
+  {
+    email: [" User@example.com ", "user@example.com"],
+    telephone: ["090-1234-5678", "+819012345678"],
+  }.each do |identifier_type, (identifier, normalized)|
+    test "verifies and commits the signed H3 credential after #{identifier_type} selects its Identity" do
+      signing_key = OpenSSL::PKey::RSA.generate(3072)
+      api = nil
+      result =
+        BaseAppH3DevelopmentKeys.stub(:record_private_key, signing_key) do
+          record = BaseAppH3CredentialRecord.issue(
+            subject: SUBJECT,
+            credential_id: @credential_id,
+            public_key: @record_claims.fetch("public_key"),
+            user_handle: @record_claims.fetch("user_handle"),
+            backup_eligible: false,
+            sign_count: 0,
+            now: @now,
           )
+          api = ApiClient.new(credential_record: record)
+          identity = PasskeySignInIdentityResolverQuery.new(api_client: api).call(identifier:, identifier_type:)
+          with_dependencies(api, nil) do
+            ClientAuthPasskeyAuthenticator.new(api_client: api, now: -> { @now }).call(
+              credential_params: @assertion, challenge: @challenge, expected_subject: identity.subject_ref,
+            )
+          end
         end
-      end
 
-    assert_predicate result, :success?
-    assert_equal SUBJECT, result.subject_ref
-    assert_equal 4, result.authentication_epoch
-    assert_equal 2, api.operations.length
-    assert_equal "credential_lookup", api.operations.first.first
-    assert_equal "credential_commit", api.operations.last.first
-    assert api.operations.last.last.fetch(:user_verified)
-    assert api.operations.last.last.fetch(:user_present)
-    assert_equal 1, api.operations.last.last.fetch(:sign_count)
+      assert_predicate result, :success?
+      assert_equal SUBJECT, result.subject_ref
+      assert_equal 4, result.authentication_epoch
+      assert_equal 3, api.operations.length
+      assert_equal ["passkey_identity_lookup", { identifier: normalized }], api.operations.first
+      assert_equal "credential_lookup", api.operations[1].first
+      assert_equal "credential_commit", api.operations.last.first
+      assert api.operations.last.last.fetch(:user_verified)
+      assert api.operations.last.last.fetch(:user_present)
+      assert_equal 1, api.operations.last.last.fetch(:sign_count)
+    end
   end
 
   test "rejects malformed assertion before calling Governance" do

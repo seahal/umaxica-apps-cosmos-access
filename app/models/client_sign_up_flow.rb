@@ -109,6 +109,7 @@ class ClientSignUpFlow < OpBaseAppRecord
   STATUS_MODEL = ClientSignUpFlowStatus
   ENTRY_METHODS = %w(email telephone google apple).freeze
   SOCIAL_ENTRY_METHODS = %w(google apple).freeze
+  TERMINAL_RETENTION_PERIOD = 30.minutes
   STATUSES = {
     "STARTED" => STATUS_MODEL::STARTED,
     "CONTACT_PENDING" => STATUS_MODEL::CONTACT_PENDING,
@@ -215,6 +216,41 @@ class ClientSignUpFlow < OpBaseAppRecord
 
   public
 
+  def advance_auth_registration_to_requirements!
+    transition_sign_up_to!("GUARDRAIL_PENDING")
+  end
+
+  def complete_auth_registration!
+    with_cycle_lock do
+      transition_sign_up_to!("CHECKPOINT_PENDING")
+      begin_sign_up_finalization!
+      complete_sign_up!
+    end
+  end
+
+  def renew_auth_contact_phase!
+    with_cycle_lock do
+      now = self.class.database_now
+      unless sign_up_contact_pending? && expires_at > now && cycle_accessible?(now)
+        raise FlowInvalidTransition, "Auth registration contact phase is unavailable"
+      end
+
+      update!(checkpoint_version: checkpoint_version + 1)
+    end
+  end
+
+  def cancel_sign_up!
+    with_terminal_artifact_cleanup { super }
+  end
+
+  def halt_sign_up!
+    with_terminal_artifact_cleanup { super }
+  end
+
+  def expire_sign_up!
+    with_terminal_artifact_cleanup { super }
+  end
+
   def registration_completion
     raise GovernanceLookupUnavailableError, "Governance registration completion lookup is unavailable"
   end
@@ -230,11 +266,69 @@ class ClientSignUpFlow < OpBaseAppRecord
   private
 
   def transition_sign_up_to!(next_status_name, changes: {}, timestamp_fields: [])
-    unless %w(EXPIRED CANCELLED HALTED).include?(next_status_name)
+    auth_registration_transition = ENTRY_METHODS.include?(entry_method) &&
+      next_status_name.in?(
+        %w(CONTACT_PENDING CONTACT_VERIFIED CREDENTIAL_PENDING SOCIAL_CALLBACK_PENDING GUARDRAIL_PENDING
+           CHECKPOINT_PENDING FINALIZING COMPLETED),
+      )
+    unless %w(EXPIRED CANCELLED HALTED).include?(next_status_name) || auth_registration_transition
       raise GovernanceLookupUnavailableError, "Governance sign-up authority is unavailable"
     end
 
     super
+  end
+
+  # Terminal cleanup is local to Access. Governance independently expires unacknowledged
+  # registration claims; their absence is not inferred from an Access-side lookup.
+  def cycle_transition_attributes(next_status_id, now, changes, timestamp_fields: [])
+    attributes = super.merge(checkpoint_version: checkpoint_version + 1)
+    return attributes unless self.class.sign_up_terminal_status_ids.include?(next_status_id)
+
+    retention = {
+      discard_at: [created_at, now].compact.max,
+      purge_eligible_at: now + TERMINAL_RETENTION_PERIOD,
+    }
+    return attributes.merge(retention) if next_status_id == cycle_status_id_for("COMPLETED")
+
+    attributes.merge(
+      retention,
+      cleanup_status_id: cleanup_status_id_for(:completed),
+      cleanup_completed_at: now,
+      cleanup_error_code: nil,
+    )
+  end
+
+  def with_terminal_artifact_cleanup
+    with_cycle_lock do
+      expire_local_sign_up_otp_challenges!
+      expire_local_social_candidates!
+      yield
+    end
+  end
+
+  def expire_local_sign_up_otp_challenges!
+    binding = ClientAuthAdmissionBinding.lock.find(auth_admission_binding_id)
+    ceremony = ClientAuthCeremonySession.find(binding.admitted_auth_ceremony_session_id)
+    transaction = ClientOidcAuthorizationTransaction.find(binding.authorization_transaction_id)
+    scope = {
+      surface: "app",
+      actor_ref: transaction.transaction_id,
+      session_ref: ceremony.sid_digest,
+      operation: "sign_up",
+    }
+
+    ClientEmailCeremonyTransaction.where(scope).order(:id).each(&:cancel_email_otp!)
+    ClientTelephoneCeremonyTransaction.where(scope).order(:id).each(&:cancel_telephone_otp!)
+  end
+
+  def expire_local_social_candidates!
+    binding = ClientAuthAdmissionBinding.find(auth_admission_binding_id)
+    ceremony = ClientAuthCeremonySession.find(binding.admitted_auth_ceremony_session_id)
+    transaction = ClientOidcAuthorizationTransaction.find(binding.authorization_transaction_id)
+    IdentitySocialCeremonyCandidate.where(
+      surface: "app", actor_ref: ceremony.sid_digest, session_ref: ceremony.sid_digest,
+      transaction_id: transaction.transaction_id, operation: "signup", consumed_at: nil,
+    ).order(:id).each(&:expire!)
   end
   public_class_method :cleanup_status_class
 end

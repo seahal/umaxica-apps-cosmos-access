@@ -23,6 +23,250 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
     end
   end
 
+  test "ordinary PAR authentication for App and Org reserves capacity without issuing a root or code" do
+    app_authorization = create_authorized_result(intent: "authentication")
+    org_authorization, org_binding, org_payload = create_authorized_org_result(intent: "authentication")
+    cases = [
+      [app_authorization, @result_binding, @result_payload, OpBaseAppSignInReservation, ClientToken,
+       ClientOidcAuthorizationCode,],
+      [org_authorization, org_binding, org_payload, OpBaseOrgSignInReservation, OperatorToken,
+       OperatorOidcAuthorizationCode,],
+    ]
+    cases.each do |authorization, binding, payload, reservations, roots, codes|
+      FeatureFlags.stub(:enabled?, ->(name) { name == :base_sign_in_completion_available }) do
+        assert_no_difference [-> { roots.count }, -> { codes.count }] do
+          result = VisaAppOidcAuthorizationResultFinalizer.call!(
+            transaction: authorization, binding:, result_payload: payload, current_root: nil,
+          )
+
+          reservation = reservations.find_by!(authorization_transaction_id: authorization.id)
+
+          assert_equal "p_#{reservation.public_id}", result.authorization_code
+          assert_equal "pending", reservation.state
+          assert_equal 0, reservation.revision
+          assert_operator reservation.deadline_at, :<=, binding.curfew_at
+          assert_not authorization.reload.base_finalized?
+        end
+      end
+    end
+  end
+
+  test "a reservation ceases counting at its deadline before expiry cleanup and stays terminal on retry" do
+    result =
+      FeatureFlags.stub(:enabled?, ->(name) { name == :base_sign_in_completion_available }) do
+        VisaAppOidcAuthorizationResultFinalizer.call!(
+          transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
+        )
+      end
+    reservation = OpBaseAppSignInReservation.find_by!(public_id: result.authorization_code.delete_prefix("p_"))
+    writer = BaseSignInReservationWriter.new(realm: "app")
+
+    assert_equal 1, writer.pending_count(subject: SUBJECT, now: reservation.deadline_at - 1.second)
+    assert_equal 0, writer.pending_count(subject: SUBJECT, now: reservation.deadline_at)
+    assert_equal 0, writer.pending_count(subject: SUBJECT, now: reservation.deadline_at + 1.second)
+    OpBaseAppSignInReservation.stub(:database_now, reservation.deadline_at) do
+      2.times { writer.expire!(reference: reservation.public_id) }
+    end
+
+    assert_equal "expired", reservation.reload.state
+    assert_equal 1, reservation.revision
+    assert_empty ClientToken.where(subject_public_id: SUBJECT)
+  end
+
+  test "the first activation wins and the same completion returns the committed Visa root" do
+    reservation = reserve_pending_app!
+    writer = BaseSignInReservationWriter.new(realm: "app")
+    binding = { reference: reservation.public_id, sender_thumbprint: reservation.sender_thumbprint }
+    completion = "C" * 21
+    once = writer.activate!(**binding, completion:, revision: 0)
+    replay = writer.activate!(**binding, completion:, revision: 0)
+    activation = OpBaseAppSignInActivation.find_by!(reservation_id: reservation.id)
+    root = ClientToken.find(activation.root_session_id)
+    grant = OpAppGrant.find_by!(client_token_id: root.id)
+    ciphertext = OpBaseAppSignInActivationCredential.find_by!(activation_id: activation.id).encrypted_credentials
+
+    [once, replay].each do |result|
+      assert_equal "activated", result.fetch(:outcome)
+      encoded = result.fetch(:evidence)
+      header = JitSecurityJwtKeyring.parse_header(encoded)
+      public_key = JitSecurityJwtKeyring.public_key_for(
+        header.fetch("kid"),
+        issuer_id: OidcIssuer.jwt_issuer_id_for_id_token(resource_type: "client", algorithm: "PS256"),
+      )
+      claims, = JWT.decode(encoded, public_key, true, algorithm: "PS256")
+
+      assert_equal "base-sign-in-activation+jwt", header.fetch("typ")
+      id_claims, = JWT.decode(result.fetch(:id_token), nil, false)
+
+      assert_equal grant.public_id, claims.fetch("sid")
+      assert_equal grant.public_id, id_claims.fetch("sid")
+      assert_equal id_claims.fetch("authentication_epoch"), claims.fetch("authentication_epoch")
+      assert_operator result.fetch(:refresh_token_expires_in), :>, 0
+      assert_not_includes ciphertext, result.fetch(:refresh_token)
+      assert_equal completion, claims.fetch("completion")
+    end
+    assert_equal once.fetch(:refresh_token), replay.fetch(:refresh_token)
+    assert_equal(
+      { reservation: reservation.public_id, completion:, outcome: "activated" },
+      writer.activation_status!(**binding, completion:),
+    )
+    assert_equal 1, ClientToken.where(subject_public_id: SUBJECT).count
+    assert_raises(BaseSignInReservationWriter::Refused) { writer.cancel!(**binding, revision: 0) }
+    assert_raises(BaseSignInReservationWriter::Refused) do
+      writer.activate!(**binding, completion: "D" * 21, revision: 0)
+    end
+  end
+
+  test "the activation endpoint requires the exact DPoP sender and never returns credentials on status reads" do
+    key = OpenSSL::PKey::RSA.generate(3072)
+    jwk = JWT::JWK.new(key.public_key).export.stringify_keys
+    thumbprint = JitSecurityJwtThumbprintCalculator.calculate(jwk)
+    ClientOidcParContext.find_by!(transaction_id: @transaction.id).update_columns(dpop_jkt: thumbprint)
+    reservation = reserve_pending_app!
+    path = "/oauth/base_sign_in/activation"
+    options = { reservation: reservation.public_id, completion: PublicId.generate }
+    host!(OidcIssuer.host_for_resource_type("client"))
+    https!
+    post(path, params: options.merge(revision: 0), as: :json)
+
+    assert_response :unauthorized
+    other_key = OpenSSL::PKey::RSA.generate(3072)
+    other_jwk = JWT::JWK.new(other_key.public_key).export.stringify_keys
+    headers = base_sign_in_fapi_headers(other_key, other_jwk, "POST", path)
+    post(path, params: options.merge(revision: 0), headers:, as: :json)
+
+    assert_response :conflict
+    assert_equal "pending", reservation.reload.state
+    headers = base_sign_in_fapi_headers(key, jwk, "POST", path)
+    post(path, params: options.merge(revision: 0), headers:, as: :json)
+
+    assert_response :ok
+    assert_includes response.headers.fetch("Cache-Control"), "no-store"
+    assert_predicate response.parsed_body.fetch("refresh_token"), :present?
+    assert_predicate response.parsed_body.fetch("id_token"), :present?
+    headers = base_sign_in_fapi_headers(key, jwk, "GET", path)
+    get(path, params: options, headers:)
+
+    assert_response :ok
+    assert_equal options.stringify_keys.merge("outcome" => "activated"), response.parsed_body
+    assert_includes response.headers.fetch("Cache-Control"), "no-store"
+  end
+
+  test "Base can acknowledge an expired reservation without a Visa activation" do
+    reservation = reserve_pending_app!
+    writer = BaseSignInReservationWriter.new(realm: "app")
+    completion = PublicId.generate
+    authority = { reference: reservation.public_id, sender_thumbprint: reservation.sender_thumbprint, completion: }
+
+    assert_raises(BaseSignInReservationWriter::DispositionNotDue) do
+      writer.disposition!(**authority, base_outcome: "expired", receipt: completion)
+    end
+    OpBaseAppSignInReservation.stub(:database_now, reservation.deadline_at) do
+      2.times do
+        disposition = writer.disposition!(**authority, base_outcome: "expired", receipt: completion)
+
+        assert_equal "expired", disposition.fetch(:outcome)
+      end
+    end
+
+    assert_equal "expired", reservation.reload.state
+    assert_equal 1, reservation.revision
+    assert_empty OpBaseAppSignInActivation.all
+  end
+
+  test "a committed Base disposition at the deadline cannot be compensated" do
+    reservation = reserve_pending_app!
+    writer = BaseSignInReservationWriter.new(realm: "app")
+    completion = PublicId.generate
+    authority = { reference: reservation.public_id, sender_thumbprint: reservation.sender_thumbprint, completion: }
+    writer.activate!(**authority, revision: 0)
+
+    assert_raises(BaseSignInReservationWriter::DispositionNotDue) do
+      writer.disposition!(**authority, base_outcome: "expired", receipt: completion)
+    end
+
+    OpBaseAppSignInReservation.stub(:database_now, reservation.deadline_at) do
+      result = writer.disposition!(**authority, base_outcome: "committed", receipt: completion)
+
+      assert_equal "committed", result.fetch(:outcome)
+      assert_not result.key?(:delivery)
+      assert_equal 1, OpBaseAppSignInCookieDelivery.count
+      assert_raises(BaseSignInReservationWriter::Refused) do
+        writer.disposition!(**authority, base_outcome: "expired", receipt: completion)
+      end
+      2.times { BaseSignInReservationExpiryJob.perform_now }
+
+      assert_empty OpBaseAppSignInActivationCredential.all
+      assert_equal 1, OpBaseAppSignInActivation.count
+      assert_equal 1, OpBaseAppSignInCookieDelivery.count
+    end
+  end
+
+  test "a Base expiry receipt stops the exact activated Visa root once" do
+    reservation = reserve_pending_app!
+    writer = BaseSignInReservationWriter.new(realm: "app")
+    completion = PublicId.generate
+    authority = { reference: reservation.public_id, sender_thumbprint: reservation.sender_thumbprint, completion: }
+    writer.activate!(**authority, revision: 0)
+    activation = OpBaseAppSignInActivation.find_by!(reservation_id: reservation.id)
+    root = ClientToken.find(activation.root_session_id)
+
+    OpBaseAppSignInReservation.stub(:database_now, reservation.deadline_at) do
+      assert_difference OpAppAuthorityStop.method(:count), 1 do
+        2.times do
+          disposition = writer.disposition!(**authority, base_outcome: "expired", receipt: completion)
+
+          assert_equal "expired", disposition.fetch(:outcome)
+        end
+      end
+
+      assert_predicate root.reload, :revoked?
+      assert_not OpAppGrant.find_by!(client_token_id: root.id).active?
+      assert_raises(BaseSignInReservationWriter::Refused) do
+        writer.disposition!(**authority, base_outcome: "committed", receipt: completion)
+      end
+    end
+  end
+
+  test "App and Org deliver activated Visa cookies only on the bound browser POST" do
+    org_authorization, org_binding, org_payload = create_authorized_org_result
+    cases = [
+      ["app", @transaction, @binding, @payload, OpBaseAppSignInReservation, OpBaseAppSignInCookieDeliveryConsumption,
+       "PUBLIC_VISA_SERVICE_URL", :visa_app_sign_in_session_delivery_path, @app_browser_nonce,],
+      ["org", org_authorization, org_binding, org_payload, OpBaseOrgSignInReservation,
+       OpBaseOrgSignInCookieDeliveryConsumption, "PUBLIC_VISA_STAFF_URL", :visa_org_sign_in_session_delivery_path,
+       @org_browser_nonce,],
+    ]
+    cases.each do |realm, authorization, admission, payload, reservations, consumptions, host_key, route, nonce|
+      writer, authority, committed = arrange_delivery(realm, authorization, admission, payload, reservations)
+
+      assert_delivery_browser!(committed, host_key, route, nonce, consumptions, authorization.redirect_uri)
+
+      assert_equal(
+        { reservation: authority.fetch(:reference), completion: authority.fetch(:completion), outcome: "committed" },
+        writer.disposition!(**authority, base_outcome: "committed", receipt: authority.fetch(:completion)),
+      )
+    end
+  end
+
+  test "the first cancellation prevents an activation" do
+    reservation = reserve_pending_app!
+    writer = BaseSignInReservationWriter.new(realm: "app")
+    binding = { reference: reservation.public_id, sender_thumbprint: reservation.sender_thumbprint }
+
+    assert_equal "cancelled", writer.cancel!(**binding, revision: 0).fetch(:outcome)
+    completion = "C" * 21
+
+    assert_equal(
+      { reservation: reservation.public_id, completion:, outcome: "cancelled" },
+      writer.activate!(**binding, completion:, revision: 0),
+    )
+    assert_raises(BaseSignInReservationWriter::Refused) do
+      writer.activate!(**binding.merge(sender_thumbprint: "x" * 43), completion:, revision: 0)
+    end
+    assert_empty ClientToken.where(subject_public_id: SUBJECT)
+  end
+
   test "finalizes the Visa root and one database authorization code from a consumed Auth result" do
     result =
       with_access_token do
@@ -400,6 +644,46 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
       end
     end
     assert_not @transaction.reload.base_finalized?
+  end
+
+  test "Org permits two ordinary sessions and refuses the third" do
+    subject = SecureRandom.hex(8).upcase
+    roots = -> { OperatorToken.active_status.where(subject_public_id: subject, rotated_at: nil).count }
+
+    assert_equal 0, roots.call
+    2.times do |index|
+      transaction, binding, payload = create_authorized_org_result(subject:)
+      result =
+        FeatureFlags.stub(:enabled?, false) do
+          with_access_token do
+            VisaAppOidcAuthorizationResultFinalizer.call!(
+              transaction:, binding:, result_payload: payload,
+              current_root: nil,
+            )
+          end
+        end
+
+      assert_instance_of VisaAppOidcAuthorizationResultFinalizer::Result, result
+      assert_equal index + 1, roots.call
+    end
+
+    transaction, binding, payload = create_authorized_org_result(subject:)
+    error =
+      assert_raises(VisaAppOidcAuthorizationResultFinalizer::Refused) do
+        FeatureFlags.stub(:enabled?, false) do
+          with_access_token do
+            VisaAppOidcAuthorizationResultFinalizer.call!(
+              transaction:, binding:, result_payload: payload,
+              current_root: nil,
+            )
+          end
+        end
+      end
+
+    assert_equal "session_capacity_full", error.reason_code
+    assert_equal OperatorToken::MAX_SESSIONS_PER_STAFF, roots.call
+    assert_not transaction.reload.base_finalized?
+    assert_not OperatorOidcAuthorizationCode.exists?(transaction_id: transaction.id)
   end
 
   test "uses the current curfew even if the result caller still holds an earlier binding snapshot" do
@@ -1579,6 +1863,112 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
 
   private
 
+  def base_sign_in_fapi_headers(key, jwk, method, path)
+    url = "https://#{host}#{path}"
+    proof = JWT.encode(
+      { htm: method, htu: url, iat: Time.current.to_i, jti: SecureRandom.uuid },
+      key, "PS256", { typ: "dpop+jwt", jwk: },
+    )
+    { "DPoP" => proof, "X-Client-Assertion" => OidcClientAssertionJwt.issue(client_id: "base-app-ww", token_url: url) }
+  end
+
+  def arrange_delivery(realm, authorization, admission, payload, reservations)
+    FeatureFlags.stub(:enabled?, ->(name) { name == :base_sign_in_completion_available }) do
+      VisaAppOidcAuthorizationResultFinalizer.call!(
+        transaction: authorization, binding: admission, result_payload: payload, current_root: nil,
+      )
+    end
+    reservation = reservations.find_by!(authorization_transaction_id: authorization.id)
+    writer = BaseSignInReservationWriter.new(realm:)
+    completion = PublicId.generate
+    authority = { reference: reservation.public_id, sender_thumbprint: reservation.sender_thumbprint, completion: }
+    writer.activate!(**authority, revision: 0)
+    committed = writer.disposition!(**authority, base_outcome: "committed", receipt: completion)
+
+    assert_equal committed, writer.disposition!(**authority, base_outcome: "committed", receipt: completion)
+    [writer, authority, committed]
+  end
+
+  def assert_delivery_browser!(committed, host_key, route, nonce, consumptions, callback)
+    reset!
+    host = ENV.fetch(host_key)
+    host!(host)
+    https!
+    path = committed.fetch(:delivery)
+    navigation = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document", "Sec-Fetch-User" => "?1" }
+    get(path, headers: navigation)
+
+    assert_response :forbidden
+    install_delivery_session_cookie(nonce, host)
+    locator = URI.decode_www_form(URI(path).query).to_h.fetch("reference")
+    controller =
+      (route == :visa_app_sign_in_session_delivery_path) ? Visa::App::Sign::In::SessionDeliveriesController :
+           Visa::Org::Sign::In::SessionDeliveriesController
+    with_delivery_forgery_protection(controller) do
+      get(path, headers: navigation)
+
+      assert_response :ok
+      origin = URI(callback).origin
+
+      assert_includes response.headers.fetch("Content-Security-Policy"), "form-action 'self' #{origin}"
+      assert_not response.cookies.key?(AuthenticationCookieName.refresh)
+      assert_empty consumptions.all
+      deliver_with_forgery_protection!(public_send(route), locator, consumptions)
+    end
+
+    assert_delivery_response!(callback, consumptions)
+    post(public_send(route), params: { reference: locator }, headers: { "Sec-Fetch-Site" => "same-origin" })
+
+    assert_response :forbidden
+    assert_not response.cookies.key?(AuthenticationCookieName.refresh)
+    assert_equal 1, consumptions.count
+  end
+
+  def with_delivery_forgery_protection(controller)
+    previous = controller.allow_forgery_protection
+    controller.allow_forgery_protection = true
+    yield
+  ensure
+    controller.allow_forgery_protection = previous
+  end
+
+  def install_delivery_session_cookie(nonce, host)
+    key = Rails.application.config.session_options.fetch(:key)
+    request.cookie_jar.signed_or_encrypted[key] = {
+      value: { "session_id" => SecureRandom.hex(16), BaseAdmissionBrowserBinding::BROWSER_NONCE_SESSION_KEY => nonce },
+    }
+    cookie = Rack::Utils.escape(request.cookie_jar[key])
+    cookies.merge("#{key}=#{cookie}; Path=/; Secure", URI("https://#{host}"))
+  end
+
+  def deliver_with_forgery_protection!(path, locator, consumptions)
+    token = Nokogiri::HTML(response.body).at_css('input[name="authenticity_token"]')["value"]
+    headers = { "Sec-Fetch-Site" => "same-origin" }
+    post(path, params: { reference: locator }, headers:)
+
+    assert_response :unprocessable_content
+    assert_empty consumptions.all
+    post(path, params: { reference: locator, authenticity_token: token }, headers:)
+  end
+
+  def assert_delivery_response!(callback, consumptions)
+    assert_response :see_other
+    assert_equal "/sign/in/arrival", URI(response.location).path
+    assert_equal URI(callback).host, URI(response.location).host
+    assert response.cookies.key?(AuthenticationCookieName.refresh)
+    assert response.cookies.key?(AuthenticationCookieName.access)
+    assert_equal 1, consumptions.count
+  end
+
+  def reserve_pending_app!
+    FeatureFlags.stub(:enabled?, ->(name) { name == :base_sign_in_completion_available }) do
+      result = VisaAppOidcAuthorizationResultFinalizer.call!(
+        transaction: @transaction, binding: @binding, result_payload: @payload, current_root: nil,
+      )
+      OpBaseAppSignInReservation.find_by!(public_id: result.authorization_code.delete_prefix("p_"))
+    end
+  end
+
   def new_store_connection
     @namespace = Umaxica::Valkey::Namespaces.admission(
       suite_run_id: "visa-result-#{SecureRandom.hex(8)}",
@@ -1598,28 +1988,29 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
     value
   end
 
-  def create_authorized_result(method: "passkey")
-    transaction = create_authorization_transaction
+  def create_authorized_result(method: "passkey", intent: "sign_in")
+    transaction = create_authorization_transaction(intent:)
     binding, admitted = create_authenticated_admission(transaction, method:)
     issue_and_consume_result(transaction, binding, admitted, method:)
     transaction
   end
 
-  def create_authorized_org_result(state: random_base64url(32), nonce: random_base64url(32), dpop_jkt: "B" * 43)
-    transaction = create_org_authorization_transaction(state:, nonce:, dpop_jkt:)
+  def create_authorized_org_result(state: random_base64url(32), nonce: random_base64url(32), dpop_jkt: "B" * 43,
+                                   intent: "sign_in", subject: ORG_SUBJECT)
+    transaction = create_org_authorization_transaction(state:, nonce:, dpop_jkt:, intent:)
     binding, admitted = create_authenticated_org_admission(transaction)
-    admitted.record_passkey_evidence!(subject_ref: ORG_SUBJECT, authentication_epoch: 7)
-    issuance = issue_org_result(transaction, admitted)
+    admitted.record_passkey_evidence!(subject_ref: subject, authentication_epoch: 7)
+    issuance = issue_org_result(transaction, admitted, subject:)
     admitted.complete!
     payload = consume_org_result(issuance, transaction)
 
     [transaction, binding, payload]
   end
 
-  def create_org_authorization_transaction(state:, nonce:, dpop_jkt:)
+  def create_org_authorization_transaction(state:, nonce:, dpop_jkt:, intent:)
     client = OidcClientRegistry.find!("base-org-ww")
     transaction = OidcAuthorizationTransactionCoordinator.issue!(
-      surface: "org", intent: "sign_in", params: {
+      surface: "org", intent:, params: {
         client_id: client.client_id,
         redirect_uri: client.redirect_uris_by_realm.fetch("operator").first,
         response_type: "code",
@@ -1640,7 +2031,7 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
 
   def create_authenticated_org_admission(transaction)
     auth_session, raw_sid = OperatorAuthCeremonySession.issue!
-    browser_nonce = random_base64url(32)
+    browser_nonce = @org_browser_nonce = random_base64url(32)
     handoff = BaseAuthAdmissionCoordinator.issue_handoff!(
       transaction:, base_browser_nonce: browser_nonce, base_token: nil, store: @store,
     )
@@ -1660,11 +2051,11 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
     [binding, admitted]
   end
 
-  def issue_org_result(transaction, admitted)
+  def issue_org_result(transaction, admitted, subject:)
     authentication_method = BaseAppFapiAuthenticationProfile::OIDC_METHODS.fetch("passkey")
     BaseAuthAdmissionCoordinator.register_result_and_issue!(
       surface: "org", login_challenge: transaction.login_challenge,
-      actor: Data.define(:public_id).new(ORG_SUBJECT), session_ref: admitted.sid_digest,
+      actor: Data.define(:public_id).new(subject), session_ref: admitted.sid_digest,
       auth_method: authentication_method,
       acr: BaseAppFapiAuthenticationProfile::ASSURANCE.fetch(authentication_method),
       authentication_event_at: admitted.authentication_event_at,
@@ -1679,7 +2070,7 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
     )
   end
 
-  def create_authorization_transaction
+  def create_authorization_transaction(intent: "sign_in")
     config = OidcClientRegistry.find!("base-app-ww")
     redirect_uri = config.redirect_uris_by_realm.fetch("client").first
     params = {
@@ -1693,7 +2084,7 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
       code_challenge_method: "S256",
     }
     transaction = OidcAuthorizationTransactionCoordinator.issue!(
-      surface: "app", intent: "sign_in", params:,
+      surface: "app", intent:, params:,
     ).transaction
     ClientOidcParContext.create!(
       transaction_id: transaction.id,
@@ -1709,7 +2100,7 @@ class VisaAppOidcAuthorizationResultFinalizerTest < ActionDispatch::IntegrationT
 
   def create_authenticated_admission(transaction, method: "passkey")
     original_auth_session, original_sid = ClientAuthCeremonySession.issue!
-    browser_nonce = random_base64url(32)
+    browser_nonce = @app_browser_nonce = random_base64url(32)
     handoff = BaseAuthAdmissionCoordinator.issue_handoff!(
       transaction:, base_browser_nonce: browser_nonce, base_token: nil, store: @store,
     )

@@ -115,6 +115,24 @@ class ClientAuthApiResponseVerifierTest < ActiveSupport::TestCase
     assert_equal :invalid, verify(negative, operation: "credential_commit").status
   end
 
+  test "telephone registration completion requires an explicit nonnegative authentication epoch" do
+    operation = "registration_credential"
+    attributes = { "sub" => "a" * 21, "registration_id" => "a" * 21 }
+    [0, 1].each do |epoch|
+      token = signed_response(
+        operation:, result: "completed", attributes: attributes.merge("authentication_epoch" => epoch),
+      )
+
+      assert_predicate verify(token, operation:), :verified?
+    end
+
+    [{}, { "authentication_epoch" => -1 }, { "authentication_epoch" => "0" }].each do |epoch|
+      token = signed_response(operation:, result: "completed", attributes: attributes.merge(epoch))
+
+      assert_equal :invalid, verify(token, operation:).status
+    end
+  end
+
   test "requires an explicit unique list of known methods in signed App step-up account status" do
     operation = "step_up_account_status"
     attributes = { "sub" => "a" * 21, "authentication_epoch" => 0, "security_mode_id" => SecurityModeConfigurable::NORMAL }

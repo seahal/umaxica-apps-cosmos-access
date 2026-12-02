@@ -80,6 +80,15 @@ class DbscHeaderBoundaryTest < Minitest::Test
 
     def dbsc_token_record = @record
 
+    # Production controllers inherit this from OpBrowserSessionRequest; the refresh cookie names
+    # the host's record.
+    def token_from_refresh_cookie = @record
+
+    # Without a refresh-cookie root the endpoint falls back to the access token; this host has none.
+    def extract_access_token(_cookie_key) = nil
+
+    def resolve_op_browser_session(_access_token) = Struct.new(:root).new(nil)
+
     def issue_dbsc_challenge_for!(record, purpose:)
       raise ArgumentError unless purpose == "renewal"
 
@@ -137,7 +146,9 @@ class DbscHeaderBoundaryTest < Minitest::Test
     assert_empty @logs.string.scan(/old-challenge|Injected/)
   end
 
-  def test_rejects_unknown_or_unregistered_identifiers_before_changing_a_challenge
+  # A refresh for an identifier this root never registered ends the browser's DBSC session
+  # (`continue: false`) instead of refusing it, so the browser stops retrying a dead session.
+  def test_ends_unknown_or_unregistered_identifiers_before_changing_a_challenge
     [SignController].each do |controller_class|
       [nil, "", "different-session"].each do |registered|
         record = Record.new(registered, "old-challenge")
@@ -147,7 +158,8 @@ class DbscHeaderBoundaryTest < Minitest::Test
 
         controller_class.new(record).dispatch(:create, request, response)
 
-        assert_equal 403, response.status
+        assert_equal 200, response.status, registered.inspect
+        assert_equal({ "session_identifier" => "session", "continue" => false }, JSON.parse(response.body))
         assert_nil response.get_header("Secure-Session-Challenge")
         assert_equal "old-challenge", record.dbsc_challenge
       end

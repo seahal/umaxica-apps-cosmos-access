@@ -7,6 +7,7 @@ module Auth
       include ::AppSignInEndedResponse
       include ::AuthCeremonySidCookie
       include ::BrowserNavigationRequest
+      include ::AuthAppSignFlowBinding
 
       AUTHENTICATION_MODE = :open
 
@@ -55,21 +56,32 @@ module Auth
       private
 
       def accept_registration(admitted, callback, provider)
-        candidate =
-          accept_callback!(admitted, "signup") do |ceremony|
+        accept_callback!(admitted, "signup") do |ceremony, binding, now|
+          if binding.sign_method_started?
+            raise BaseAuthAdmissionCoordinator::Denied.new("authentication already started", code: "method_started")
+          end
+
+          nonce = SecureRandom.urlsafe_base64(32)
+          flow = binding.sign_up_flows.create!(
+            entry_method: provider, step: "start", nonce_digest: Digest::SHA256.hexdigest(nonce), issued_at: now,
+            expires_at: [binding.curfew_at, ceremony.expires_at].min,
+          )
+          flow.start_sign_up_social_callback!
+          candidate =
             IdentitySocialCeremonyCandidateStore.store!(
               surface: "app", actor_ref: ceremony.sid_digest, session_ref: ceremony.sid_digest,
               transaction_id: ceremony.authorization_transaction_ref, operation: "signup", provider:,
               callback_result: callback, expires_at: ceremony.expires_at,
             )
-          end
-        session[BaseAppEmailRegistrationSession::SESSION_KEY] = {
-          "phase" => "#{provider}_confirmation",
-          "method" => provider,
-          "sid_digest" => admitted.sid_digest,
-          "candidate_ref" => candidate.ref,
-        }
-        registration_confirmation_path(provider)
+          session[LOCATOR_KEY] = nonce
+          session[BaseAppEmailRegistrationSession::SESSION_KEY] = {
+            "phase" => "#{provider}_confirmation",
+            "method" => provider,
+            "sid_digest" => ceremony.sid_digest,
+            "candidate_ref" => candidate.ref,
+          }
+          registration_confirmation_path(provider, sign_flow_query(flow))
+        end
       end
 
       def accept_callback!(admitted, intent, &)
@@ -78,10 +90,10 @@ module Auth
         )
       end
 
-      def registration_confirmation_path(provider)
+      def registration_confirmation_path(provider, query)
         case provider
-        when "google" then auth_app_sign_up_requirements_google_confirmation_path
-        when "apple" then auth_app_sign_up_requirements_apple_confirmation_path
+        when "google" then auth_app_sign_up_requirements_google_confirmation_path(query)
+        when "apple" then auth_app_sign_up_requirements_apple_confirmation_path(query)
         else raise ArgumentError, "unsupported registration provider"
         end
       end
@@ -110,20 +122,37 @@ module Auth
           },
         )
         return unavailable if result.unavailable?
-        return refuse unless result.verified? && result.claims.fetch("result") == "verified"
+        return refuse unless result.verified?
+        return render_social_account_not_found(principal.provider) if result.claims.fetch("result") == "not_active"
+        return refuse unless result.claims.fetch("result") == "verified"
 
-        accept_callback!(admitted, "login") do |ceremony|
-          ceremony.record_authentication_evidence!(
+        accept_callback!(admitted, "login") do |ceremony, binding, now|
+          flow = start_sign_in_method!(binding, ceremony, now, method: principal.provider, phase: "social_callback")
+          flow.complete_sign_in!
+          authentication_completion_path(
+            ceremony,
             method: principal.provider, subject_ref: result.claims.fetch("sub"),
             authentication_epoch: result.claims.fetch("authentication_epoch"),
           )
         end
-        auth_app_sign_oidc_handoff_path
       end
 
       def unavailable
         request.session_options[:skip] = true
         render plain: "ソーシャル認証を利用できません。最初からやり直してください", status: :service_unavailable
+      end
+
+      # The provider account is verified but has no active Umaxica account. The page tells the user so
+      # instead of the generic refusal, and leaves the ceremony intact so another method can be chosen.
+      def render_social_account_not_found(provider)
+        request.session_options[:skip] = true
+        provider_name =
+          case provider
+          when "google" then "Google"
+          when "apple" then "Apple"
+          else raise ArgumentError, "unsupported sign-in provider"
+          end
+        render :not_found, status: :not_found, locals: { provider_name: }
       end
 
       def set_google_callback_headers

@@ -162,6 +162,23 @@ function bindContainer(container, { credentials, fetcher, navigate, publicKeyCre
       }).finally(() => resetTurnstile(container));
       abortController.signal.throwIfAborted();
       challengeInput.value = request.challengeId;
+      if (request.flowBinding) {
+        const action = new URL(form.action, globalThis.location.href);
+        if (action.origin !== globalThis.location.origin) {
+          throw new TypeError("WebAuthn result form must be same-origin");
+        }
+        action.searchParams.set("fb", request.flowBinding);
+        form.action = action.href;
+        const cancelForm = container.querySelector("[data-webauthn-flow-cancellation] form");
+        if (cancelForm instanceof HTMLFormElement) {
+          const cancel = new URL(cancelForm.action, globalThis.location.href);
+          if (cancel.origin !== globalThis.location.origin) {
+            throw new TypeError("WebAuthn cancellation form must be same-origin");
+          }
+          cancel.searchParams.set("fb", request.flowBinding);
+          cancelForm.action = cancel.href;
+        }
+      }
 
       const credential =
         mode === "assertion"

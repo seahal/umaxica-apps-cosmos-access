@@ -6,6 +6,7 @@ module Auth
     module Sign
       module In
         class SecretsController < ::ApplicationController
+          include ::AuthAppSignFlowBinding
           include ::RegisteredRpFormTargets
           include ::AppSignInEndedResponse
           include ::AuthCeremonySidCookie
@@ -50,8 +51,59 @@ module Auth
           def create
             return refuse unless valid_input? && turnstile_verified?
 
-            require_live_authentication_admission!(@admission_binding)
-            result = ClientAuthApiClient.new.call(
+            started_flow =
+              with_live_authentication_admission!(@admission_binding) do |binding, _transaction, ceremony, now|
+                flow = retryable_secret_flow(binding, now, lock: true)
+                if flow
+                  flow.renew_auth_phase!("secret_verification")
+                  flow
+                else
+                  start_sign_in_method!(binding, ceremony, now, method: "secret", phase: "secret_verification")
+                end
+              end
+
+            result = authenticate_secret
+            with_live_authentication_admission!(@admission_binding) do |binding, _transaction, ceremony, now|
+              flow = binding.sign_in_flows.lock.find(started_flow.id)
+              unless flow.auth_phase_open?(now) && flow.sign_in_primary_pending? && sign_flow_locator_matches?(flow) &&
+                  flow.step == "secret_verification" && flow.step_version == started_flow.step_version
+                next render_app_sign_in_ended
+              end
+
+              next refuse if result.verified? && result.claims.fetch("result") == "not_active"
+
+              unless result.verified? && result.claims.fetch("result") == "verified"
+                flow.halt_sign_in!
+                session.delete(LOCATOR_KEY)
+                session.delete(BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY)
+                next result.unavailable? ? unavailable : render_app_sign_in_ended
+              end
+
+              flow.complete_sign_in!
+              path = authentication_completion_path(
+                ceremony, method: "secret", subject_ref: result.claims.fetch("sub"),
+                          authentication_epoch: result.claims.fetch("authentication_epoch"),
+              )
+              redirect_to(path, status: :see_other)
+            end
+          end
+
+          private
+
+          def retryable_secret_flow(binding, now, lock: false)
+            nonce = session[LOCATOR_KEY]
+            return unless nonce.is_a?(String)
+
+            scope = binding.sign_in_flows
+            scope = scope.lock if lock
+            flow = scope.find_by(
+              entry_method: "secret", step: "secret_verification", nonce_digest: Digest::SHA256.hexdigest(nonce),
+            )
+            flow if flow&.sign_in_primary_pending? && flow.auth_phase_open?(now)
+          end
+
+          def authenticate_secret
+            ClientAuthApiClient.new.call(
               operation: "secret_authentication",
               attributes: {
                 identifier: selected_identifier,
@@ -60,19 +112,7 @@ module Auth
                 ceremony_id: @auth_session.id,
               },
             )
-            return unavailable if result.unavailable?
-            return refuse unless result.verified? && result.claims.fetch("result") == "verified"
-
-            with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, ceremony, _now|
-              ceremony.record_authentication_evidence!(
-                method: "secret", subject_ref: result.claims.fetch("sub"),
-                authentication_epoch: result.claims.fetch("authentication_epoch"),
-              )
-              redirect_to(auth_app_sign_oidc_handoff_path, status: :see_other)
-            end
           end
-
-          private
 
           def require_secret_admission
             return unavailable unless SignEntryAvailabilityResolver.call(surface: "app", flow: "sign_in").available?
@@ -85,6 +125,12 @@ module Auth
               surface: "app", reference: session[BaseFapiAuthAdmission::SESSION_KEY],
             )
             @admission_binding = binding
+            registration_entry = binding.registration_sign_in_entry?(session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY])
+            if binding.sign_method_started? && !registration_entry &&
+                !retryable_secret_flow(binding, ClientSignInFlow.database_now)
+              return render_app_sign_in_ended
+            end
+
             return refuse unless AuthEntryIntentResolver.allows?(
               binding, target: "sign_in",
                        registration_sign_in_ref: session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY],

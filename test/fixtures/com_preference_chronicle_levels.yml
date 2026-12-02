@@ -1,0 +1,11 @@
+# == Schema Information
+#
+# Table name: com_preference_chronicle_levels
+# Database name: chronicle
+#
+#  id :bigint           not null, primary key
+#
+id_0:
+  id: 0
+id_1:
+  id: 1

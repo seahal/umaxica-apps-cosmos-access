@@ -81,9 +81,10 @@ nothing to render or follow.
 
 ## Color Theme
 
-Every screen **MUST** provide a light and a dark theme and follow the operating system setting
-through `prefers-color-scheme`. Colors are defined once as custom properties in the shared
-stylesheet and redefined for dark mode there. Screens **MUST NOT** offer a theme switcher.
+Every screen **MUST** provide light and dark themes. Use the validated Base Display Snapshot
+and request-local theme override for presentation. When the resolved theme is system, follow
+`prefers-color-scheme`. Colors are defined once as custom properties in the shared stylesheet
+and redefined for dark mode there. Screens **MUST NOT** offer a theme switcher.
 
 Why: a ceremony page has no settings to remember a choice in, and a switcher would be navigation
 inside the ceremony.

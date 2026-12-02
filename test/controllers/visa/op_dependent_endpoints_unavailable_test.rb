@@ -18,18 +18,19 @@ class VisaOpDependentEndpointsUnavailableTest < ActionDispatch::IntegrationTest
       root = roots.find(ActiveRecord::FixtureSet.identify(:one))
       root.update!(authentication_context: "normal") if type == "operator"
       device = devices.find(root.device_session_id)
+      proof_key = OpenSSL::PKey::RSA.generate(3072)
+      jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
+      thumbprint = JitSecurityJwtThumbprintCalculator.calculate(jwk)
+      # A DPoP-bound access token is honoured only for a grant bound to the same key (cnf.jkt).
       grant = grants.create!(
         root_key => root.id, :device_session_id => device.id, :authentication_epoch => root.authentication_epoch,
         :oidc_client_id => client_id, :oidc_scope => "openid", :oidc_jti => SecureRandom.uuid,
-        :refresh_token_expires_at => 1.minute.from_now,
+        :refresh_token_expires_at => 1.minute.from_now, :dpop_jkt => thumbprint,
       )
       client = OidcClientRegistry.find!(client_id)
       host = OidcIssuer.host_for_resource_type(type)
       host!(host)
       https!
-      proof_key = OpenSSL::PKey::RSA.generate(3072)
-      jwk = JWT::JWK.new(proof_key.public_key).export.stringify_keys
-      thumbprint = JitSecurityJwtThumbprintCalculator.calculate(jwk)
       token = AuthenticationTokenService.encode(
         nil, host: host, resource_type: type, session_public_id: root.public_id,
              base_session_public_id: root.public_id, oidc_sid: grant.public_id, oidc_jti: grant.oidc_jti,

@@ -57,15 +57,20 @@ Rails.application.configure do
     ENV["RATE_LIMIT_NAMESPACE_SUFFIX"].presence,
   ].compact.join(":")
   config.x.rate_limit.namespace = rate_limit_namespace
-  config.x.rate_limit.store =
-    ActiveSupport::Cache::RedisCacheStore.new(
-      url: valkey.rate_limit.url,
-      namespace: rate_limit_namespace,
-      error_handler: Umaxica::Valkey::StoreErrorHandler.lambda_for("rate_limit"),
-      # Not Marshal: a value written into Valkey must never deserialize into code on read
-      # (docs/runbooks/valkey-protection.md).
-      serializer: :message_pack,
-    )
+  # Built after initialization: constructing a message_pack store here loads
+  # ActiveSupport::MessagePack before the app is initialized, which Rails reports as an early load
+  # hook in development. Development does not eager-load, so no controller reads the store sooner.
+  config.after_initialize do
+    config.x.rate_limit.store =
+      ActiveSupport::Cache::RedisCacheStore.new(
+        url: valkey.rate_limit.url,
+        namespace: rate_limit_namespace,
+        error_handler: Umaxica::Valkey::StoreErrorHandler.lambda_for("rate_limit"),
+        # Not Marshal: a value written into Valkey must never deserialize into code on read
+        # (docs/runbooks/valkey-protection.md).
+        serializer: :message_pack,
+      )
+  end
 
   # Don't care if the mailer can't send.
   config.action_mailer.raise_delivery_errors = true
@@ -202,6 +207,8 @@ Rails.application.configure do
   config.hosts.concat(
     (localhost_tunnel_hosts + env_hosts).compact_blank.uniq,
   )
+  config.hosts << "mission-access.umaxica.dev"
+  config.hosts << "mission-cockpit.umaxica.dev"
   config.hosts << "flipper-access.umaxica.dev"
 
   # Local development container entry points, including the published host port 3001.

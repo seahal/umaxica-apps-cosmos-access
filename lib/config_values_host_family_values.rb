@@ -30,6 +30,14 @@ class << ConfigValues::HostFamilyValues
     uri = raw.match?(%r{\Ahttps?://}) ? raw : "https://#{raw}"
     ConfigValues.build(uri, allow_localhost: !production)
   rescue KeyError
-    raise KeyError, "Missing required ENV key: #{key}"
+    # This is the first ENV read at boot, so outside production a miss usually means the shell
+    # never loaded .envrc rather than that one variable is absent.
+    hint =
+      if production
+        ""
+      else
+        " (outside production these come from .envrc; load it with direnv, e.g. `direnv exec . bin/rails ...`)"
+      end
+    raise KeyError, "Missing required ENV key: #{key}#{hint}"
   end
 end

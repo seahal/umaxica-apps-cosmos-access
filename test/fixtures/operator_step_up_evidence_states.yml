@@ -1,0 +1,11 @@
+# == Schema Information
+#
+# Table name: operator_step_up_evidence_states
+# Database name: op_base_org
+#
+#  id :bigint           not null, primary key
+#
+absent:
+  id: 10
+recorded:
+  id: 20

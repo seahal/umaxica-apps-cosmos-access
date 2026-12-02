@@ -144,7 +144,6 @@ class OpAuthorityStopPublicIdCollisionTest < ActiveSupport::TestCase
         realm: realm, roots: [], cause: "identity_stop", principal_public_id: principal_public_id,
         authority_evidence_ref: "retained-identity", cutoff_epoch: 1,
       ).stop
-      SecureRandom.random_number(1_000_000) + 9_300_000
       device = device_model.create!(subject_public_id: principal_public_id)
       root = token_model.create!(
         subject_public_id: device.subject_public_id, device_session: device, authentication_epoch: 0,

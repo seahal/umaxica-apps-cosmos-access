@@ -31,3 +31,34 @@ it("conceals a restored Auth page without a live history snapshot", async () => 
     vi.unstubAllGlobals();
   }
 });
+
+it("ignores a first load and a restore while no main content exists", async () => {
+  vi.resetModules();
+  document.body.innerHTML = `
+    <script type="module" data-auth-ceremony-history-guard data-endpoint="/sign/in"
+            data-snapshot="snap-3" data-refusal="Refused"></script>
+  `;
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    await import("../../../app/assets/javascripts/auth/history_guard.js");
+
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    await Promise.resolve();
+
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  ["missing", ""],
+  ["incomplete", `<script type="module" data-auth-ceremony-history-guard data-endpoint="/sign/in"></script>`],
+])("fails visibly when the guard data is %s", async (_label, markup) => {
+  vi.resetModules();
+  document.body.innerHTML = markup;
+
+  await expect(import("../../../app/assets/javascripts/auth/history_guard.js")).rejects.toThrow(TypeError);
+});

@@ -12,11 +12,23 @@ class BaseAppEmailRegistrationOtpOperation
 
   public
 
+  def current?(transaction_ref:, now:)
+    transaction = requests.find_by(transaction_id: transaction_ref)
+    transaction&.email_otp_deliverable?(generation: transaction.otp_generation, at: now)
+  end
+
   def issue(destination:)
     destination = IdentifierBlindIndex.normalize_email(destination)
     raise Refused, "invalid registration address" unless destination&.bytesize&.between?(3, 254)
 
-    transaction, code = with_live_admission { issue_locked(destination) }
+    transaction, code =
+      with_live_admission do |binding, _parent, ceremony, now|
+        next if block_given? && !yield(binding, ceremony, now)
+
+        issue_locked(destination)
+      end
+    return unless transaction
+
     begin
       job = with_live_admission { deliver(transaction, destination, code) }
       raise ActiveJob::EnqueueError if job.enqueue_error
@@ -59,7 +71,7 @@ class BaseAppEmailRegistrationOtpOperation
       end
     BaseAuthAdmissionCoordinator.with_live_authentication_admission!(
       binding:, ceremony_session_id: @ceremony.id,
-    ) { yield }
+    ) { |*context| yield(*context) }
   rescue BaseAuthAdmissionCoordinator::Denied => e
     raise if e.code == "expired_admission"
 
@@ -74,12 +86,10 @@ class BaseAppEmailRegistrationOtpOperation
   end
 
   def issue_locked(destination)
-    now = ClientEmailCeremonyTransaction.database_now
     digest = IdentifierBlindIndex.bidx_for_email(destination, realm: "app")
     current = requests.order(id: :desc).first
     if current
-      raise Refused, "signup resend unavailable" unless current.normalized_email_digest == digest &&
-        current.updated_at <= ContactOtpTimingValue::SEND_COOLDOWN.ago(now)
+      raise Refused, "signup resend unavailable" unless current.normalized_email_digest == digest
 
       return [current, current.reissue_email_otp!]
     end

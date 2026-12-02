@@ -27,7 +27,7 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "issuing a passkey challenge does not block toggling from sign_in to sign_up" do
+  test "issuing a passkey challenge blocks toggling from sign_in to sign_up" do
     https!
     navigation = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
     host!(ENV.fetch("PUBLIC_AUTH_SERVICE_URL"))
@@ -92,8 +92,115 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
 
     post "/sign/toggle", params: { to: "sign_up", ceremony: ceremony_param }, headers: toggle_headers
 
+    assert_response :bad_request
+    assert_nil response.location
+    assert_equal "passkey", binding.association(:sign_in_flows).scope.sole.entry_method
+  end
+
+  test "starting Email Sign In closes both entries, toggle and other methods" do
+    binding, ceremony, browser_nonce = admit_sign_in_for_toggle!
+    navigation = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
+    Flipper.enable(:sign_in_available_app)
+    email = "entry-#{SecureRandom.hex(8)}@example.test"
+    assertion = ClientAuthApiClient::Result.new(status: :verified, claims: { "result" => "not_active" }, reason: nil)
+    api = Minitest::Mock.new
+    api.expect(:call, assertion, operation: "email_authentication_lookup", attributes: { email: })
+
+    ClientAuthApiClient.stub(:new, -> { api }) do
+      TurnstileVerifierStub.stub(:verify_for_ceremony, { "success" => true }) do
+        post "/sign/in/email",
+             params: { :ceremony => ceremony, :email => email, "cf-turnstile-response" => "fixture-challenge" }
+      end
+    end
+
     assert_response :see_other
-    assert_equal "/oidc/toggle", URI(response.location).path
+    step = URI(response.location).request_uri
+    flow = binding.association(:sign_in_flows).scope.sole
+
+    assert_predicate flow, :sign_in_primary_pending?
+    %w(/sign/in /sign/up /sign/in/passkey/new /sign/in/secret/new /sign/in/email/new).each do |path|
+      get path, params: { ceremony: }, headers: navigation
+
+      assert_includes [400, 410], response.status, path
+      assert_nil response.location
+    end
+    post "/sign/toggle", params: { to: "sign_up", ceremony: }, headers: toggle_headers
+
+    assert_response :bad_request
+    assert_nil response.location
+    assert_predicate flow.reload, :sign_in_primary_pending?
+    email_path = URI(step)
+    delete "/sign/in/email?#{email_path.query}"
+
+    assert_response :see_other
+    cancellation = URI(response.location)
+
+    assert_equal "/oidc/cancellation", cancellation.path
+    assert_predicate flow.reload, :sign_in_cancelled?
+    get step, headers: navigation
+
+    assert_response :gone
+    get "/sign/in", headers: navigation
+
+    assert_response :gone
+    assert_rp_cancellation(binding, cancellation, navigation, browser_nonce)
+    api.verify
+  end
+
+  test "starting Email or Telephone Sign Up refuses entries and stale step reads" do
+    { "email" => "signup-#{SecureRandom.hex(8)}@example.test",
+      "telephone" => "+819012345678", }.each do |channel, contact|
+      reset!
+      binding, ceremony, = admit_sign_in_for_toggle!(intent: "sign_up")
+      navigation = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
+      Flipper.enable(:sign_up_available_app)
+      get "/sign/up", headers: navigation
+
+      assert_response :ok
+      assert_select "a[href=?]", "/sign/up/#{channel}/new?ceremony=#{ceremony}"
+      proof = response.parsed_body.at_css("script[data-snapshot]")["data-snapshot"]
+      history = { "X-Cosmos-Ceremony-History" => proof, "Sec-Fetch-Site" => "same-origin" }
+      head "/sign/up", headers: history
+
+      assert_response :no_content
+      assert_nil response.headers["Set-Cookie"]
+      head "/sign/up", headers: history.merge("X-Cosmos-Ceremony-History" => "0" * 64)
+
+      assert_response :gone
+      get "/sign/up/#{channel}/new", params: { ceremony: "0" * 64 }, headers: navigation
+
+      assert_response :gone
+      assert_nil response.location
+      get "/sign/up/#{channel}/new", params: { ceremony: }, headers: navigation
+
+      assert_response :ok
+      assert_select "form[action=?]", "/sign/up/#{channel}?ceremony=#{ceremony}"
+      fields = { channel => contact, "confirm_policy" => "1", "cf-turnstile-response" => "fixture-challenge" }
+      TurnstileVerifierStub.stub(:verify_for_ceremony, { "success" => true }) do
+        post "/sign/up/#{channel}", params: fields.merge("ceremony" => ceremony)
+      end
+
+      assert_response :see_other
+      old_step = URI(response.location).request_uri
+      flow = binding.association(:sign_up_flows).scope.sole
+      other = (channel == "email") ? "telephone" : "email"
+      %W(/sign/in /sign/up /sign/up/#{channel}/new /sign/up/#{other}/new).each do |path|
+        get path, headers: navigation
+
+        assert_includes [400, 410], response.status, path
+        assert_nil response.location
+      end
+      post "/sign/toggle", params: { to: "sign_in", ceremony: }, headers: toggle_headers
+
+      assert_response :bad_request
+      assert_nil response.location
+
+      flow.renew_auth_contact_phase!
+      get old_step, headers: navigation
+
+      assert_response :gone
+      assert_predicate flow.reload, :sign_up_contact_pending?
+    end
   end
 
   test "bound intent selects the correct page and rejects unavailable switches" do
@@ -441,6 +548,23 @@ class Auth::App::Sign::TogglesControllerTest < ActionDispatch::IntegrationTest
     assert_predicate binding.reload, :redeemed?
 
     [binding, Digest::SHA256.hexdigest(handoff.reference), browser_nonce]
+  end
+
+  def assert_rp_cancellation(binding, cancellation, navigation, browser_nonce)
+    parent = ClientOidcAuthorizationTransaction.find(binding.authorization_transaction_id)
+    host!(cancellation.host)
+    with_visa_browser_nonce(browser_nonce) { get(cancellation.request_uri, headers: navigation) }
+
+    assert_response :see_other
+    location = URI(response.location)
+    expected = URI(parent.redirect_uri)
+
+    assert_equal [expected.scheme, expected.host, expected.path], [location.scheme, location.host, location.path]
+    values = URI.decode_www_form(location.query).to_h
+
+    assert_equal "access_denied", values.fetch("error")
+    assert_equal parent.state, values.fetch("state")
+    assert_not values.key?("code")
   end
 
   def auth_sid_cookie_name

@@ -179,7 +179,7 @@ class VisaOauthIntrospectionsControllerTest < ActionDispatch::IntegrationTest
           if invalid.is_a?(Array) || invalid&.start_with?("https://")
             JitSecurityJwtKeyring.encode(
               base_claims.merge("jti" => SecureRandom.uuid, "aud" => invalid),
-              typ: "JWT", issuer_id: "oidc_client:#{client.jwt_namespace}",
+              typ: OidcClientAssertionJwt::TOKEN_TYPE, issuer_id: "oidc_client:#{client.jwt_namespace}",
             )
           else
             invalid
@@ -194,7 +194,7 @@ class VisaOauthIntrospectionsControllerTest < ActionDispatch::IntegrationTest
 
       valid_assertion = JitSecurityJwtKeyring.encode(
         base_claims.merge("jti" => SecureRandom.uuid, "aud" => issuer),
-        typ: "JWT", issuer_id: "oidc_client:#{client.jwt_namespace}",
+        typ: OidcClientAssertionJwt::TOKEN_TYPE, issuer_id: "oidc_client:#{client.jwt_namespace}",
       )
       form = body.merge(client_assertion: valid_assertion)
       post endpoint, params: form

@@ -295,6 +295,20 @@ verification results.
   to its own origin using the Rails form and its authenticity token. On successful verification, the
   browser follows Auth's HTTP 303 to the Visa completion page. Cancelling the passkey prompt leaves
   the App method screen available without submitting an assertion.
+- AUTH-51: APP Email sign-in, APP Email/Telephone sign-up, first-method Email enrollment, and Base
+  App Step-Up Email OTP ceremonies allow at most three resends after the initial issue. A resend
+  consumes one slot atomically with admission under the owning row lock; delivery refusal does not
+  restore it. The 30-second cooldown and five verification-failure limit remain independent, and a
+  resend never resets verification failures. An exhausted ceremony refuses another resend, hides
+  internal counter values, and offers a new-ceremony path. See the
+  [resend-limit backlog](../backlog/2026-11-29-otp-resend-count-limit.md).
+- AUTH-52: Visa authorization reuses an eligible active same-realm root for an interactive request
+  from a registered same-site client only when `prompt` is omitted and the client, scope, and
+  authentication-context requirements are satisfied. `prompt=login`, an unmet step-up/`acr`
+  requirement, exceeded `max_age`, or an unusable root continues through Auth; `prompt=none`
+  behavior remains unchanged. See the
+  [root-login boundary](../../adr/base-auth-ceremony-and-seven-rp-boundary.md) and
+  [Visa session matrix](../backlog/2026-12-01-visa-rp-session-state-matrix.md).
 
 Sources:
 [authentication contract](../../.agents/harnesses/rules/generic/authentication-boundaries.mdc),

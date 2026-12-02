@@ -26,15 +26,18 @@ class EmailSignUpOtpDeliveryGuardTest < ActiveSupport::TestCase
     messages = []
     Rails.logger.stub(:info, ->(message) { messages << message }) do
       assert_not EmailSignUpOtpDeliveryGuard.call(binding:, destination: "other@example.test", code:) { delivered += 1 }
+      transaction.update_column(:otp_issued_at, 31.seconds.ago)
       transaction.reissue_email_otp!
 
       assert_not EmailSignUpOtpDeliveryGuard.call(binding:, destination:, code:) { delivered += 1 }
     end
     assert_equal 1, delivered
     assert_equal(
-      %w(binding_mismatch challenge_unavailable).map do |reason|
-        { "event" => "email.signup_otp_delivery_refused", "data" => { "reason" => reason } }
-      end,
+      [
+        { "event" => "email.signup_otp_delivery_refused", "data" => { "reason" => "binding_mismatch" } },
+        { "event" => "auth.email_otp.delivery_suppressed", "data" => { "reason" => "challenge_not_deliverable" } },
+        { "event" => "email.signup_otp_delivery_refused", "data" => { "reason" => "challenge_unavailable" } },
+      ],
       messages.map { |message| JSON.parse(message) },
     )
   end

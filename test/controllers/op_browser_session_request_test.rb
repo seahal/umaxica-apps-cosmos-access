@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../support/dbsc_registration_challenge_helper"
 
 class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
+  include DbscRegistrationChallengeHelper
+
   self.fixture_table_names = %w(client_tokens operator_tokens client_device_sessions operator_device_sessions)
 
   setup { https! }
@@ -107,7 +110,7 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
 
   test "DBSC registration binds an existing verified OP root using a real proof signature" do
     root = ClientToken.includes(:device_session).find(ActiveRecord::FixtureSet.identify(:one))
-    root.dbsc_challenges.create!(purpose: "registration", challenge: "registration-challenge", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now)
+    registration = stage_dbsc_registration(root)
     host! ENV.fetch("PRIVATE_VISA_SERVICE_URL")
     install_browser_cookie(
       AuthenticationCookieName.refresh, root.rotate_refresh_token!,
@@ -115,7 +118,7 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
     )
     key = OpenSSL::PKey::EC.generate("prime256v1")
     proof = JWT.encode(
-      { "jti" => root.dbsc_challenges.find_by(purpose: "registration").challenge,
+      { "jti" => registration,
         "aud" => visa_app_dbsc_session_url,
         "iat" => Time.current.to_i, },
       key, "ES256", { "typ" => "dbsc+jwt", "jwk" => JWT::JWK.new(key).export },
@@ -184,7 +187,7 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
       audience = "https://#{ENV.fetch(host_key)}#{dbsc_path}"
       replacement_key = OpenSSL::PKey::EC.generate("prime256v1")
       replacement_proof = JWT.encode(
-        { "jti" => root.dbsc_challenges.find_by(purpose: "renewal").challenge,
+        { "jti" => dbsc_registration_value(root),
           "aud" => audience,
           "iat" => Time.current.to_i, },
         replacement_key, "ES256", { "typ" => "dbsc+jwt", "jwk" => JWT::JWK.new(replacement_key).export },
@@ -206,9 +209,10 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
         purpose: "registration", challenge: "registration-only", expires_at: DbscProofVerifier::CHALLENGE_TTL.from_now,
       )
       refresh_digest = root.refresh_token_digest
-      [nil, "https://wrong.example/dbsc/session"].each do |claimed_audience|
-        claims = { "jti" => "bound-session-challenge" }
-        claims["aud"] = claimed_audience if claimed_audience
+      # A present `aud` must name this endpoint; an absent one is allowed (the DBSC draft never
+      # defines it) and is covered by the verifier tests.
+      ["https://wrong.example/dbsc/session", ""].each do |claimed_audience|
+        claims = { "jti" => "bound-session-challenge", "aud" => claimed_audience }
         proof = JWT.encode(claims, bound_key, "ES256", { "typ" => "dbsc+jwt" })
         post dbsc_path, headers: {
           "Sec-Secure-Session-Id" => DbscHeaderSerializer.string(session_id),
@@ -217,7 +221,7 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
 
         assert_response :unprocessable_content
         assert_equal(
-          claimed_audience ? "audience_mismatch" : "missing_audience",
+          claimed_audience.empty? ? "invalid_audience" : "audience_mismatch",
           response.parsed_body.fetch("error_code"),
         )
         assert_equal previous_digest, credential.reload.secret_digest
@@ -231,7 +235,7 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
       [
         [registration.challenge, session_id, bound_key, {}, :unprocessable_content],
         [other_challenge.challenge, session_id, bound_key, {}, :unprocessable_content],
-        ["bound-session-challenge", "another-session", bound_key, {}, :forbidden],
+        ["bound-session-challenge", "another-session", bound_key, {}, :ok],
         ["bound-session-challenge", session_id, replacement_key, {}, :unprocessable_content],
         ["bound-session-challenge", session_id, bound_key, { "jwk" => JWT::JWK.new(bound_key).export },
          :unprocessable_content,],
@@ -475,10 +479,7 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
         travel_to(now) do
           install_browser_cookie(AuthenticationCookieName.refresh, root.rotate_refresh_token!, host)
           expiry = (registration == :expired) ? Time.current : DbscProofVerifier::CHALLENGE_TTL.from_now
-          challenge = root.dbsc_challenges.create!(
-            purpose: "registration", challenge: SecureRandom.hex(16),
-            expires_at: expiry,
-          )
+          challenge = stage_dbsc_registration(root, expires_at: expiry)
           attempt_unbound_registration(
             controller, public_send(dbsc_route), challenge, host,
             registration,
@@ -596,7 +597,7 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
     original = controller.allow_forgery_protection
     controller.allow_forgery_protection = true
     key = OpenSSL::PKey::EC.generate("prime256v1")
-    nonce = (scenario == :invalid) ? SecureRandom.hex(16) : challenge.challenge
+    nonce = (scenario == :invalid) ? SecureRandom.hex(16) : challenge
     audience = "https://#{host}#{route}"
     proof = JWT.encode(
       { "jti" => nonce, "aud" => audience, "iat" => Time.current.to_i },

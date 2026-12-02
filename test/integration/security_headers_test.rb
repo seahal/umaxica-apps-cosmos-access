@@ -82,8 +82,15 @@ class SecurityHeadersTest < ActionDispatch::IntegrationTest
   test "dynamic content security policy sources do not assume a controller context" do
     initializer = Rails.root.join("config/initializers/content_security_policy.rb").read
     sources = initializer.scan(/->\s*\{[^}]*\}/)
+    # Every request reference must sit inside a lambda, where the check below applies; code
+    # comments are prose and the nonce generator receives its request as an argument.
+    code = initializer.lines.reject { |line| line.lstrip.start_with?("#") }.join
+    outside = sources.reduce(code) { |text, source| text.sub(source, "") }
 
-    assert_predicate sources, :any?, "expected the policy to declare dynamic sources"
+    assert_no_match(
+      /\brequest\b(?!\))/, outside.gsub("->(_request)", ""),
+      "a request reference outside a dynamic source escapes the context check",
+    )
 
     sources.grep(/\brequest\b/).each do |source|
       assert_includes source, "respond_to?(:request)",

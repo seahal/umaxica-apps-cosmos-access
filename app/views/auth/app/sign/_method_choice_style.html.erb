@@ -47,7 +47,7 @@
     --space-group: 2rem;
     --space-section: 3rem;
   }
-  @media (prefers-color-scheme: dark) {
+  @media <%= display_snapshot_dark_media %> {
     :root {
       color-scheme: dark;
       --auth-canvas: #09090b;
@@ -90,15 +90,17 @@
       --auth-fill: rgb(24 24 27 / 14%);
     }
   }
-  @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-    :root {
-      --auth-muted: #d4d4d8;
-      --auth-line: #a1a1aa;
-      --auth-line-strong: #e4e4e7;
-      --auth-accent: #93c5fd;
-      --auth-accent-hover: #bfdbfe;
-      --auth-danger: #ffa198;
-      --auth-fill: rgb(244 244 245 / 22%);
+  @media (prefers-contrast: more) {
+    @media <%= display_snapshot_dark_media %> {
+      :root {
+        --auth-muted: #d4d4d8;
+        --auth-line: #a1a1aa;
+        --auth-line-strong: #e4e4e7;
+        --auth-accent: #93c5fd;
+        --auth-accent-hover: #bfdbfe;
+        --auth-danger: #ffa198;
+        --auth-fill: rgb(244 244 245 / 22%);
+      }
     }
   }
 
@@ -164,7 +166,7 @@
     font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
   .social-apple picture { display: block; height: 100%; flex: none; }
   .social-apple img { display: block; width: auto; height: 100%; }
-  @media (prefers-color-scheme: dark) {
+  @media <%= display_snapshot_dark_media %> {
     .social-google { border-color: #8e918f; background: #131314; color: #e3e3e3; }
     .social-apple { background: #ffffff; color: #000000; }
   }

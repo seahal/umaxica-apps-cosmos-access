@@ -91,6 +91,49 @@ class OidcAuthorizationCodeRedemptionService < ApplicationService
     failure("server_error", "token issuance failed")
   end
 
+  # The admission writer has already authenticated the exact sender and locked the
+  # subject, authorization and pending reservation. Keep the ordinary claim and
+  # refresh issuance in that transaction without creating a redeemable code.
+  def self.issue_activated_base_grant!(transaction:, root:, dpop_jkt:, decision_time:)
+    activation_issuer(transaction).issue_activated_base_grant!(transaction:, root:, dpop_jkt:, decision_time:)
+  end
+
+  def self.reissue_activated_base_id_token!(transaction:, root:, grant:, decision_time:)
+    activation_issuer(transaction).reissue_activated_base_id_token!(transaction:, root:, grant:, decision_time:)
+  end
+
+  def self.activation_issuer(transaction)
+    client = OidcClientRegistry.find!(transaction.client_id)
+    resource_type = (transaction.surface == "app") ? "client" : "operator"
+    new(
+      code: nil, redirect_uri: transaction.redirect_uri, client_id: client.client_id, code_verifier: nil,
+      client:, dpop_proof: nil, token_endpoint_uri: nil, request_method: nil, expected_resource_type: resource_type,
+    )
+  end
+  public_class_method :issue_activated_base_grant!, :reissue_activated_base_id_token!
+  private_class_method :activation_issuer
+
+  def issue_activated_base_grant!(transaction:, root:, dpop_jkt:, decision_time:)
+    raise TokenIssuanceError, "invalid activated authorization" unless enabled_client?
+
+    transaction.reload(lock: true)
+    device = root.device_session_record
+    raise TokenIssuanceError, "activated root is not usable" unless live_root?(transaction, root, device, decision_time)
+
+    result = redeem_grant_locked!(transaction:, root:, device:, dpop_jkt:, decision_time:)
+    raise TokenIssuanceError, "activated authorization grant was refused" unless result.success?
+
+    grant = realm.grant_issuance.includes(:grant).find_by!(authorization_transaction: transaction).grant
+    [grant, result]
+  end
+
+  def reissue_activated_base_id_token!(transaction:, root:, grant:, decision_time:)
+    issue_id_token(
+      transaction:, grant:, amr: [root.established_authentication_method],
+      id_expires_at: [decision_time + OidcIdTokenIssuer::TOKEN_TTL, root.absolute_session_expiry].min, decision_time:,
+    )
+  end
+
   private
 
   attr_reader :code, :redirect_uri, :client_id, :code_verifier, :client, :dpop_proof,

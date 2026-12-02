@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <%= display_meta_tags title: t("visa.oidc_result.continue") %>
+  </head>
+  <body>
+    <main>
+      <%= form_with url: delivery_path, method: :post, local: true, authenticity_token: form_authenticity_token do |form| %>
+        <%= form.hidden_field :reference, value: locator %>
+        <%= form.submit t("visa.oidc_result.continue") %>
+      <% end %>
+    </main>
+  </body>
+</html>

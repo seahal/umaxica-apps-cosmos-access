@@ -137,4 +137,80 @@ class Auth::App::Verification::Registration::TotpsControllerTest < ActionControl
 
     assert_response :forbidden
   end
+
+  test "registration cancellation route keeps the App endpoint contract" do
+    route = Rails.application.routes.recognize_path(
+      "https://#{ENV.fetch("PUBLIC_AUTH_SERVICE_URL")}/verification/registration/totp/cancellation", method: :post,
+    )
+
+    assert_equal "auth/app/verification/registration/totps", route.fetch(:controller)
+    assert_equal "cancel", route.fetch(:action)
+  end
+
+  test "admission and setup pages offer a cancellation that posts to Access" do
+    attempt = SecureRandom.urlsafe_base64(32)
+    get :new, params: { attempt_ref: attempt, ri: "jp" }
+
+    assert_select "form[action=?]", auth_app_verification_registration_totp_cancellation_path(ri: "jp") do
+      assert_select "input[name=attempt_ref][value=?]", attempt
+    end
+
+    key = SecureRandom.urlsafe_base64(32)
+    ClientFirstTotpEnrollment.issue!(
+      browser_key: key, reference: attempt, ceremony: SecureRandom.hex(32),
+      subject: PublicId.generate, expires_at: 5.minutes.from_now,
+    )
+    session[Auth::App::Verification::Registration::TotpsController::SESSION_KEY] = key
+    get :show, params: { ri: "jp" }
+
+    assert_select "form[action=?]", auth_app_verification_registration_totp_cancellation_path(ri: "jp")
+  end
+
+  test "cancellation discards the bound enrollment and returns an RP error" do
+    key = SecureRandom.urlsafe_base64(32)
+    enrollment = ClientFirstTotpEnrollment.issue!(
+      browser_key: key, reference: SecureRandom.urlsafe_base64(32), ceremony: SecureRandom.hex(32),
+      subject: PublicId.generate, expires_at: 5.minutes.from_now,
+    )
+    session[Auth::App::Verification::Registration::TotpsController::SESSION_KEY] = key
+    post :cancel, params: { ri: "us" }
+
+    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/totp/completion?" \
+                         "error=access_denied&ri=us", status: :see_other
+    assert_nil session[Auth::App::Verification::Registration::TotpsController::SESSION_KEY]
+    assert_not ClientFirstTotpEnrollment.exists?(enrollment.id)
+    get :show
+
+    assert_response :forbidden
+  end
+
+  test "cancellation from the admission page returns an RP error without an enrollment" do
+    assert_no_difference("ClientFirstTotpEnrollment.count") do
+      post :cancel, params: { attempt_ref: SecureRandom.urlsafe_base64(32), ri: "jp" }
+    end
+
+    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/totp/completion?" \
+                         "error=access_denied&ri=jp", status: :see_other
+  end
+
+  test "cancellation without browser state refuses a missing or malformed attempt reference" do
+    post :cancel
+
+    assert_response :bad_request
+    post :cancel, params: { attempt_ref: "short" }
+
+    assert_response :bad_request
+  end
+
+  test "cancellation leaves another browser's enrollment intact" do
+    enrollment = ClientFirstTotpEnrollment.issue!(
+      browser_key: SecureRandom.urlsafe_base64(32), reference: SecureRandom.urlsafe_base64(32),
+      ceremony: SecureRandom.hex(32), subject: PublicId.generate, expires_at: 5.minutes.from_now,
+    )
+    session[Auth::App::Verification::Registration::TotpsController::SESSION_KEY] = SecureRandom.urlsafe_base64(32)
+    post :cancel
+
+    assert_response :see_other
+    assert ClientFirstTotpEnrollment.exists?(enrollment.id)
+  end
 end

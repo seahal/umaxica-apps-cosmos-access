@@ -56,6 +56,21 @@ describe("WebAuthn transport", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("carries the signed Auth App flow binding from the options response", async () => {
+    const result = await fetchOptions({
+      url: "/sign/in/passkey/options",
+      csrfToken: "page-token",
+      fetcher: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "X-Auth-Flow-Binding": "signed-page-context" }),
+        json: async () => ({ challenge_id: "challenge-1", options: { challenge: "AQID" } }),
+      }),
+    });
+
+    expect(result.flowBinding).toBe("signed-page-context");
+  });
+
   it("rejects options requests to a different origin before fetching", async () => {
     const fetcher = vi.fn();
 

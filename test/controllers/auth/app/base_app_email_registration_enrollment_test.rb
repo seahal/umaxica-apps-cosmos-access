@@ -11,17 +11,29 @@ class BaseAppEmailRegistrationEnrollmentTest < ActionController::TestCase
     @request.headers["Sec-Fetch-Mode"] = "navigate"
     @request.headers["Sec-Fetch-Dest"] = "document"
     session_key = BaseAppEmailRegistrationSession::SESSION_KEY
-    session[session_key] = { "phase" => "enrolling" }
+    binding, auth_session, _parent, raw_sid = AuthAdmissionTestFactory.admit!(intent: "sign_up")
+    session[BaseFapiAuthAdmission::SESSION_KEY] = binding.entry_ref
+    @request.cookies[JitSessionCookieConfig.force_secure? ? "__Host-auth_sid" : "auth_sid"] = raw_sid
+    nonce = SecureRandom.urlsafe_base64(32)
+    session[AuthAppSignFlowBinding::LOCATOR_KEY] = nonce
+    flow = binding.sign_up_flows.create!(
+      entry_method: "email", step: "start", nonce_digest: Digest::SHA256.hexdigest(nonce),
+      expires_at: binding.curfew_at,
+    )
+    flow.advance_sign_up_to_contact!
+    flow.verify_sign_up_contact!
+    fb = SignFlowBindingCodec.encode(flow)
+    session[session_key] = { "phase" => "enrolling", "sid_digest" => auth_session.sid_digest }
 
-    @controller.stub(:bound_auth_session, true) do
-      get :show
+    @request.query_string = { fb: }.to_query
+    get :show
 
-      assert_response :bad_request
+    assert_response :bad_request
 
-      patch :update, params: { challenge_id: "fixture", attestation_json: "{}" }
+    @request.query_string = { fb: }.to_query
+    patch :update, params: { challenge_id: "fixture", attestation_json: "{}" }
 
-      assert_response :bad_request
-      assert_nil response.headers["Location"]
-    end
+    assert_response :bad_request
+    assert_nil response.headers["Location"]
   end
 end

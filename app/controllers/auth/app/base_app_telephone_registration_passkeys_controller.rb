@@ -6,6 +6,7 @@ module Auth
     class BaseAppTelephoneRegistrationPasskeysController < ::ApplicationController
       include ::RegisteredRpFormTargets
       include ::AuthCeremonySidCookie
+      include ::AuthAppSignFlowBinding
       include ::BaseAppEmailRegistrationSession
       include ::BrowserNavigationRequest
       include ::RateLimit
@@ -38,11 +39,13 @@ module Auth
       def show
         return refuse unless document_navigation_request? && !speculative_navigation_request?
 
-        render :show, layout: false
+        with_telephone_passkey_step do
+          render :show, layout: false
+        end
       end
 
       def create
-        with_live_authentication_admission!(@admission_binding) do
+        with_telephone_passkey_step do
           options = Webauthn::RegistrationVerifier.options_for(
             config: passkey_config, user_id: @registration.fetch("user_handle"),
             user_name: @registration.fetch("registration_id"), surface: :app,
@@ -54,9 +57,17 @@ module Auth
 
       def update
         challenge =
-          with_live_authentication_admission!(@admission_binding) do
+          with_telephone_passkey_step do
             challenge_store.consume_app_fapi!(params.expect(:challenge_id), **challenge_binding)
           end
+        return if performed?
+
+        submit_passkey(challenge)
+      end
+
+      private
+
+      def submit_passkey(challenge)
         input = params.expect(:attestation_json)
         return refuse unless input.is_a?(String) && input.bytesize.between?(1, 24_576)
 
@@ -67,38 +78,37 @@ module Auth
           ) { |key| public_key = key }
         return refuse unless context.aal2_aligned? && public_key.present?
 
-        result = commit_registration(context, public_key)
-        return unavailable if result.unavailable?
-        return refuse unless result.verified? && result.claims.fetch("result") == "completed" &&
-          result.claims.fetch("sub") == @registration.fetch("registration_id")
+        attributes = credential_attributes(context, public_key)
+        with_telephone_passkey_step(halt_on_mismatch: false) { true }
+        return if performed?
 
-        with_live_authentication_admission!(@admission_binding) do
-          session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY] = session[BaseFapiAuthAdmission::SESSION_KEY]
-          session.delete(SESSION_KEY)
-          redirect_to(auth_app_sign_in_path, status: :see_other)
+        result = ClientAuthApiClient.new.call(operation: "registration_credential", attributes:)
+        with_telephone_passkey_step(halt_on_mismatch: false) do |flow, ceremony|
+          next unavailable if result.unavailable?
+          next refuse unless result.verified? && result.claims.fetch("result") == "completed" &&
+            result.claims.fetch("sub") == @registration.fetch("registration_id")
+
+          flow.complete_auth_registration!
+          path = authentication_completion_path(
+            ceremony, method: "passkey", subject_ref: result.claims.fetch("sub"),
+                      authentication_epoch: result.claims.fetch("authentication_epoch"), session_key: SESSION_KEY,
+          )
+          redirect_to(path, status: :see_other)
         end
       end
-
-      private
 
       def load_registration
         @registration = session[SESSION_KEY]
         @ceremony = bound_auth_session(@registration)
-        return refuse unless @ceremony && @registration["phase"] == "telephone_passkey"
-
-        refuse unless @registration.fetch("deadline") > @ceremony.class.database_now.to_i
+        refuse unless @ceremony
       end
 
-      def commit_registration(context, public_key)
-        with_live_authentication_admission!(@admission_binding) do |_binding, _transaction, ceremony, now|
-          unless ceremony.sid_digest == @registration.fetch("sid_digest") &&
-              @registration.fetch("deadline") > now.to_i
-            raise AuthCeremonySession::InvalidTransition, "telephone registration ceremony unavailable"
-          end
+      def with_telephone_passkey_step(halt_on_mismatch: true)
+        with_registration_step(method: "telephone", phase: "guardrail", halt_on_mismatch:) do |flow, ceremony|
+          next refuse unless @registration["phase"] == "telephone_passkey" &&
+            @registration.fetch("deadline") > @ceremony.class.database_now.to_i
 
-          ClientAuthApiClient.new.call(
-            operation: "registration_credential", attributes: credential_attributes(context, public_key),
-          )
+          yield flow, ceremony
         end
       end
 

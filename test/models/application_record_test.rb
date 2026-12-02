@@ -35,6 +35,21 @@ class ApplicationRecordTest < ActiveSupport::TestCase
     assert_predicate ClientTokenStatus.where(id: missing_id), :exists?
   end
 
+  test "ensure_defaults! fills NOT NULL timestamps on a reference model that turns record_timestamps off" do
+    ApplicationRecord.clear_fixed_id_seed_cache!
+    model = OperatorSessionLimitResolutionState
+    missing_id = OperatorSessionLimitResolutionState::CANCELLED
+    model.where(id: missing_id).delete_all
+
+    assert_not model.record_timestamps
+    assert_nothing_raised { model.ensure_defaults! }
+
+    restored = model.find(missing_id)
+
+    assert_not_nil restored.created_at
+    assert_not_nil restored.updated_at
+  end
+
   test "insert_missing_fixed_ids! is idempotent" do
     ApplicationRecord.clear_fixed_id_seed_cache!
     max_id = ClientTokenStatus.maximum(:id) || 0

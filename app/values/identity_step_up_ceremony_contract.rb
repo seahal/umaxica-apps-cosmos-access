@@ -16,6 +16,7 @@ module IdentityStepUpCeremonyContract
     transaction_already_completed transaction_unavailable
     session_expired session_binding_mismatch return_binding_mismatch
     unsupported_method authorization_denied bootstrap_not_fresh unclassified
+    admission_inactive invalid_switch_target method_in_progress_in_session method_started
   ).freeze
 
   class Error < StandardError

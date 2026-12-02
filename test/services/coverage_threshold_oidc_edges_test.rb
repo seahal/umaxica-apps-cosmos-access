@@ -56,7 +56,9 @@ class OidcTokenExchangeRetainedBoundaryTest < ActiveSupport::TestCase
   end
 
   test "private-key JWT refresh authentication refuses secrets and invalid assertions" do
-    client = Struct.new(:registered_token_endpoint_auth_method, :authorization_response_type).new(
+    # The coordinator checks the client's realm against the endpoint's before its auth method.
+    client = Struct.new(:resource_type, :registered_token_endpoint_auth_method, :authorization_response_type).new(
+      "client",
       "private_key_jwt",
       "code",
     )

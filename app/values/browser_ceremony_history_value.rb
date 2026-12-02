@@ -28,10 +28,20 @@ module BrowserCeremonyHistoryValue
       ceremony.id == binding.admitted_auth_ceremony_session_id &&
       ceremony.authorization_transaction_ref == binding.authorization_transaction.transaction_id
 
-    fingerprint(["auth", surface, binding.id, ceremony.id, ceremony.updated_at, session.to_hash.slice(*SESSION_KEYS)])
+    current = ["auth", surface, binding.id, ceremony.id, ceremony.updated_at, session.to_hash.slice(*SESSION_KEYS)]
+    current << app_sign_flow_versions(binding) if surface == :app
+    fingerprint(current)
   rescue BaseAuthAdmissionCoordinator::Denied, ActiveRecord::RecordNotFound
     nil
   end
+
+  def app_sign_flow_versions(binding)
+    [
+      binding.sign_in_flows.order(:id).pluck(:public_id, :state_id, :step_version),
+      binding.sign_up_flows.order(:id).pluck(:public_id, :status_id, :checkpoint_version),
+    ]
+  end
+  private_class_method :app_sign_flow_versions
 
   def visa(transaction:, binding:)
     OpBaseAppRecord.connected_to(role: :writing) do

@@ -2,6 +2,10 @@
 
 # Requires self.class.connection_owner and self.class.database_now from the concrete Email ceremony.
 module EmailCeremonyOtp
+  class ResendLimitReached < StandardError; end
+
+  class ResendCoolingDown < StandardError; end
+
   OTP_PURPOSES = %w(sign_up sign_in recovery withdrawal credential_registration).freeze
   OTP_PURPOSE_OPERATIONS = {
     "sign_up" => %w(sign_up),
@@ -41,7 +45,7 @@ module EmailCeremonyOtp
         raise ArgumentError, "email OTP purpose cannot change" if self.purpose && self.purpose != purpose
 
         deadline = [now + ContactOtpTimingValue::CODE_LIFETIME, expires_at].min
-        issue_email_otp_locked!(purpose: purpose, deadline: deadline)
+        issue_email_otp_locked!(purpose: purpose, deadline: deadline, issued_at: now)
       end
     end
   end
@@ -54,22 +58,33 @@ module EmailCeremonyOtp
           raise ArgumentError, "Email OTP reissuance is unavailable"
         end
 
-        issue_email_otp_locked!(purpose: purpose, deadline: otp_expires_at)
+        if has_attribute?(:otp_resend_count) || has_attribute?(:otp_issued_at)
+          raise ResendLimitReached unless has_attribute?(:otp_resend_count) && has_attribute?(:otp_issued_at)
+          raise ResendLimitReached if otp_resend_count >= ContactOtpTimingValue::RESEND_LIMIT
+          raise ResendCoolingDown if otp_issued_at.nil? || otp_issued_at > now - ContactOtpTimingValue::SEND_COOLDOWN
+        end
+
+        issue_email_otp_locked!(purpose: purpose, deadline: otp_expires_at, issued_at: now, resend: true)
       end
     end
   end
 
   def deliver_email_otp!(generation:, code:)
     raise ArgumentError, "email OTP delivery requires a transport block" unless block_given?
-    return false unless valid_email_otp_code?(code)
+    return log_email_otp_delivery_suppression("invalid_code_shape") unless valid_email_otp_code?(code)
 
     self.class.connection_owner.connected_to(role: :writing) do
       with_lock do
         now = self.class.database_now
-        return false unless email_otp_deliverable?(generation: generation, at: now)
-        return false unless ActiveSupport::SecurityUtils.secure_compare(otp_verifier, email_otp_digest(code))
+        unless email_otp_deliverable?(generation: generation, at: now)
+          return log_email_otp_delivery_suppression("challenge_not_deliverable")
+        end
+        unless ActiveSupport::SecurityUtils.secure_compare(otp_verifier, email_otp_digest(code))
+          return log_email_otp_delivery_suppression("code_binding_mismatch")
+        end
 
-        yield
+        return log_email_otp_delivery_suppression("delivery_guard_rejected") unless yield
+
         true
       end
     end
@@ -137,6 +152,11 @@ module EmailCeremonyOtp
     end
   end
 
+  def log_email_otp_delivery_suppression(reason)
+    Rails.logger.info(JitLogEvent.format("auth.email_otp.delivery_suppressed", reason:))
+    false
+  end
+
   def email_otp_evidence_matches?(code:, purpose:, actor_ref:, session_ref:, operation:, candidate_ref:,
                                   finalized_registration:)
     return false unless valid_email_otp_code?(code)
@@ -169,11 +189,13 @@ module EmailCeremonyOtp
     OTP_PURPOSE_OPERATIONS.fetch(purpose.to_s, []).include?(operation.to_s)
   end
 
-  def issue_email_otp_locked!(purpose:, deadline:)
+  def issue_email_otp_locked!(purpose:, deadline:, issued_at:, resend: false)
     code = SecureRandom.random_number(1_000_000).to_s.rjust(6, "0")
     self.purpose = purpose
     self.otp_generation = SecureRandom.uuid
     self.otp_expires_at = deadline
+    self.otp_issued_at = issued_at if has_attribute?(:otp_issued_at)
+    self.otp_resend_count += 1 if resend && has_attribute?(:otp_resend_count)
     self.otp_verifier = email_otp_digest(code)
     save!
     code
@@ -199,6 +221,7 @@ module EmailCeremonyOtp
 
     protected_fields = %w(
       purpose otp_generation otp_verifier otp_expires_at otp_consumed_at otp_cancelled_at
+      otp_resend_count otp_issued_at
       otp_receipt_verifier otp_result_expires_at
       surface transaction_id actor_ref session_ref operation email_candidate_ref expires_at
       normalized_email_digest

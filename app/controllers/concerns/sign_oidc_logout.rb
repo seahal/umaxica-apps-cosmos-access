@@ -40,8 +40,12 @@ module SignOidcLogout
       return render_oidc_end_session_failure
     end
 
-    if app_oidc_protocol_logout?(pending_request.source) && pending_request.root_public_id.nil?
-      return confirm_unbound_app_oidc_logout(pending_request)
+    unless pending_request.confirmation_nonce == params[:logout_confirmation_nonce]
+      return render_oidc_end_session_forbidden
+    end
+
+    if oidc_protocol_logout?(pending_request.source) && pending_request.root_public_id.nil?
+      return confirm_unbound_oidc_logout(pending_request)
     end
 
     confirm_bound_oidc_logout(pending_request)
@@ -56,7 +60,7 @@ module SignOidcLogout
     return render_oidc_end_session_failure unless device
 
     current_root = current_session
-    return render_oidc_end_session_forbidden if current_root && current_root.public_id != pending_request.root_public_id
+    return render_oidc_end_session_forbidden unless bound_oidc_logout_root_matches?(pending_request, current_root)
 
     current_device = current_root&.device_session_record
     return render_oidc_end_session_forbidden if current_device && current_device.id != device.id
@@ -66,37 +70,59 @@ module SignOidcLogout
       return render_oidc_already_signed_out
     end
     if pending_request.source == "no_hint" && !current_device&.usable?
-      return finish_app_oidc_logout_without_session(pending_request)
+      return finish_oidc_logout_without_session(pending_request)
     end
     return render_oidc_end_session_forbidden unless current_device && current_device.id == device.id
 
-    if pending_request.source == "id_token_hint" &&
-        (!current_device.usable? || !pending_oidc_logout_hint_grant(pending_request, current_device))
-      return refuse_pending_app_oidc_logout!
+    complete_bound_oidc_logout(pending_request, root: current_root, device: current_device)
+  end
+
+  def bound_oidc_logout_root_matches?(pending, root)
+    return true if root.nil? || root.public_id == pending.root_public_id
+
+    # A refresh-only binding may follow the exact rotation performed by this confirmation.
+    pending.refresh_cookie_binding && @browser_refresh_root_ids == [pending.root_public_id, root.public_id]
+  end
+
+  def complete_bound_oidc_logout(pending, root:, device:)
+    if pending.source == "id_token_hint"
+      grant = pending_oidc_logout_hint_grant(pending, device) if device.usable?
+      return refuse_pending_oidc_logout! unless grant
     end
 
-    return cancel_oidc_logout!(pending_request, device:, root: current_root) if params[:decision] == "cancel"
+    if pending.refresh_cookie_binding
+      if pending.source == "id_token_hint" && grant&.public_id != pending.grant_public_id
+        return refuse_pending_oidc_logout!
+      end
 
-    perform_oidc_end_session_logout(pending_request, device: device, root: current_root)
+      pending.root_public_id = root.public_id
+      store_oidc_logout_operation!(pending, root:, grant:, expires_at: pending.expires_at)
+      pending.refresh_cookie_binding = nil
+      session[OIDC_LOGOUT_REQUEST_SESSION_KEY] = pending.to_h.stringify_keys.compact
+    end
+
+    return cancel_oidc_logout!(pending, device:, root:) if params[:decision] == "cancel"
+
+    perform_oidc_end_session_logout(pending, device:, root:)
   end
 
   def bound_oidc_logout_revoked?(pending, root, device)
     device.revoked? || (root.nil? && persisted_oidc_root_state(token_class, pending.root_public_id) == :revoked)
   end
 
-  def confirm_unbound_app_oidc_logout(pending)
+  def confirm_unbound_oidc_logout(pending)
     root = current_session
     device = root&.device_session_record
     unless device&.usable?
-      return refuse_pending_app_oidc_logout! if pending.source == "id_token_hint"
+      return refuse_pending_oidc_logout! if pending.source == "id_token_hint"
 
-      return finish_app_oidc_logout_without_session(pending)
+      return finish_oidc_logout_without_session(pending)
     end
     return render_oidc_end_session_forbidden if params[:decision] == "cancel"
 
     if pending.source == "id_token_hint"
       grant = pending_oidc_logout_hint_grant(pending, device)
-      return refuse_pending_app_oidc_logout! unless grant
+      return refuse_pending_oidc_logout! unless grant
     end
 
     pending.root_public_id = root.public_id
@@ -112,20 +138,20 @@ module SignOidcLogout
     oidc_logout_hint_grant(client_id: pending.client_id, sid: pending.hint_sid, subject: pending.hint_sub, device:)
   end
 
-  def refuse_pending_app_oidc_logout!
+  def refuse_pending_oidc_logout!
     session.delete(OIDC_LOGOUT_REQUEST_SESSION_KEY)
     render_oidc_end_session_forbidden
   end
 
-  def finish_app_oidc_logout_without_session(result)
+  def finish_oidc_logout_without_session(result)
     session.delete(OIDC_LOGOUT_REQUEST_SESSION_KEY)
     return render_oidc_already_signed_out if result.post_logout_redirect_uri.blank?
 
     redirect_to_registered_logout_return(result)
   end
 
-  def app_oidc_protocol_logout?(source)
-    sign_surface_name == "app" && %w(id_token_hint no_hint).include?(source.to_s)
+  def oidc_protocol_logout?(source)
+    %w(id_token_hint no_hint).include?(source.to_s)
   end
 
   def handle_oidc_end_session_request
@@ -139,7 +165,7 @@ module SignOidcLogout
     device = root&.device_session_record
     result = @oidc_end_session_request
     grant = resolve_oidc_logout_entry_grant(result, device)
-    unless app_oidc_protocol_logout?(result.source)
+    unless oidc_protocol_logout?(result.source)
       if result.source == OidcEndSessionRequest::SOURCE_ID_TOKEN_HINT
         return refuse_oidc_logout_entry!(@op_browser_session_failure_reason || :unusable_device) unless device&.usable?
         return refuse_oidc_logout_entry!(:grant_mismatch) unless grant
@@ -152,10 +178,13 @@ module SignOidcLogout
   end
 
   def oidc_logout_entry_root
-    return current_session unless sign_surface_name == "app" && (request.get? || request.head?)
+    return current_session unless request.get? || request.head?
 
-    # Refresh can revoke authority or clear cookies. Only the confirmation POST may do that.
-    resolve_op_browser_session(extract_access_token(AuthenticationCookieName.access)).root
+    # Only inspect the refresh credential here. Rotation and authority checks belong to POST.
+    root = resolve_op_browser_session(extract_access_token(AuthenticationCookieName.access)).root
+    return root if root || !browser_refresh_cookie_present?
+
+    token_from_refresh_cookie.tap { |refresh_root| @oidc_logout_refresh_cookie_binding = true if refresh_root }
   end
 
   def resolve_oidc_logout_entry_grant(result, device)
@@ -171,10 +200,20 @@ module SignOidcLogout
     end
 
     pending = oidc_logout_pending_request
-    return render_pending_oidc_logout_request(pending, root:, device:, grant:) if pending
+    if pending
+      if pending_oidc_logout_request_matches?(pending, result, root:, device:, grant:)
+        return render_oidc_confirmation_page!
+      end
+      unless replaceable_protocol_oidc_logout_request?(pending, result, root:, device:, grant:)
+        return refuse_oidc_logout_entry!(:pending_request_mismatch)
+      end
+    end
 
-    store_oidc_logout_request!(result, root:, device:, grant:)
-    return redirect_to(sign_out_edit_path, status: :see_other) if root && result.post_logout_redirect_uri.present?
+    confirmation_nonce = SecureRandom.hex(16) if pending
+    store_oidc_logout_request!(result, root:, device:, grant:, confirmation_nonce:)
+    if root && result.post_logout_redirect_uri.present?
+      return redirect_to(sign_out_edit_path(ri: params[:ri]), status: :see_other)
+    end
 
     render_oidc_confirmation_page!
   end
@@ -379,16 +418,6 @@ module SignOidcLogout
       speculative_navigation_request?
   end
 
-  def render_pending_oidc_logout_request(pending, root:, device:, grant:)
-    unless pending_oidc_logout_request_matches?(
-      pending, @oidc_end_session_request, root: root, device: device, grant: grant,
-    )
-      return refuse_oidc_logout_entry!(:pending_request_mismatch)
-    end
-
-    render_oidc_confirmation_page!
-  end
-
   def persisted_oidc_root_state(root_class, root_public_id)
     root_class.connection_class_for_self.connected_to(role: :writing) do
       persisted = root_class.find_by(public_id: root_public_id)
@@ -464,7 +493,11 @@ module SignOidcLogout
           "oidc.logout", realm: sign_surface_name, outcome: "invalid_request", error_code: result.error_code,
         ),
       )
-      render plain: I18n.t("sign.shared.sign_out.invalid_request"), status: :bad_request
+      render_oidc_logout_notice(
+        title: I18n.t("sign.shared.sign_out.title"),
+        description: I18n.t("sign.shared.sign_out.invalid_request"),
+        status: :bad_request,
+      )
     end
   end
 
@@ -496,7 +529,7 @@ module SignOidcLogout
 
   OidcLogoutPendingRequest = Struct.new(
     :client_id, :device_session_public_id, :grant_public_id, :post_logout_redirect_uri, :state, :ui_locales, :legacy_ri,
-    :expires_at, :root_public_id, :source, :hint_sid, :hint_sub,
+    :expires_at, :root_public_id, :source, :hint_sid, :hint_sub, :confirmation_nonce, :refresh_cookie_binding,
     keyword_init: true,
   )
 
@@ -511,7 +544,7 @@ module SignOidcLogout
   end
 
   def pending_oidc_logout_request_matches?(pending, result, root:, device:, grant:)
-    if app_oidc_protocol_logout?(pending.source)
+    if oidc_protocol_logout?(pending.source)
       return false if root && pending.root_public_id &&
         (pending.root_public_id != root.public_id || pending.device_session_public_id != device&.public_id)
       if pending.root_public_id && oidc_logout_confirmation_continuation?(result, grant)
@@ -531,6 +564,17 @@ module SignOidcLogout
     pending.grant_public_id == grant&.public_id && pending_oidc_logout_protocol_parameters_match?(pending, result)
   end
 
+  def replaceable_protocol_oidc_logout_request?(pending, result, root:, device:, grant:)
+    return false unless request.get? && oidc_protocol_logout?(pending.source) &&
+      oidc_protocol_logout?(result.source)
+    return false unless pending.client_id.present? && pending.client_id == result.client_id
+    return false if root && result.source == OidcEndSessionRequest::SOURCE_ID_TOKEN_HINT && grant.nil?
+    return true if pending.root_public_id.nil?
+
+    [pending.root_public_id, pending.device_session_public_id, pending.grant_public_id] ==
+      [root&.public_id, device&.public_id, grant&.public_id]
+  end
+
   def pending_oidc_logout_protocol_parameters_match?(pending, result)
     pending.client_id == result.client_id &&
       pending.post_logout_redirect_uri == result.post_logout_redirect_uri &&
@@ -545,11 +589,16 @@ module SignOidcLogout
       OIDC_LOGOUT_PROTOCOL_PARAMETERS.none? { |key| params[key].present? }
   end
 
-  def store_oidc_logout_request!(result, root:, device:, grant:)
+  def store_oidc_logout_request!(result, root:, device:, grant:, confirmation_nonce:)
     session.delete(OIDC_LOGOUT_COMPLETED_SESSION_KEY)
     payload = oidc_logout_request_payload(result, root: root, device: device, grant: grant)
+    payload["confirmation_nonce"] = confirmation_nonce if confirmation_nonce
     expires_at = parse_oidc_logout_request_time(payload.fetch("expires_at"))
-    store_oidc_logout_operation!(result, root:, grant:, expires_at:)
+    if @oidc_logout_refresh_cookie_binding
+      payload["refresh_cookie_binding"] = true
+    else
+      store_oidc_logout_operation!(result, root:, grant:, expires_at:)
+    end
     session[OIDC_LOGOUT_REQUEST_SESSION_KEY] = payload
   end
 
@@ -571,9 +620,9 @@ module SignOidcLogout
 
   def oidc_logout_request_payload(result, root:, device:, grant:)
     {
-      "source" => (result.source.to_s if app_oidc_protocol_logout?(result.source)),
-      "hint_sid" => (result.sid if app_oidc_protocol_logout?(result.source)),
-      "hint_sub" => (result.subject if app_oidc_protocol_logout?(result.source)),
+      "source" => (result.source.to_s if oidc_protocol_logout?(result.source)),
+      "hint_sid" => (result.sid if oidc_protocol_logout?(result.source)),
+      "hint_sub" => (result.subject if oidc_protocol_logout?(result.source)),
       "client_id" => result.client_id,
       "device_session_public_id" => device&.public_id,
       "root_public_id" => root&.public_id,

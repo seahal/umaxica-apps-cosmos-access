@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,6 +22,8 @@
         <%= form.email_field :email, required: true, maxlength: 254, autocomplete: "email" %>
         <%= form.submit t("auth.first_email_enrollment.send"), class: "auth-app-primary" %>
       <% end %>
+    <%= render "auth/app/sign/cancel", path: auth_app_verification_registration_email_cancellation_path(ri: params[:ri]),
+                                      method: :post, params: { attempt_ref: params[:attempt_ref] } %>
     </div>
   </main>
   <%= render "auth/app/sign/footer" %>

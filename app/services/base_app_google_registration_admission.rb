@@ -40,6 +40,10 @@ class BaseAppGoogleRegistrationAdmission
     unless AuthEntryIntentResolver.allows?(binding, target:, registration_sign_in_ref:)
       raise BaseAuthAdmissionCoordinator::Denied.new("registration intent mismatch", code: "invalid_admission")
     end
+    if binding.sign_method_started? &&
+        !(target == "sign_in" && binding.registration_sign_in_entry?(registration_sign_in_ref))
+      raise BaseAuthAdmissionCoordinator::Denied.new("different authentication started", code: "method_started")
+    end
 
     auth_session
   end
@@ -63,18 +67,18 @@ class BaseAppGoogleRegistrationAdmission
 
     BaseAuthAdmissionCoordinator.with_live_authentication_admission!(
       binding:, ceremony_session_id: admitted.id,
-    ) do |locked_binding, _transaction, ceremony, _now|
+    ) do |locked_binding, _transaction, ceremony, now|
       unless ceremony.sid_digest == admitted.sid_digest
         raise BaseAuthAdmissionCoordinator::Denied.new("social ceremony changed", code: "invalid_admission")
       end
 
-      yield locked_binding, ceremony
+      yield locked_binding, ceremony, now
     end
   end
 
   # Revalidate the original child before accepting the verified provider result.
   def self.accept_callback!(admitted:, entry_ref:, intent:)
-    with_live_admission!(admitted:, entry_ref:) do |binding, ceremony|
+    with_live_admission!(admitted:, entry_ref:) do |binding, ceremony, now|
       case intent
       when "signup"
         if BaseAuthAdmissionCoordinator.switch_ceremony_progressed?(binding, ceremony)
@@ -84,12 +88,16 @@ class BaseAppGoogleRegistrationAdmission
           )
         end
       when "login"
-        nil
+        if binding.sign_in_flows.exists? || binding.sign_up_flows.where.not(
+          status_id: ClientSignUpFlowStatus::COMPLETED,
+        ).exists?
+          raise BaseAuthAdmissionCoordinator::Denied.new("different authentication started", code: "method_started")
+        end
       else
         raise BaseAuthAdmissionCoordinator::Denied.new("social callback intent is invalid", code: "invalid_admission")
       end
 
-      yield ceremony
+      yield ceremony, binding, now
     end
   end
 

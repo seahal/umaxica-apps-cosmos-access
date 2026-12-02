@@ -641,30 +641,45 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
       if method == "passkey"
         auth_origin = "https://#{ENV.fetch("PUBLIC_AUTH_SERVICE_URL")}"
         ceremony = Digest::SHA256.hexdigest(entry_ref)
-        options_fields = { ceremony:, identifier: "passkey-fixture@example.test" }
-        post "#{auth_origin}/sign/in/passkey/options", params: options_fields,
-                                                       headers: { "Accept" => "application/json" }
-
-        assert_response :ok
-        challenge_options = response.parsed_body
-        challenge_id = challenge_options.fetch("challenge_id")
-        original_curfew = binding.curfew_at
-        binding.update_column(:curfew_at, ClientAuthAdmissionBinding.database_now)
-        post "#{auth_origin}/sign/in/passkey/options", params: options_fields,
-                                                       headers: { "Accept" => "application/json" }
-
-        assert_response :gone
-        assert_not response.body.include?("challenge_id")
-
-        assert_no_difference -> { SecurityConsumedJti.count } do
-          post "#{auth_origin}/sign/in/passkey/verification", params: { ceremony:, challenge_id:, assertion_json: "{}" }
+        options_fields = {
+          :ceremony => ceremony,
+          :identifier_type => "email",
+          :email => "passkey-fixture@example.test",
+          "cf-turnstile-response" => "fixture-token",
+        }
+        resolver = Object.new
+        resolver.define_singleton_method(:call) do |**|
+          PasskeySignInIdentityResolverQuery::Identity.new(subject_ref: subject)
         end
+        PasskeySignInIdentityResolverQuery.stub(:new, -> { resolver }) do
+          Turnstile::VerifierFactory.current.stub(:verify_for_ceremony, { "success" => true }) do
+            post "#{auth_origin}/sign/in/passkey/options", params: options_fields,
+                                                           headers: { "Accept" => "application/json" }
 
-        assert_response :gone
-        assert_not auth_session.reload.authentication_evidence_recorded?
+            assert_response :ok
+            challenge_options = response.parsed_body
+            flow_binding = response.headers.fetch("X-Auth-Flow-Binding")
+            challenge_id = challenge_options.fetch("challenge_id")
+            original_curfew = binding.curfew_at
+            binding.update_column(:curfew_at, ClientAuthAdmissionBinding.database_now)
+            post "#{auth_origin}/sign/in/passkey/options", params: options_fields,
+                                                           headers: { "Accept" => "application/json" }
 
-        binding.update_column(:curfew_at, original_curfew)
-        submit_passkey_assertion(auth_origin:, ceremony:, challenge_options:, subject:)
+            assert_response :gone
+            assert_not response.body.include?("challenge_id")
+
+            assert_no_difference -> { SecurityConsumedJti.count } do
+              post "#{auth_origin}/sign/in/passkey/verification",
+                   params: { ceremony:, challenge_id:, assertion_json: "{}" }
+            end
+
+            assert_response :gone
+            assert_not auth_session.reload.authentication_evidence_recorded?
+
+            binding.update_column(:curfew_at, original_curfew)
+            submit_passkey_assertion(auth_origin:, ceremony:, challenge_options:, subject:, flow_binding:)
+          end
+        end
 
         assert_redirected_to "#{auth_origin}/sign/oidc/handoff"
         assert_equal subject, auth_session.reload.authentication_subject_ref
@@ -706,7 +721,7 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     end
   end
 
-  { current: 303, stale: 400, inactive: 400, unavailable: 503 }.each do |condition, status|
+  { current: 303, stale: 303, inactive: 303, unavailable: 503 }.each do |condition, status|
     test "existing Visa App root admission checks Governance for #{condition} account evidence" do
       root = install_silent_browser_session
       fields = @fields.merge(
@@ -719,9 +734,9 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
       get "/oauth/authorize", params: {
         client_id: BASE_CLIENT_ID, request_uri: response.parsed_body.fetch("request_uri"),
       }, headers: navigation
-      follow_redirect!(headers: navigation)
-      follow_redirect!(headers: navigation)
-      follow_redirect!(headers: navigation)
+
+      assert_response :see_other
+      assert_equal "/oauth/authorize/bootstrap", URI(response.location).path
 
       claims = {
         "exp" => 60.seconds.from_now.to_i,
@@ -732,22 +747,35 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
       proof = ClientAuthApiClient::Result.new(
         status: ((condition == :unavailable) ? :unavailable : :verified), claims:, reason: nil,
       )
-      api = Minitest::Mock.new
-      ((condition == :current) ? 2 : 1).times do
-        api.expect(:call, proof, [], operation: "admission_account_status", attributes: { sub: root.subject_public_id })
+      calls = []
+      api = Object.new
+      api.define_singleton_method(:call) do |operation:, attributes:|
+        calls << [operation, attributes]
+        proof
       end
       ClientAuthApiClient.stub(:new, -> { api }) do
         follow_redirect!(headers: navigation)
 
         assert_response status
         if condition == :current
-          follow_redirect!(headers: navigation)
+          assert_equal @fields.fetch("redirect_uri"), response.location.split("?", 2).first
+          authorization = ClientOidcAuthorizationTransaction.find_by!(state: @fields.fetch("state"))
 
-          assert_response :see_other
-          assert_equal "/sign/in", URI(response.location).path
+          assert_predicate authorization, :base_finalized?
+          assert_equal root.public_id, authorization.browser_session_ref
+        else
+          if condition != :unavailable
+            assert_not ClientOidcAuthorizationTransaction.find_by!(state: @fields.fetch("state")).base_finalized?
+          end
+          if condition != :unavailable
+            assert_equal ENV.fetch("PUBLIC_AUTH_SERVICE_URL"), URI(response.location).host
+            assert_equal "/ceremony", URI(response.location).path
+          end
         end
       end
-      api.verify
+
+      assert_equal "admission_account_status", calls.first&.first
+      assert_equal 1, calls.length
     end
   end
 
@@ -894,6 +922,52 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
         assert_equal root.authentication_event_at, transaction.authenticated_at
         assert_equal "aal2", transaction.acr
       end
+    end
+  end
+
+  test "normal interactive authorization reuses an eligible Visa root without an Auth ceremony" do
+    root = install_silent_browser_session
+    proof = ClientAuthApiClient::Result.new(
+      status: :verified,
+      claims: {
+        "exp" => 60.seconds.from_now.to_i,
+        "result" => "verified",
+        "sub" => root.subject_public_id,
+        "authentication_epoch" => root.authentication_epoch,
+      }, reason: nil,
+    )
+    api = Minitest::Mock.new
+    api.expect(:call, proof, [], operation: "admission_account_status", attributes: { sub: root.subject_public_id })
+
+    assert_no_difference -> { ClientAuthAdmissionBinding.count } do
+      assert_no_difference -> { ClientToken.count } do
+        result = ClientAuthApiClient.stub(:new, -> { api }) { interactive_callback }
+
+        assert_match(/\A[A-Za-z0-9_-]{43}\z/, result.fetch("code"))
+        transaction = ClientOidcAuthorizationTransaction.find_by!(state: @fields.fetch("state"))
+
+        assert_predicate transaction, :base_finalized?
+        assert_equal root.public_id, transaction.browser_session_ref
+        assert_equal root.authentication_event_at, transaction.authenticated_at
+      end
+    end
+    api.verify
+  end
+
+  [
+    ["prompt=login", { prompt: "login" }],
+    ["an exceeded max_age", { max_age: 60 }],
+  ].each do |description, request_options|
+    test "normal interactive authorization sends #{description} through Auth" do
+      install_silent_browser_session
+
+      assert_difference -> { ClientAuthAdmissionBinding.count }, 1 do
+        location = interactive_callback(**request_options)
+
+        assert_equal "/ceremony", location.path
+        assert_equal ENV.fetch("PUBLIC_AUTH_SERVICE_URL"), location.host
+      end
+      assert_not ClientOidcAuthorizationTransaction.find_by!(state: @fields.fetch("state")).base_finalized?
     end
   end
 
@@ -1311,6 +1385,36 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     assert_response :see_other
     assert_equal @fields.fetch("redirect_uri"), response.location.split("?", 2).first
     result = URI.decode_www_form(URI(response.location).query).to_h
+
+    assert_equal @fields.fetch("state"), result.fetch("state")
+    assert_equal OidcIssuer.for_resource_type("client"), result.fetch("iss")
+    result
+  end
+
+  def interactive_callback(prompt: nil, max_age: nil)
+    fields = @fields.merge(
+      "client_assertion" => OidcClientAssertionJwt.issue(client_id: BASE_CLIENT_ID, token_url: @endpoint),
+    )
+    fields["prompt"] = prompt unless prompt.nil?
+    fields["max_age"] = max_age.to_s unless max_age.nil?
+    post("/oauth/par", params: fields)
+
+    assert_response :created
+    navigation = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }
+    get(
+      "/oauth/authorize", params: {
+        client_id: BASE_CLIENT_ID, request_uri: response.parsed_body.fetch("request_uri"),
+      }, headers: navigation,
+    )
+
+    assert_response :see_other
+    follow_redirect!(headers: navigation) if URI(response.location).path.end_with?("/bootstrap")
+
+    assert_response :see_other
+    location = URI(response.location)
+    return location unless location.host == URI(@fields.fetch("redirect_uri")).host
+
+    result = URI.decode_www_form(location.query).to_h
 
     assert_equal @fields.fetch("state"), result.fetch("state")
     assert_equal OidcIssuer.for_resource_type("client"), result.fetch("iss")
@@ -1841,7 +1945,9 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
     root
   end
 
-  def submit_passkey_assertion(auth_origin:, ceremony:, challenge_options:, subject:, step_up: false, realm: :app)
+  def submit_passkey_assertion(
+    auth_origin:, ceremony:, challenge_options:, subject:, step_up: false, realm: :app, flow_binding: nil
+  )
     client = webauthn_fake_client(origin: auth_origin)
     credential = fake_credential_record_attrs(client)
     user_handle = SecureRandom.random_bytes(32)
@@ -1873,7 +1979,8 @@ class VisaOauthPushedAuthorizationRequestsControllerTest < ActionDispatch::Integ
         path = step_up ? "/verification/passkey" : "/sign/in/passkey/verification"
         fields = { challenge_id: challenge_options.fetch("challenge_id"), assertion_json: assertion.to_json }
         fields[:ceremony] = ceremony unless step_up
-        post("#{auth_origin}#{path}", params: fields)
+        query = flow_binding.present? ? "?#{{ fb: flow_binding }.to_query}" : ""
+        post("#{auth_origin}#{path}#{query}", params: fields)
       end
     end
 

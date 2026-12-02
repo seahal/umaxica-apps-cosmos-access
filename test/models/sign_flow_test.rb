@@ -358,11 +358,12 @@ class SignFlowTest < ActiveSupport::TestCase
     assert_equal initial_state, cycle.reload.state_id
   end
 
-  test "sign-in flows use only the durable state foreign key" do
+  test "client sign-in flows separate durable lifecycle state from browser phase" do
     assert_includes ClientSignInFlow.column_names, "state_id"
     assert_not_includes ClientSignInFlow.column_names, "status_id"
     assert_not_includes ClientSignInFlow.column_names, "state"
-    assert_not_includes ClientSignInFlow.column_names, "step"
+    assert_includes ClientSignInFlow.column_names, "step"
+    assert_includes ClientSignInFlow.column_names, "step_version"
   end
 
   test "sign-in state foreign keys reject unknown values and protect referenced rows" do
@@ -560,10 +561,17 @@ class SignFlowTest < ActiveSupport::TestCase
 
       original_status = flow.status_id
 
-      assert_raises(GovernanceLookupUnavailableError) do
-        model.transaction(requires_new: true) { flow.complete_sign_up! }
+      if model == ClientSignUpFlow
+        outcome = model.transaction(requires_new: true) { flow.complete_sign_up! }
+
+        assert_predicate outcome, :expired?
+        assert_predicate flow.reload, :sign_up_expired?
+      else
+        assert_raises(GovernanceLookupUnavailableError) do
+          model.transaction(requires_new: true) { flow.complete_sign_up! }
+        end
+        assert_equal original_status, flow.reload.status_id
       end
-      assert_equal original_status, flow.reload.status_id
     end
   end
 
@@ -571,15 +579,18 @@ class SignFlowTest < ActiveSupport::TestCase
     cycle = ClientSignUpFlow.create!(cycle_attrs(ClientSignUpFlow))
 
     assert_not_respond_to cycle, :transition_to!
-    assert_raises(GovernanceLookupUnavailableError) { cycle.complete_sign_up! }
+    assert_raises(FlowInvalidTransition) { cycle.complete_sign_up! }
     assert_equal ClientSignUpFlowStatus::STARTED, cycle.reload.status_id
   end
 
-  test "sign-up forward transitions fail closed before changing the saved state" do
+  test "Auth-owned sign-up can enter contact without granting completion" do
     cycle = ClientSignUpFlow.create!(cycle_attrs(ClientSignUpFlow))
 
-    assert_raises(GovernanceLookupUnavailableError) { cycle.advance_sign_up_to_contact! }
-    assert_equal ClientSignUpFlowStatus::STARTED, cycle.reload.status_id
+    cycle.advance_sign_up_to_contact!
+
+    assert_predicate cycle.reload, :sign_up_contact_pending?
+    assert_raises(FlowInvalidTransition) { cycle.complete_sign_up! }
+    assert_predicate cycle.reload, :sign_up_contact_pending?
   end
 
   test "sign-up cycles can be halted while Governance sign-up issuance remains unavailable" do

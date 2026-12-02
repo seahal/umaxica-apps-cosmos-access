@@ -7,6 +7,7 @@ module Auth
       module In
         class PasskeysController < ::ApplicationController
           include ::RegisteredRpFormTargets
+          include ::AuthAppSignFlowBinding
           include ::AppSignInEndedResponse
           include ::AuthAdmissionCurfewGate
           include ::AuthCeremonySidCookie
@@ -77,6 +78,8 @@ module Auth
           def usable_passkey_admission?(binding)
             return false unless binding && passkey_admission_intent?(binding)
             return true if passkey_realm == :org
+            return false if binding.sign_method_started? &&
+              !binding.registration_sign_in_entry?(session[BaseFapiAuthAdmission::REGISTRATION_SIGN_IN_KEY])
 
             ClientAuthCeremonySession.find(binding.admitted_auth_ceremony_session_id).status_id ==
               AuthCeremonySession::STATUS_ADMITTED
@@ -204,7 +207,12 @@ module Auth
           end
 
           def issue_challenge!(binding, selected_identity_key: nil)
-            with_live_authentication_admission!(binding) do |locked_binding, _transaction, _ceremony, _now|
+            with_live_authentication_admission!(binding) do |locked_binding, _transaction, ceremony, now|
+              flow =
+                if passkey_realm == :app
+                  start_sign_in_method!(locked_binding, ceremony, now, method: "passkey", phase: "passkey_assertion")
+                end
+
               config = webauthn_config
               options = Webauthn::AssertionVerifier.options_for(config:, allow_ids: [], purpose: :direct_sign_in)
               challenge_id = Webauthn::ChallengeStore.new(session).issue!(
@@ -215,7 +223,7 @@ module Auth
                 origin: config.origin,
                 actor_global_key: "#{passkey_realm}:#{locked_binding.id}", durable: true, selected_identity_key:,
               )
-              [challenge_id, Webauthn::OptionsSerializer.as_json(options)]
+              [challenge_id, Webauthn::OptionsSerializer.as_json(options), flow]
             end
           end
 

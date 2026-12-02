@@ -61,7 +61,7 @@ class SecurityJwtJumpRtTokenCodec
     end
 
     def decode_with_key(token:, key:, issuer:, audience:, leeway:)
-      payload, = JWT.decode(
+      payload, header = JWT.decode(
         token,
         key,
         true,
@@ -76,6 +76,8 @@ class SecurityJwtJumpRtTokenCodec
         verify_aud: true,
         aud: audience,
       )
+      raise JWT::DecodeError, "invalid Jump header" unless valid_header?(header)
+
       payload
     end
 

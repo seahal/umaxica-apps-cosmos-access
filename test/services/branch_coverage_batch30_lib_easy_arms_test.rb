@@ -9,58 +9,69 @@ class BranchCoverageBatch30LibEasyArmsTest < ActiveSupport::TestCase
   test "JitSecurityJwtJwk normalize_public and validate_public refusal arms" do
     assert_raises(JitSecurityJwtJwk::Error) { JitSecurityJwtJwk.normalize_public([]) }
     assert_raises(JitSecurityJwtJwk::Error) do
+      # Braced so the string-keyed JWK is the positional entry, not keyword arguments.
       JitSecurityJwtJwk.normalize_public(
-        "alg" => JitSecurityJwtJwk::ALGORITHM,
-        "use" => "sig",
-        "kty" => "EC",
-        "kid" => "k",
-        "n" => "n",
-        "e" => "AQAB",
-        "x" => "x",
-        "y" => "y",
-        "d" => "private",
+        {
+          "alg" => JitSecurityJwtJwk::ALGORITHM,
+          "use" => "sig",
+          "kty" => "EC",
+          "kid" => "k",
+          "n" => "n",
+          "e" => "AQAB",
+          "x" => "x",
+          "y" => "y",
+          "d" => "private",
+        },
       )
     end
     assert_raises(JitSecurityJwtJwk::Error) do
       JitSecurityJwtJwk.validate_public!(
-        "alg" => JitSecurityJwtJwk::ALGORITHM,
-        "use" => "sig",
-        "kty" => "RSA",
-        "kid" => "k",
-        "n" => "AQ",
-        "e" => "AQAB",
+        {
+          "alg" => JitSecurityJwtJwk::ALGORITHM,
+          "use" => "sig",
+          "kty" => "RSA",
+          "kid" => "k",
+          "n" => "AQ",
+          "e" => "AQAB",
+        },
       )
     end
     assert_raises(JitSecurityJwtJwk::Error) do
       JitSecurityJwtJwk.validate_public!(
-        "alg" => JitSecurityJwtJwk::ALGORITHM,
-        "use" => "sig",
-        "kty" => "EC",
-        "kid" => "k",
-        "n" => "n",
-        "e" => "AQAB",
-        "x" => "x",
-        "y" => "y",
+        {
+          "alg" => JitSecurityJwtJwk::ALGORITHM,
+          "use" => "sig",
+          "kty" => "EC",
+          "kid" => "k",
+          "n" => "n",
+          "e" => "AQAB",
+          "x" => "x",
+          "y" => "y",
+        },
       )
     end
     assert_raises(JitSecurityJwtJwk::Error) do
       JitSecurityJwtJwk.validate_public!(
-        "alg" => "ES256",
-        "use" => "sig",
-        "kty" => "RSA",
-        "kid" => "k",
-        "n" => "n",
-        "e" => "AQAB",
+        {
+          "alg" => "ES256",
+          "use" => "sig",
+          "kty" => "RSA",
+          "kid" => "k",
+          "n" => "n",
+          "e" => "AQAB",
+        },
       )
     end
     assert_raises(JitSecurityJwtJwk::Error) do
       JitSecurityJwtJwk.validate_public!(
-        "alg" => JitSecurityJwtJwk::ALGORITHM,
-        "use" => "enc",
-        "kty" => "RSA",
-        "kid" => "k",
-        "n" => "n",
-        "e" => "AQAB",
+        {
+          "alg" => JitSecurityJwtJwk::ALGORITHM,
+          "use" => "enc",
+          "kty" => "RSA",
+          "kid" => "k",
+          "n" => "n",
+          "e" => "AQAB",
+        },
       )
     end
   end
