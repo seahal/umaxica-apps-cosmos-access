@@ -78,12 +78,21 @@ This amendment governs the Base FAPI scope described below.
 Remove the Base front-channel id_token exception introduced on November 14. The target profile for
 Base is authenticated PAR, response_type=code, PKCE S256, private_key_jwt and DPoP. Browser
 authorization requires one `client_id` and one `request_uri`. It also accepts one copy each of
-`response_type`, `scope`, and `redirect_uri` when they match the pushed request. Redirect URI
-and response type match exactly. Scope matches as an unordered set of nonempty, unique,
-space-separated tokens. Visa uses only the pushed values and refuses other query parameters.
-Visa returns code/state/iss or error/state/iss
-to the registered redirect URI. Base obtains the ID token by authenticated code exchange and
-validates it before committing its local session. Advertise only supported response types.
+`response_type`, `scope`, and `redirect_uri` when they match the pushed request. Redirect URI and
+response type match exactly. Scope matches as an unordered set of nonempty, unique, space-separated
+tokens. Visa uses only the pushed values and refuses other query parameters. Visa returns
+code/state/iss or error/state/iss to the registered redirect URI. Base obtains the ID token by
+authenticated code exchange and validates it before committing its local session. Advertise only
+supported response types.
+
+## Accepted amendment (2026-12-03): query state omitted from the pushed request
+
+Browser authorization may also carry one `state` query parameter. When the pushed request stored a
+state, that copy must be identical and only the pushed value is used. When the pushed request
+omitted state, a query `state` is ignored and is not returned to the relying party. A mismatch is
+refused without consuming the `request_uri`, and the error page names the parameter. This is the
+behavior FAPI 2.0 Security Profile Final expects from `state-only-outside-request-object-not-used`.
+Every other query parameter remains refused.
 
 ## Owner decision (2026-11-18): mandatory FAPI rollout
 

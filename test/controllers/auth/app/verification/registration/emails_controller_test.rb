@@ -84,7 +84,7 @@ class Auth::App::Verification::Registration::EmailsControllerTest < ActionContro
       assert_nil peer.candidate
       patch :update, params: { otp_code: code, ri: "jp" }
 
-      completion = "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/email/completion"
+      completion = "#{JumpRtSurface.return_origin("BASE_APP")}/identity/email/enrollment/completion"
 
       assert_redirected_to(
         "#{completion}?result_ref=#{peer.result_ref}&ri=jp",
@@ -203,7 +203,7 @@ class Auth::App::Verification::Registration::EmailsControllerTest < ActionContro
     assert_select "form[action=?]", auth_app_verification_registration_email_cancellation_path(ri: "jp")
     post :cancel, params: { ri: "jp" }
 
-    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/email/completion?" \
+    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/email/enrollment/completion?" \
                          "error=access_denied&ri=jp", status: :see_other
     assert_nil session[Auth::App::Verification::Registration::EmailsController::STATE]
     patch :update, params: { otp_code: "000000" }
@@ -220,7 +220,7 @@ class Auth::App::Verification::Registration::EmailsControllerTest < ActionContro
     end
     post :cancel, params: { attempt_ref: reference, ri: "us" }
 
-    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/email/completion?" \
+    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/email/enrollment/completion?" \
                          "error=access_denied&ri=us", status: :see_other
   end
 

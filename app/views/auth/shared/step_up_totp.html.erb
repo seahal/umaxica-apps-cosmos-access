@@ -16,6 +16,9 @@
         <p class="auth-app-description"><%= t("sign.step_up.description") %></p>
       </header>
       <div class="auth-app-body">
+        <% if local_assigns[:invalid_code] %>
+          <p role="alert"><%= t("sign.step_up_totp.invalid_code") %></p>
+        <% end %>
         <%= form_with url: "/verification/totp", method: :post, local: true do |form| %>
           <% if choices.one? %>
             <%= form.hidden_field :credential_ref, value: choices.first.first %>

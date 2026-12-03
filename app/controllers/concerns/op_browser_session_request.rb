@@ -18,6 +18,19 @@ module OpBrowserSessionRequest
     end
   end
 
+  # A missing or expired DBSC cookie is not evidence of theft. The refresh is refused and the
+  # browser must sign in again or complete a new DBSC challenge. The root stays usable.
+  class RefreshReauthenticationRequired < StandardError
+    attr_reader :root
+
+    public
+
+    def initialize(root)
+      @root = root
+      super("browser refresh requires a new sign-in")
+    end
+  end
+
   private
 
   def enforce_op_boundary_mode!
@@ -167,6 +180,10 @@ module OpBrowserSessionRequest
     issue_dbsc_registration_header_for(result.token)
     @browser_refresh_root_ids = [result.previous_token.public_id, result.token.public_id]
     credentials
+  rescue RefreshReauthenticationRequired
+    clear_auth_cookies!
+    reset_session
+    nil
   rescue RefreshRefused => e
     OpAuthorityStopCommitter.stop_root(
       root: e.root, cause: "risk", principal_public_id: e.root.subject_public_id,
@@ -210,6 +227,7 @@ module OpBrowserSessionRequest
     reference = root.last_used_at || root.created_at
     raise RefreshRefused, root if reference < Time.current - SecurityTokenLifetimes.idle_ttl_for(resource_type)
     raise RefreshRefused, root unless browser_refresh_dpop_allowed?(root)
+    raise RefreshReauthenticationRequired, root if dbsc_cookie_needs_reauthentication?(root)
     raise RefreshRefused, root unless browser_refresh_binding_allowed?(root)
   end
 
@@ -236,6 +254,18 @@ module OpBrowserSessionRequest
       return true
     end
     root.dbsc_status_nothing?
+  end
+
+  # Cookie absence and credential expiry are reauthentication. A presented secret that does not
+  # match the stored digest stays a risk stop through browser_refresh_binding_allowed?.
+  def dbsc_cookie_needs_reauthentication?(root)
+    return false unless root.binding_method_dbsc?
+
+    secret = BrowserCredentialCookie.read(cookies, AuthenticationCookieName.dbsc)
+    return true if secret.blank?
+
+    credential = root.dbsc_credential
+    credential.present? && Time.current >= credential.expires_at
   end
 
   def valid_dbsc_cookie?(root)

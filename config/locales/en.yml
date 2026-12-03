@@ -379,6 +379,14 @@ en:
     vocabulary_public_id_snapshot: Vocabulary public ID snapshot
     webauthn_id: WebAuthn ID
   auth:
+    first_telephone_enrollment:
+      title: Add a phone number
+      number: Phone number
+      send: Send verification code
+      code: Six-digit verification code
+      confirm: Verify phone number
+      invalid_number: Enter a valid phone number.
+      invalid_code: The code is incorrect or has expired.
     first_email_enrollment:
       title: Register an email for verification
       address: Email address
@@ -387,7 +395,8 @@ en:
       confirm: Verify email
       invalid_email: Enter a valid email address.
       invalid_code: The code is incorrect or has expired.
-      resend_limit_reached: This ceremony can no longer send verification codes. Start a new ceremony to continue.
+      resend_limit_reached:
+        This ceremony can no longer send verification codes. Start a new ceremony to continue.
     rp_feature_unavailable: "This feature is temporarily unavailable. Please try again later."
     app:
       dashboards:
@@ -934,7 +943,8 @@ en:
       failed: Unable to resend code. Please try again.
       sent: Verification code sent.
       too_soon: Please wait before requesting another code.
-      limit_reached: This ceremony can no longer send verification codes. Start a new ceremony to continue.
+      limit_reached:
+        This ceremony can no longer send verification codes. Start a new ceremony to continue.
       start_new_ceremony: Start a new ceremony
   privacy_erasure:
     existing_requests: You can still view the status of an existing request.
@@ -1026,6 +1036,7 @@ en:
       title: "Use an authenticator code"
       authenticator: "Authenticator"
       code: "Code"
+      invalid_code: "The code is incorrect. Check your authenticator and try again."
       verify: "Verify"
     step_up_passkey:
       already_registered: "This passkey is already registered on this device."
@@ -1046,7 +1057,9 @@ en:
           email: Email address
           telephone: Telephone number
         operation_unavailable: This action is not available
-        registration_birthdate_ineligible: This date of birth can't be used to register. Enter your correct date of birth and start registration again.
+        registration_birthdate_ineligible:
+          This date of birth can't be used to register. Enter your correct date of birth and start
+          registration again.
         sign_in_expired:
           Your sign-in session has expired. Return to the service you were using and start signing
           in again.
@@ -1217,7 +1230,9 @@ en:
         requirements:
           show:
             birthdate:
-              already_submitted: Your birthdate has already been submitted and cannot be changed. To start over, wait a while and then register again from the beginning.
+              already_submitted:
+                Your birthdate has already been submitted and cannot be changed. To start over, wait
+                a while and then register again from the beginning.
               description: Enter your birthdate to continue registration.
               not_before_today: Enter a birthdate before today.
               label: Birthdate

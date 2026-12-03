@@ -54,6 +54,12 @@ class ClientAuthApiResponseVerifier
     "first_method_admission" => { "admitted" => %w(sub deadline) },
     "first_email_candidate" => { "candidate_received" => %w(result_ref) },
     "first_totp_candidate" => { "candidate_received" => %w(result_ref) },
+    "settings_totp_admission" => { "admitted" => %w(sub deadline) },
+    "settings_email_admission" => { "admitted" => %w(sub deadline) },
+    "settings_email_candidate" => { "candidate_received" => %w(result_ref) },
+    "settings_telephone_admission" => { "admitted" => %w(sub deadline) },
+    "settings_telephone_candidate" => { "candidate_received" => %w(result_ref) },
+    "settings_totp_candidate" => { "candidate_received" => %w(result_ref) },
     "settings_passkey_admission" => { "admitted" => %w(sub user_handle excluded_credentials deadline) },
     "settings_passkey_candidate" => { "candidate_received" => %w(result_ref) },
     "registration_start" => {
@@ -166,6 +172,9 @@ class ClientAuthApiResponseVerifier
       settings_social_link_admission settings_social_link_candidate
       settings_passkey_admission settings_passkey_candidate
       first_method_admission first_email_candidate first_totp_candidate
+      settings_totp_admission settings_totp_candidate
+      settings_email_admission settings_email_candidate
+      settings_telephone_admission settings_telephone_candidate
     ).include?(operation)
       return settings_enrollment_result_valid?(claims)
     end
@@ -244,12 +253,14 @@ class ClientAuthApiResponseVerifier
         claims["result_ref"].is_a?(String) && /\A[A-Za-z0-9_-]{43}\z/.match?(claims["result_ref"])
     when ["settings_social_link_candidate", "cancelled"], ["settings_social_link_candidate", "refused"]
       social_link_flow_valid?(claims["flow"], version: 2)
-    when ["first_method_admission", "admitted"]
+    when ["first_method_admission", "admitted"], ["settings_totp_admission", "admitted"],
+         ["settings_email_admission", "admitted"], ["settings_telephone_admission", "admitted"]
       public_id?(claims["sub"]) && claims["deadline"].is_a?(Integer) && claims["deadline"] > now
     when ["settings_passkey_admission", "admitted"]
       settings_passkey_admission_valid?(claims)
     when ["settings_passkey_candidate", "candidate_received"], ["first_email_candidate", "candidate_received"],
-         ["first_totp_candidate", "candidate_received"]
+         ["first_totp_candidate", "candidate_received"], ["settings_totp_candidate", "candidate_received"],
+         ["settings_email_candidate", "candidate_received"], ["settings_telephone_candidate", "candidate_received"]
       claims["result_ref"].is_a?(String) && /\A[0-9a-f]{64}\z/.match?(claims["result_ref"])
     else false
     end

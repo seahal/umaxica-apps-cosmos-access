@@ -15,7 +15,9 @@ class ClientAuthApiClient
   API_PATH = "/api/v0/client-authentication-proof"
   ENROLLMENT_OPERATIONS = %w(
     settings_passkey_admission settings_passkey_candidate first_method_admission first_email_candidate
-    first_totp_candidate
+    first_totp_candidate settings_totp_admission settings_totp_candidate
+    settings_email_admission settings_email_candidate
+    settings_telephone_admission settings_telephone_candidate
   ).freeze
   OPEN_TIMEOUT = 1
   READ_TIMEOUT = 3

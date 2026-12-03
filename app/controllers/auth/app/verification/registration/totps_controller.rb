@@ -57,9 +57,12 @@ module Auth
               OpenSSL::HMAC.digest("SHA256", key, "#{browser_id}:#{reference}"), padding: false,
             )
             ceremony = Digest::SHA256.hexdigest(browser_key)
+            return head :forbidden if verified_attempt?(browser_key)
+
+            flow = (params[:flow] == "addition") ? "addition" : "first"
             result = ClientAuthApiClient.new.call(
-              operation: "first_method_admission",
-              attributes: { attempt_ref: reference, cer: ceremony, method: "totp" },
+              operation: (flow == "addition") ? "settings_totp_admission" : "first_method_admission",
+              attributes: admission_attributes(reference:, ceremony:, flow:),
             )
             return unavailable if result.unavailable?
             return head :forbidden unless result.verified?
@@ -68,9 +71,9 @@ module Auth
               OpBaseAppRecord.connected_to(role: :writing) do
                 enrollment = ClientFirstTotpEnrollment.issue!(
                   browser_key:, reference:, ceremony:, subject: result.claims.fetch("sub"),
-                  expires_at: Time.zone.at(result.claims.fetch("deadline")),
+                  expires_at: Time.zone.at(result.claims.fetch("deadline")), flow:,
                 )
-                enrollment.live?(now: OpBaseAppRecord.database_now)
+                enrollment.live?(now: OpBaseAppRecord.database_now) && enrollment.pending?
               end
             return head :forbidden unless accepted
 
@@ -83,10 +86,9 @@ module Auth
             return head :forbidden if outcome == :unavailable
             return render :show, layout: false, status: :unprocessable_content if outcome == :invalid_code
 
-            attributes = @enrollment.data
-            return complete(attributes.fetch("result_ref")) if @enrollment.status == "submitted"
+            return complete(@enrollment.data.fetch("result_ref")) if @enrollment.status == "submitted"
 
-            result = ClientAuthApiClient.new.call(operation: "first_totp_candidate", attributes: attributes)
+            result = ClientAuthApiClient.new.call(operation: candidate_operation, attributes: candidate_attributes)
             return unavailable if result.unavailable?
             return head :forbidden unless result.verified?
 
@@ -110,7 +112,7 @@ module Auth
               end
             end
 
-            location = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/first_enrollments/totp/completion")
+            location = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/totp/enrollment/completion")
             location.query = { error: "access_denied", ri: params[:ri] }.compact.to_query
             redirect_to(location.to_s, allow_other_host: true, status: :see_other)
           end
@@ -125,8 +127,31 @@ module Auth
             params[:attempt_ref].is_a?(String) && /\A[A-Za-z0-9_-]{43}\z/.match?(params[:attempt_ref])
           end
 
+          def verified_attempt?(browser_key)
+            digest = Digest::SHA256.hexdigest(browser_key)
+            OpBaseAppRecord.connected_to(role: :writing) do
+              enrollment = ClientFirstTotpEnrollment.find_by(browser_digest: digest)
+              enrollment.present? && !enrollment.pending?
+            end
+          end
+
+          def admission_attributes(reference:, ceremony:, flow:)
+            attributes = { attempt_ref: reference, cer: ceremony }
+            return attributes if flow == "addition"
+
+            attributes.merge(method: "totp")
+          end
+
+          def candidate_operation
+            (@enrollment.data["flow"] == "addition") ? "settings_totp_candidate" : "first_totp_candidate"
+          end
+
+          def candidate_attributes
+            @enrollment.data.slice("attempt_ref", "cer", "sub", "totp_seed", "totp_at")
+          end
+
           def complete(reference)
-            location = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/first_enrollments/totp/completion")
+            location = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/totp/enrollment/completion")
             location.query = { result_ref: reference, ri: params[:ri] }.compact.to_query
             redirect_to(location.to_s, allow_other_host: true, status: :see_other)
           end

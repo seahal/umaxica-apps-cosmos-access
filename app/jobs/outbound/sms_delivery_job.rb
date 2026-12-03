@@ -42,8 +42,15 @@ module Outbound
     end
 
     def deliver_current_registration_otp(payload)
-      TelephoneCredentialRegistrationOtpDeliveryBindingValue.for_sms(otp_binding: payload.fetch(:otp_binding))
-      raise GovernanceLookupUnavailableError, "Governance Telephone registration delivery authority is unavailable"
+      binding = TelephoneCredentialRegistrationOtpDeliveryBindingValue.for_sms(otp_binding: payload.fetch(:otp_binding))
+      delivered =
+        FirstTelephoneEnrollmentChallenge.deliver(
+          binding:, destination: payload.fetch(:to), code: payload.fetch(:otp_code),
+        ) do
+          OutboundSms.deliver_now(**payload.slice(:to, :title, :body))
+        end
+      raise GovernanceLookupUnavailableError,
+            "Telephone registration delivery authority is unavailable" unless delivered
     end
   end
 end

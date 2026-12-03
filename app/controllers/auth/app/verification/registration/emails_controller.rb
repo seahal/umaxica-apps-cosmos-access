@@ -84,7 +84,12 @@ module Auth
             # A lost peer or queue response can be retried by the same browser with the same admission.
             key = Rails.application.key_generator.generate_key("first-email-browser-binding-v1", 32)
             ceremony = OpenSSL::HMAC.hexdigest("SHA256", key, "#{browser_id}:#{reference}")
-            state = { "reference" => reference, "email" => email, "ceremony" => ceremony }
+            state = {
+              "reference" => reference,
+              "email" => email,
+              "ceremony" => ceremony,
+              "flow" => (params[:flow] == "addition") ? "addition" : "first_method",
+            }
             admit_and_send_code(state)
           end
 
@@ -98,7 +103,7 @@ module Auth
             end
 
             result = ClientAuthApiClient.new.call(
-              operation: "first_email_candidate",
+              operation: (state["flow"] == "addition") ? "settings_email_candidate" : "first_email_candidate",
               attributes: { attempt_ref: state.fetch("reference"),
                             cer: state.fetch("ceremony"),
                             sub: state.fetch("subject"),
@@ -107,7 +112,7 @@ module Auth
             return unavailable if result.unavailable?
             return head :forbidden unless result.verified?
 
-            target = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/first_enrollments/email/completion")
+            target = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/email/enrollment/completion")
             target.query = { result_ref: result.claims.fetch("result_ref"), ri: params[:ri] }.compact.to_query
             session.delete(STATE)
             redirect_to(target.to_s, allow_other_host: true, status: :see_other)
@@ -118,7 +123,7 @@ module Auth
             state = session.delete(STATE)
             return head :bad_request if state.nil? && !valid_reference?(params[:attempt_ref])
 
-            target = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/first_enrollments/email/completion")
+            target = URI.join(JumpRtSurface.return_origin("BASE_APP"), "/identity/email/enrollment/completion")
             target.query = { error: "access_denied", ri: params[:ri] }.compact.to_query
             redirect_to(target.to_s, allow_other_host: true, status: :see_other)
           end
@@ -126,8 +131,11 @@ module Auth
           private
 
           def admit_and_send_code(state)
-            attributes = { attempt_ref: state.fetch("reference"), cer: state.fetch("ceremony"), method: "email" }
-            result = ClientAuthApiClient.new.call(operation: "first_method_admission", attributes:)
+            addition = state.fetch("flow") == "addition"
+            attributes = { attempt_ref: state.fetch("reference"), cer: state.fetch("ceremony") }
+            attributes[:method] = "email" unless addition
+            operation = addition ? "settings_email_admission" : "first_method_admission"
+            result = ClientAuthApiClient.new.call(operation:, attributes:)
             return unavailable if result.unavailable?
             return head :forbidden unless result.verified?
 

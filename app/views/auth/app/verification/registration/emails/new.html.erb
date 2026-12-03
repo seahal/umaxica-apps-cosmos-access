@@ -18,6 +18,7 @@
       <%= form_with url: auth_app_verification_registration_email_path(ri: params[:ri]),
                     method: :post, authenticity_token: true, class: "auth-app-fields" do |form| %>
         <%= hidden_field_tag :attempt_ref, params[:attempt_ref] %>
+        <%= hidden_field_tag :flow, params[:flow] if params[:flow] == "addition" %>
         <%= form.label :email, t("auth.first_email_enrollment.address") %>
         <%= form.email_field :email, required: true, maxlength: 254, autocomplete: "email" %>
         <%= form.submit t("auth.first_email_enrollment.send"), class: "auth-app-primary" %>

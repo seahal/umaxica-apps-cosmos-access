@@ -171,7 +171,7 @@ ja:
         exceeds_e164_length: はE.164形式の最大桁数（%{max}桁）を超えています
         identity_audit_event_format_invalid: は大文字とアンダースコアのみで構成される必要があります
         invalid_e164_format: はE.164形式（例：+819012345678）である必要があります
-        record_invalid: 'バリデーションに失敗しました: %{errors}'
+        record_invalid: "バリデーションに失敗しました: %{errors}"
         restrict_dependent_destroy:
           has_many: "%{record}が存在しているので削除できません"
           has_one: "%{record}が存在しているので削除できません"
@@ -180,7 +180,8 @@ ja:
         operator:
           attributes:
             public_id:
-              invalid_format: 英大文字と数字のうち SecureRandom::BASE32_ALPHABET の文字のみで16文字にしてください
+              invalid_format:
+                英大文字と数字のうち SecureRandom::BASE32_ALPHABET の文字のみで16文字にしてください
         org_document_tagger:
           attributes:
             org_document_tag_id:
@@ -188,7 +189,8 @@ ja:
         staff:
           attributes:
             public_id:
-              invalid_format: 英大文字と数字のうち SecureRandom::BASE32_ALPHABET の文字のみで16文字にしてください
+              invalid_format:
+                英大文字と数字のうち SecureRandom::BASE32_ALPHABET の文字のみで16文字にしてください
   attributes:
     ack_deactivate_today: 退会確認
     ack_schedule_purge: 削除予定確認
@@ -412,6 +414,14 @@ ja:
         emails:
           update:
             page_title: メールアドレスの確認
+    first_telephone_enrollment:
+      title: 電話番号を追加
+      number: 電話番号
+      send: 確認コードを送る
+      code: 6桁の確認コード
+      confirm: 電話番号を確認
+      invalid_number: 有効な電話番号を入力してください。
+      invalid_code: 確認コードが違うか、有効期限が切れています。
     first_email_enrollment:
       address: メールアドレス
       code: メールに届いた6桁の確認コード
@@ -452,7 +462,9 @@ ja:
         description: リクエストは完了していません。再試行する前に本人確認をしてください。
         title: 本人確認
       completed: 続行
-      emergency_unavailable: このセッションは緊急アクセスで確立されたため、段階的認証を行えません。ログアウトして通常モードで ログインし直してください。
+      emergency_unavailable:
+        このセッションは緊急アクセスで確立されたため、段階的認証を行えません。ログアウトして通常モードで
+        ログインし直してください。
       fresh_sign_in_required: 最初の認証方法を登録するには、いったんログアウトしてからログインし直してください。
       invalid_request: 無効な認証リクエストです。
       method_unavailable: 選択した認証方法は利用できません。
@@ -483,57 +495,57 @@ ja:
       key: カスタムエラー
   date:
     abbr_day_names:
-    - 日
-    - 月
-    - 火
-    - 水
-    - 木
-    - 金
-    - 土
+      - 日
+      - 月
+      - 火
+      - 水
+      - 木
+      - 金
+      - 土
     abbr_month_names:
-    -
-    - 1月
-    - 2月
-    - 3月
-    - 4月
-    - 5月
-    - 6月
-    - 7月
-    - 8月
-    - 9月
-    - 10月
-    - 11月
-    - 12月
+      -
+      - 1月
+      - 2月
+      - 3月
+      - 4月
+      - 5月
+      - 6月
+      - 7月
+      - 8月
+      - 9月
+      - 10月
+      - 11月
+      - 12月
     day_names:
-    - 日曜日
-    - 月曜日
-    - 火曜日
-    - 水曜日
-    - 木曜日
-    - 金曜日
-    - 土曜日
+      - 日曜日
+      - 月曜日
+      - 火曜日
+      - 水曜日
+      - 木曜日
+      - 金曜日
+      - 土曜日
     formats:
       default: "%Y/%m/%d"
       long: "%Y年%m月%d日(%a)"
       short: "%m/%d"
     month_names:
-    -
-    - 1月
-    - 2月
-    - 3月
-    - 4月
-    - 5月
-    - 6月
-    - 7月
-    - 8月
-    - 9月
-    - 10月
-    - 11月
-    - 12月
+      -
+      - 1月
+      - 2月
+      - 3月
+      - 4月
+      - 5月
+      - 6月
+      - 7月
+      - 8月
+      - 9月
+      - 10月
+      - 11月
+      - 12月
     order:
-    - :year
-    - :month
-    - :day
+      - :year
+      - :month
+      - :day
   datetime:
     distance_in_words:
       about_x_hours:
@@ -620,7 +632,7 @@ ja:
       less_than_or_equal_to: は%{count}以下の値にしてください
       login_cooldown_retry: 現在サインインできません。しばらく待ってから、もう一度サインインしてください。
       login_required: ログインが必要です
-      model_invalid: 'バリデーションに失敗しました: %{errors}'
+      model_invalid: "バリデーションに失敗しました: %{errors}"
       not_a_number: は数値で入力してください
       not_an_integer: は整数で入力してください
       not_authorized: この操作を行う権限がありません。
@@ -655,7 +667,8 @@ ja:
         no_passkeys_available: 利用可能なパスキーがありません
         options_failed: 認証オプションの取得に失敗しました
         origin_invalid: このサイトからの認証は許可されていません
-        origin_not_trusted: オリジン '%{origin}' は信頼されていません。TRUSTED_ORIGINS 環境変数を設定してください。
+        origin_not_trusted:
+          オリジン '%{origin}' は信頼されていません。TRUSTED_ORIGINS 環境変数を設定してください。
         pii_required: メールアドレスまたは電話番号を入力してください
       wrong_length:
         one: は%{count}文字で入力してください
@@ -710,11 +723,14 @@ ja:
       no_passkeys_available: 利用可能なパスキーがありません
       options_failed: 認証オプションの取得に失敗しました
       origin_invalid: このサイトからの認証は許可されていません
-      origin_not_trusted: オリジン '%{origin}' は信頼されていません。TRUSTED_ORIGINS 環境変数を設定してください。
+      origin_not_trusted:
+        オリジン '%{origin}' は信頼されていません。TRUSTED_ORIGINS 環境変数を設定してください。
       passkey_limit_reached: 登録できるパスキーの上限に達しています。追加するには既存のパスキーを削除してください。
       pii_required: メールアドレスまたは電話番号を入力してください
       sign_count_mismatch: パスキーのセキュリティカウンターに問題があります。
-      sign_in_transaction_required: ログインの手続きが期限切れであるか、Microsoft サインインから開始されていません。最初からやり直してください。
+      sign_in_transaction_required:
+        ログインの手続きが期限切れであるか、Microsoft
+        サインインから開始されていません。最初からやり直してください。
       verification_failed: パスキーの検証に失敗しました。
       verification_required: パスキーの登録は WebAuthn 認証で完了する必要があります。
   first_totp:
@@ -787,7 +803,7 @@ ja:
             title: スタッフ用メールアドレスの確認
             verify_link: メールアドレスを確認する
   messages:
-    access_blocked_auth_error: 'アクセスをブロック: 認証エラーです'
+    access_blocked_auth_error: "アクセスをブロック: 認証エラーです"
     cannot_delete_last_passkey: 最後のパスキーは削除できません。少なくとも1つのパスキーが必要です。
     confirm_destroy: 本当に削除しますか？
     email_successfully_created: メールアドレスの確認コードを送信しました。
@@ -833,9 +849,9 @@ ja:
           quadrillion: 千兆
           thousand: 千
           trillion: 兆
-          unit: ''
+          unit: ""
       format:
-        delimiter: ''
+        delimiter: ""
         precision: 3
         significant: true
         strip_insignificant_zeros: true
@@ -853,11 +869,11 @@ ja:
           tb: TB
     percentage:
       format:
-        delimiter: ''
+        delimiter: ""
         format: "%n%"
     precision:
       format:
-        delimiter: ''
+        delimiter: ""
   otp:
     resend:
       button: コードを再送する
@@ -875,9 +891,9 @@ ja:
     check_positions: |2-
 
       既存のpositionを確認しています:
-    expected_db_error: '想定されるDBエラー: %{message}'
-    expected_error: '想定されるエラー: %{message}'
-    success_created: '作成に成功しました。ID: %{id}、position: %{position}'
+    expected_db_error: "想定されるDBエラー: %{message}"
+    expected_error: "想定されるエラー: %{message}"
+    success_created: "作成に成功しました。ID: %{id}、position: %{position}"
   scripts:
     token_refresh:
       errors:
@@ -1163,13 +1179,21 @@ ja:
               title: パスキーの登録
             secrets:
               confirm: 提示されたSecretを保存しました
-              distribution_omitted: 有効な Secret が上限の20個あるため、今回は新しい Secret を配布していません。保存済みの Secret は引き続き使用できます。
-              distribution_one_confirmed: Secret は最大20個まで保有できます。上限を超えないよう、今回は2個ではなく1個を配布しました。
-              distribution_one_present: Secret は最大20個まで保有できます。上限を超えないよう、今回は2個ではなく1個を配布します。
+              distribution_omitted:
+                有効な Secret が上限の20個あるため、今回は新しい Secret
+                を配布していません。保存済みの Secret は引き続き使用できます。
+              distribution_one_confirmed:
+                Secret
+                は最大20個まで保有できます。上限を超えないよう、今回は2個ではなく1個を配布しました。
+              distribution_one_present:
+                Secret
+                は最大20個まで保有できます。上限を超えないよう、今回は2個ではなく1個を配布します。
               payload_unavailable: 提示値を取得できません。新しい発行を明示的に開始してください。
               present: Secretを一度だけ表示
               reattempt: もう一度発行する
-              single_delivery: この値を保存してください。再表示はできません。保存確認を完了するまでSign inには使えません。
+              single_delivery:
+                この値を保存してください。再表示はできません。保存確認を完了するまでSign
+                inには使えません。
               title: Secret
             social:
               cancel_if_wrong: 間違いならキャンセルしてください。
@@ -1312,7 +1336,7 @@ ja:
           new:
             description: 新しいパスキーを登録して、パスワードなしでログインできるようになります
             description_label: パスキーの名前
-            description_placeholder: '例: MacBook Pro'
+            description_placeholder: "例: MacBook Pro"
             page_title: パスキーを登録
             submit: パスキーを登録
           show:
@@ -1409,7 +1433,7 @@ ja:
           new:
             description: 認証アプリ（Google Authenticator等）を設定します。
             page_title: TOTPの作成
-            title_hint: '例: 会社のスマホ'
+            title_hint: "例: 会社のスマホ"
         totps:
           destroy:
             last_method: この認証アプリは削除できません。
@@ -1428,7 +1452,7 @@ ja:
           recovery:
             available: アカウントはまだ復旧できます。
             confirm: このアカウントを復旧しますか？
-            deadline: '復旧期限: %{date}'
+            deadline: "復旧期限: %{date}"
             link: アカウントを復旧する
             page_title: 退会の復旧
             submit: アカウントを復旧する
@@ -1578,16 +1602,22 @@ ja:
         emergency:
           passkey:
             new:
-              description: スタッフIDと登録済みのパスキーでログインします。Microsoft サインインは使用しません。
+              description:
+                スタッフIDと登録済みのパスキーでログインします。Microsoft サインインは使用しません。
               identifier_label: ID
               identifier_placeholder: スタッフIDを入力してください
               page_title: 緊急アクセス
-              restricted_mode_notice: このログインでは制限モードのセッションになります。ログアウトして通常モードでログインし直すまで、 段階的認証とそれを必要とする操作は利用できません。
+              restricted_mode_notice:
+                このログインでは制限モードのセッションになります。ログアウトして通常モードでログインし直すまで、
+                段階的認証とそれを必要とする操作は利用できません。
               submit: パスキーでログイン
         entra:
           errors:
-            authentication_method_locked: このアカウントの Microsoft サインインはロックされています。管理者にお問い合わせください。
-            client_assertion_unavailable: Microsoft サインインの設定が正しくありません。管理者にお問い合わせください。
+            authentication_method_locked:
+              このアカウントの Microsoft
+              サインインはロックされています。管理者にお問い合わせください。
+            client_assertion_unavailable:
+              Microsoft サインインの設定が正しくありません。管理者にお問い合わせください。
             connection_not_found: 指定された Microsoft 連携が見つかりません。
             entra_error: Microsoft 認証でエラーが発生しました。もう一度お試しください。
             generic: エラーが発生しました。もう一度お試しください。
@@ -1597,7 +1627,8 @@ ja:
             missing_id_token: 認証応答が不完全でした。最初からやり直してください。
             operator_not_found: このアカウントでのログインは許可されていません。
             pkce_verifier_missing: ログインセッションの有効期限が切れました。最初からやり直してください。
-            provider_unavailable: 現在 Microsoft サインインはご利用いただけません。時間をおいてお試しください。
+            provider_unavailable:
+              現在 Microsoft サインインはご利用いただけません。時間をおいてお試しください。
             sign_in_failed: ログインに失敗しました。もう一度お試しください。
             state_mismatch: セキュリティ検証に失敗しました。最初からやり直してください。
             tenant_mismatch: このアカウントは別の組織に属しています。
@@ -1606,10 +1637,12 @@ ja:
             token_verification_failed: 認証トークンの検証に失敗しました。もう一度お試しください。
           new:
             connection_label: 連携 ID
-            connection_not_found: 連携 ID を確認できませんでした。入力内容をご確認のうえ、管理者にお問い合わせください。
+            connection_not_found:
+              連携 ID を確認できませんでした。入力内容をご確認のうえ、管理者にお問い合わせください。
             connection_prompt: 管理者から案内された組織の連携 ID を入力してください。
             connection_submit: つづける
-            connection_unavailable: この組織の Microsoft 連携が設定されていません。管理者にお問い合わせください。
+            connection_unavailable:
+              この組織の Microsoft 連携が設定されていません。管理者にお問い合わせください。
             page_title: Microsoft アカウントでサインイン
             submit: Microsoft でサインイン
         mode_switch:
@@ -1885,7 +1918,7 @@ ja:
           new:
             description: パスワードなしでログインできるように、新しいパスキーを登録します。
             description_label: パスキー名
-            description_placeholder: '例: MacBook Pro'
+            description_placeholder: "例: MacBook Pro"
             page_title: パスキーを登録
             submit: パスキーを登録
           show:
@@ -1943,15 +1976,20 @@ ja:
             new_link: TOTP を新規作成
         withdrawal:
           show:
-            description: org の退会は self-service では実行できません。別の operator による確認と実行が必要です。
-            direct_message_unavailable: direct message 機能はまだ実装されていないため、現時点では入退会申請として記録します。
+            description:
+              org の退会は self-service では実行できません。別の operator
+              による確認と実行が必要です。
+            direct_message_unavailable:
+              direct message 機能はまだ実装されていないため、現時点では入退会申請として記録します。
             request_link: 退会申請を作成する
             title: 退会
       sign:
         up:
           invitations:
             create:
-              success: 招待を受諾しました。operator ID は %{public_id} です。招待メールアドレスの Google ログインを使うか、別の operator にログイン方法の設定を依頼してください。
+              success:
+                招待を受諾しました。operator ID は %{public_id} です。招待メールアドレスの Google
+                ログインを使うか、別の operator にログイン方法の設定を依頼してください。
               turnstile_failed: 検証に失敗しました。もう一度お試しください。
       social:
         sessions:
@@ -1998,7 +2036,9 @@ ja:
       up:
         invitations:
           create:
-            success: 招待を受諾しました。operator ID は %{public_id} です。招待メールアドレスの Google ログインを使うか、別の operator にログイン方法の設定を依頼してください。
+            success:
+              招待を受諾しました。operator ID は %{public_id} です。招待メールアドレスの Google
+              ログインを使うか、別の operator にログイン方法の設定を依頼してください。
             turnstile_failed: 検証に失敗しました。もう一度お試しください。
           form:
             invitation_code: 招待コード
@@ -2079,7 +2119,8 @@ ja:
         confirm_description: 一度ログアウトすると、再度ログインが必要になります。
         forbidden_description: 禁止された振る舞いです
         home_link: ホームへ戻る
-        idp_session_error: IdP セッションを確認できませんでした。セッションはログアウトされていません。
+        idp_session_error:
+          IdP セッションを確認できませんでした。セッションはログアウトされていません。
         indeterminate_description: ログアウトが完了したかを確認できませんでした。このサービスを開き直して、現在の状態を確認してください。
         indeterminate_title: ログアウトの結果を確認できません
         invalid_request: このログアウトのリクエストは無効です。
@@ -2118,10 +2159,11 @@ ja:
     step_up_totp:
       authenticator: 認証器
       code: コード
+      invalid_code: コードが正しくありません。認証アプリを確認して、もう一度入力してください。
       title: 認証アプリのコードを使う
       verify: 確認する
     telephone_verification:
-      sms_message: '確認コード: %{code}'
+      sms_message: "確認コード: %{code}"
     unknown_authenticator: 不明な認証器
     withdrawal:
       errors:
@@ -2298,7 +2340,9 @@ ja:
             unavailable: 現在、セッションを確認できません。しばらくしてからお試しください。
     authorization_request:
       invalid: 認証要求を確認できません。ログインを最初からやり直してください。
-      request_uri_invalid: request_uri が無効、期限切れ、使用済み、または別のクライアントに発行されたものであるため、認証要求を確認できません。ログインを最初からやり直してください。
+      request_uri_invalid:
+        request_uri
+        が無効、期限切れ、使用済み、または別のクライアントに発行されたものであるため、認証要求を確認できません。ログインを最初からやり直してください。
       unexpected_parameters: 事前登録（PAR）に含まれないパラメータ（%{names}）が付いているため、認証要求を確認できません。ログインを最初からやり直してください。
     oidc_result:
       continue: ログインを続ける

@@ -231,6 +231,11 @@ scope(module: :auth, as: :auth) do
           resource :email, only: %i(new create edit update)
           post "email/redelivery", to: "/auth/app/verification/registration/emails#redeliver", as: :email_redelivery
           post "email/cancellation", to: "/auth/app/verification/registration/emails#cancel", as: :email_cancellation
+          resource :telephone, only: %i(new create edit update)
+          post "telephone/redelivery", to: "/auth/app/verification/registration/telephones#redeliver",
+                                       as: :telephone_redelivery
+          post "telephone/cancellation", to: "/auth/app/verification/registration/telephones#cancel",
+                                         as: :telephone_cancellation
           resource :totp, only: %i(new create show update)
           post "totp/cancellation", to: "/auth/app/verification/registration/totps#cancel", as: :totp_cancellation
           post "passkey/options", to: "/auth/app/settings_passkeys#options", as: :passkey_options

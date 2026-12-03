@@ -9,13 +9,13 @@ class ClientFirstTotpEnrollment < OpBaseAppRecord
   validates :payload, :expires_at, presence: true
   encrypts :payload
 
-  def self.issue!(browser_key:, reference:, ceremony:, subject:, expires_at:)
+  def self.issue!(browser_key:, reference:, ceremony:, subject:, expires_at:, flow: "first")
     find_or_create_by!(
       browser_digest: Digest::SHA256.hexdigest(browser_key), attempt_digest: Digest::SHA256.hexdigest(reference),
     ) do |enrollment|
       enrollment.expires_at = expires_at
       enrollment.payload = JSON.generate(
-        attempt_ref: reference, cer: ceremony, sub: subject, totp_seed: ROTP::Base32.random_base32(32),
+        attempt_ref: reference, cer: ceremony, sub: subject, totp_seed: ROTP::Base32.random_base32(32), flow:,
       )
     end
   end
@@ -26,6 +26,10 @@ class ClientFirstTotpEnrollment < OpBaseAppRecord
 
   def live?(now:)
     expires_at > now && status != "locked"
+  end
+
+  def pending?
+    status == "pending"
   end
 
   def data

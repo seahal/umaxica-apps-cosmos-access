@@ -353,6 +353,58 @@ class AuthStepUpCodesTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "App TOTP step-up re-renders the form with an alert when the proof is rejected" do
+    operations = []
+    operation =
+      lambda do |operation:, attributes:|
+        operations << operation
+        case operation
+        when "step_up_totp_choices" then available_choices("Authenticator")
+        when "step_up_totp_verify"
+          proof("invalid", "sub" => @root.subject_public_id, "credential_ref" => @credential_ref)
+
+        else flunk("unexpected TOTP proof operation")
+        end
+      end
+    with_api(operation) do
+      post "/verification/totp", params: { credential_ref: @credential_ref, otp_code: "654321" }
+    end
+
+    assert_response :unprocessable_content
+    assert_equal %w(step_up_totp_verify step_up_totp_choices), operations
+    assert_select "p[role='alert']", text: I18n.t("sign.step_up_totp.invalid_code")
+    assert_select "form[action='/verification/totp'] input[name='otp_code']", count: 1
+    assert_nil @ceremony.reload.method
+  end
+
+  test "App TOTP step-up re-renders the form without calling verify for a non six digit code" do
+    operations = []
+    operation =
+      lambda do |operation:, **|
+        operations << operation
+        available_choices("Authenticator")
+      end
+    with_api(operation) do
+      %w(12345 1234567 abcdef).each do |otp_code|
+        post "/verification/totp", params: { credential_ref: @credential_ref, otp_code: }
+
+        assert_response :unprocessable_content
+        assert_select "p[role='alert']", text: I18n.t("sign.step_up_totp.invalid_code")
+      end
+    end
+
+    assert_equal %w(step_up_totp_choices) * 3, operations
+  end
+
+  test "App TOTP step-up form has no alert on first display" do
+    with_api(->(**) { available_choices("Authenticator") }) do
+      get "/verification/totp"
+    end
+
+    assert_response :ok
+    assert_select "p[role='alert']", count: 0
+  end
+
   private
 
   def assert_auth_sid_expired

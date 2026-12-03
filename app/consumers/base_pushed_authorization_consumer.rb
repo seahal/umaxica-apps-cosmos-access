@@ -5,7 +5,17 @@ require "digest"
 
 # The caller must establish an echoed Visa browser nonce before invoking consumption.
 class BasePushedAuthorizationConsumer
-  class Refused < StandardError; end
+  class Refused < StandardError
+    # Set only when a browser query copy of a known PAR parameter disagrees with the pushed request.
+    attr_reader :query_parameter
+
+    def initialize(query_parameter: nil)
+      @query_parameter = QUERY_COPY_PARAMETERS.include?(query_parameter) ? query_parameter : nil
+      super()
+    end
+  end
+
+  QUERY_COPY_PARAMETERS = %w(response_type redirect_uri scope state).freeze
 
   TOKEN = /\A[A-Za-z0-9_-]{43}\z/
 
@@ -39,10 +49,22 @@ class BasePushedAuthorizationConsumer
           tokens = value.split(/ /, -1)
           tokens.none?(&:empty?) && tokens.size == tokens.uniq.size &&
           tokens.to_set == request.scope.split.to_set
+        when "state"
+          # An omitted pushed state is stored as "". The query value is not authorization input.
+          request.state.is_a?(String) && (request.state.empty? || same_query_value?(value, request.state))
+        else
+          false
         end
-      raise Refused unless matches
+      raise Refused.new(query_parameter: name) unless matches
     end
   end
+
+  def self.same_query_value?(left, right)
+    return false unless left.is_a?(String) && right.is_a?(String)
+
+    ActiveSupport::SecurityUtils.secure_compare(Digest::SHA256.digest(left), Digest::SHA256.digest(right))
+  end
+  private_class_method :same_query_value?
   public_class_method :reference_digest!, :validate_query_copies!
 
   def initialize(client_id:, browser_nonce:, request_uri: nil, parent_digest: nil, realm:, step_up_session: nil,

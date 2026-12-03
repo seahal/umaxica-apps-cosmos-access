@@ -9,6 +9,13 @@
 The scope catalog described below is a destination validator, not a policy source. This file is
 preserved as implementation history; it does not assign current route or authorization ownership.
 
+Additional Base App TOTP registration and removal are current Governance behavior under
+`specs/base-app-totp-management/spec.md` in Cockpit. Access runs the seed and code ceremony and
+returns the browser to `/identity/totp/enrollment/completion` (email first registration returns to
+`/identity/email/enrollment/completion`). Addition attempts use `settings_totp_candidate`; first
+registration uses `first_totp_candidate`. Those results do not create Step-Up evidence. Retired
+`identity_totp_enrollment_*` entries below are not the owners of that behavior.
+
 ## Requirement vocabulary
 
 | Requirement              | Current contract                                                                                                                 | Deadline / binding                                                                                                                                                   | First registration                                                                      | Additional registration                                                                               | Unavailable method                                                                                    |

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="<%= I18n.locale %>" data-theme="<%= display_snapshot_theme %>">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= t("auth.first_telephone_enrollment.title") %></title>
+  <%= render "auth/app/sign/method_choice_style" %>
+  <%= auth_ceremony_history %>
+</head>
+<body>
+  <%= render "auth/app/sign/mark" %>
+  <main class="auth-app-main">
+    <div class="auth-app-page">
+      <h1><%= t("auth.first_telephone_enrollment.title") %></h1>
+      <% if response.status == 422 %>
+        <p role="alert"><%= t("auth.first_telephone_enrollment.invalid_number") %></p>
+      <% end %>
+      <%= form_with url: auth_app_verification_registration_telephone_path(ri: params[:ri]),
+                    method: :post, authenticity_token: true, class: "auth-app-fields" do |form| %>
+        <%= hidden_field_tag :attempt_ref, params[:attempt_ref] %>
+        <%= hidden_field_tag :flow, "addition" %>
+        <%= form.label :telephone, t("auth.first_telephone_enrollment.number") %>
+        <%= form.telephone_field :telephone, required: true, autocomplete: "tel" %>
+        <%= form.submit t("auth.first_telephone_enrollment.send"), class: "auth-app-primary" %>
+      <% end %>
+    <%= render "auth/app/sign/cancel",
+               path: auth_app_verification_registration_telephone_cancellation_path(ri: params[:ri]),
+               method: :post, params: { attempt_ref: params[:attempt_ref] } %>
+    </div>
+  </main>
+  <%= render "auth/app/sign/footer" %>
+</body>
+</html>

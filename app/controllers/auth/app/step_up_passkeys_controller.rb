@@ -86,14 +86,7 @@ module Auth
       def totp
         return redirect_step_up_error(policy_refused: true) unless totp_step_up_allowed?
 
-        proof = ClientAuthApiClient.new.call(
-          operation: "step_up_totp_choices", attributes: { sub: @step_up_ceremony.actor_ref },
-        )
-        return head :service_unavailable if proof.unavailable?
-        return head :forbidden unless proof.verified? && proof.claims["result"] == "available" &&
-          proof.claims["sub"] == @step_up_ceremony.actor_ref && proof.claims["choices"].present?
-
-        render "auth/shared/step_up_totp", layout: false, locals: { choices: proof.claims.fetch("choices") }
+        render_step_up_totp
       end
 
       def verify_totp
@@ -102,14 +95,19 @@ module Auth
         credential_ref = params[:credential_ref]
         otp_code = params[:otp_code]
         return head :bad_request unless credential_ref.is_a?(String) && credential_ref.bytesize == 21 &&
-          otp_code.is_a?(String) && /\A[0-9]{6}\z/.match?(otp_code)
+          otp_code.is_a?(String)
+        return render_step_up_totp(status: :unprocessable_content, invalid_code: true) unless
+          /\A[0-9]{6}\z/.match?(otp_code)
 
         subject = @step_up_ceremony.actor_ref
         proof = ClientAuthApiClient.new.call(
           operation: "step_up_totp_verify", attributes: { sub: subject, credential_ref:, otp_code: },
         )
         return head :service_unavailable if proof.unavailable?
-        return head :unprocessable_content unless proof.verified? && proof.claims["result"] == "verified" &&
+        return render_step_up_totp(
+          status: :unprocessable_content,
+          invalid_code: true,
+        ) unless proof.verified? && proof.claims["result"] == "verified" &&
           proof.claims["sub"] == subject && proof.claims["credential_ref"] == credential_ref
 
         @step_up_ceremony.record_verification!(
@@ -132,6 +130,18 @@ module Auth
       def totp_step_up_allowed? = @step_up_ceremony.allowed_methods_array.include?("totp")
 
       def step_up_contact_ref?(contact_ref) = contact_ref.is_a?(String) && contact_ref.bytesize == 21
+
+      def render_step_up_totp(status: :ok, invalid_code: false)
+        proof = ClientAuthApiClient.new.call(
+          operation: "step_up_totp_choices", attributes: { sub: @step_up_ceremony.actor_ref },
+        )
+        return head :service_unavailable if proof.unavailable?
+        return head :forbidden unless proof.verified? && proof.claims["result"] == "available" &&
+          proof.claims["sub"] == @step_up_ceremony.actor_ref && proof.claims["choices"].present?
+
+        render "auth/shared/step_up_totp", layout: false, status:,
+                                           locals: { choices: proof.claims.fetch("choices"), invalid_code: }
+      end
 
       def render_step_up_email_code(contact_ref:, status: :ok, invalid_code: false, resend_wait: false,
                                     resend_limit_reached: false)

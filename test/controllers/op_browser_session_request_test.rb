@@ -418,10 +418,10 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
   }.each do |scenario, (microseconds, allowed)|
     test "bound browser refresh checks #{scenario} in both Visa realms" do
       [
-        [ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_oidc_logout_path,
+        [ClientToken, "PRIVATE_VISA_SERVICE_URL", :visa_app_oauth_authorization_path,
          :user_token_binding_method_id, ClientTokenBindingMethod::DBSC,
          :user_token_dbsc_status_id, ClientTokenDbscStatus::ACTIVE,],
-        [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_oidc_logout_path,
+        [OperatorToken, "PRIVATE_VISA_STAFF_URL", :visa_org_oauth_authorization_path,
          :staff_token_binding_method_id, OperatorTokenBindingMethod::DBSC,
          :staff_token_dbsc_status_id, OperatorTokenDbscStatus::ACTIVE,],
       ].each do |klass, host_key, refresh_route, binding_key, binding, status_key, status|
@@ -450,11 +450,22 @@ class OpBrowserSessionRequestTest < ActionDispatch::IntegrationTest
             end
           install_browser_cookie(AuthenticationCookieName.dbsc, cookie, host) unless scenario == :missing_cookie
 
+          participants = OpAppAuthorityStopParticipant.count + OpOrgAuthorityStopParticipant.count
           get public_send(refresh_route), params: { ri: "jp" }
 
-          assert_response allowed ? :ok : :forbidden
-          assert_equal allowed, root.reload.rotated_at.present?
-          assert_equal !allowed, root.revoked?
+          reauthenticate = %i(current_at_expiry current_after_expiry missing_cookie).include?(scenario)
+          # Authorize runs browser refresh before it refuses an incomplete request.
+          if allowed
+            assert_predicate root.reload.rotated_at, :present?
+            assert_not root.revoked?
+          else
+            assert_nil root.reload.rotated_at
+            assert_predicate cookies[AuthenticationCookieName.refresh], :blank?
+            assert_equal !reauthenticate, root.revoked?
+          end
+          if reauthenticate
+            assert_equal participants, OpAppAuthorityStopParticipant.count + OpOrgAuthorityStopParticipant.count
+          end
         end
       end
     end

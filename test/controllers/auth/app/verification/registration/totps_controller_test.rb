@@ -56,7 +56,7 @@ class Auth::App::Verification::Registration::TotpsControllerTest < ActionControl
           patch :update, params: { otp_code: ROTP::TOTP.new(seed).at(moment), ri: "jp" }
         end
 
-        assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/totp/completion?" \
+        assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/totp/enrollment/completion?" \
                              "result_ref=#{result_ref}&ri=jp", status: :see_other
         assert_equal %w(first_method_admission first_totp_candidate), calls.map(&:first)
         submitted = calls.last.last
@@ -175,7 +175,7 @@ class Auth::App::Verification::Registration::TotpsControllerTest < ActionControl
     session[Auth::App::Verification::Registration::TotpsController::SESSION_KEY] = key
     post :cancel, params: { ri: "us" }
 
-    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/totp/completion?" \
+    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/totp/enrollment/completion?" \
                          "error=access_denied&ri=us", status: :see_other
     assert_nil session[Auth::App::Verification::Registration::TotpsController::SESSION_KEY]
     assert_not ClientFirstTotpEnrollment.exists?(enrollment.id)
@@ -189,7 +189,7 @@ class Auth::App::Verification::Registration::TotpsControllerTest < ActionControl
       post :cancel, params: { attempt_ref: SecureRandom.urlsafe_base64(32), ri: "jp" }
     end
 
-    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/first_enrollments/totp/completion?" \
+    assert_redirected_to "#{JumpRtSurface.return_origin("BASE_APP")}/identity/totp/enrollment/completion?" \
                          "error=access_denied&ri=jp", status: :see_other
   end
 
@@ -212,5 +212,56 @@ class Auth::App::Verification::Registration::TotpsControllerTest < ActionControl
 
     assert_response :see_other
     assert ClientFirstTotpEnrollment.exists?(enrollment.id)
+  end
+
+  test "restarting a verified attempt does not continue without a new code" do
+    attempt = SecureRandom.urlsafe_base64(32)
+    subject = PublicId.generate
+    result_ref = SecureRandom.hex(32)
+    calls = []
+    proof_api = ClientAuthApiClient.new
+    call_proof =
+      lambda do |operation:, attributes:|
+        calls << operation
+        claims =
+          if operation.end_with?("_admission")
+            { "result" => "admitted", "sub" => subject, "deadline" => 5.minutes.from_now.to_i }
+          else
+            { "result" => "candidate_received", "result_ref" => result_ref }
+          end
+        ClientAuthApiClient::Result.new(status: :verified, claims:, reason: nil)
+      end
+
+    proof_api.stub(:call, call_proof) do
+      ClientAuthApiClient.stub(:new, -> { proof_api }) do
+        post :create, params: { attempt_ref: attempt }
+        get :show
+        seed = css_select("dd code").first.text
+        moment = Time.current
+        OpBaseAppRecord.stub(:database_now, moment) do
+          patch :update, params: { otp_code: ROTP::TOTP.new(seed).at(moment) }
+        end
+
+        assert_response :see_other
+
+        assert_no_difference("ClientFirstTotpEnrollment.count") { post :create, params: { attempt_ref: attempt } }
+        assert_response :forbidden
+        assert_equal %w(first_method_admission first_totp_candidate), calls
+
+        replacement = SecureRandom.urlsafe_base64(32)
+        post :create, params: { attempt_ref: replacement, flow: "addition" }
+
+        assert_response :see_other
+        get :show
+        replacement_seed = css_select("dd code").first.text
+
+        assert_not_equal seed, replacement_seed
+        patch :update
+
+        assert_response :unprocessable_content
+        assert_equal %w(first_method_admission first_totp_candidate settings_totp_admission), calls
+        assert_equal "same-origin", response.headers["Referrer-Policy"]
+      end
+    end
   end
 end

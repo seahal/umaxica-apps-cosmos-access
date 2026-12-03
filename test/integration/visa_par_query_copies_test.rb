@@ -7,6 +7,15 @@ class VisaParQueryCopiesTest < ActionDispatch::IntegrationTest
 
   NAVIGATION = { "Sec-Fetch-Mode" => "navigate", "Sec-Fetch-Dest" => "document" }.freeze
 
+  setup do
+    ClientOidcAuthorizationTransactionStatus.ensure_defaults!
+    OperatorOidcAuthorizationTransactionStatus.ensure_defaults!
+    ClientAuthAdmissionBindingStatus.ensure_defaults!
+    OperatorAuthAdmissionBindingStatus.ensure_defaults!
+    ClientAuthCeremonySessionStatus.ensure_defaults!
+    OperatorAuthCeremonySessionStatus.ensure_defaults!
+  end
+
   {
     "app" => ["client", ClientOidcPushedRequest, ClientOidcParReceipt, ClientOidcAuthorizationTransaction],
     "org" => ["operator", OperatorOidcPushedRequest, OperatorOidcParReceipt, OperatorOidcAuthorizationTransaction],
@@ -93,7 +102,7 @@ class VisaParQueryCopiesTest < ActionDispatch::IntegrationTest
     authorize(query + [["state", "outside"], ["nonce", "outside"]])
 
     assert_response :bad_request
-    assert_equal I18n.t("visa.authorization_request.unexpected_parameters", names: "nonce, state", locale: :ja),
+    assert_equal I18n.t("visa.authorization_request.unexpected_parameters", names: "nonce", locale: :ja),
                  response.body
     assert_not_includes response.body, "outside"
     assert ClientOidcPushedRequest.exists?(pending.id)
@@ -102,14 +111,15 @@ class VisaParQueryCopiesTest < ActionDispatch::IntegrationTest
   test "the refusal does not echo parameter names outside the reportable pattern" do
     host! OidcIssuer.host_for_resource_type("client")
     https!
-    _, query = push_request("app", "client", ClientOidcPushedRequest)
+    pending, query = push_request("app", "client", ClientOidcPushedRequest)
 
     authorize(query + [["<script>", "x"], ["state", "outside"]])
 
     assert_response :bad_request
-    assert_equal I18n.t("visa.authorization_request.unexpected_parameters", names: "state", locale: :ja),
-                 response.body
+    assert_equal I18n.t("visa.authorization_request.invalid", locale: :ja), response.body
     assert_not_includes response.body, "<script>"
+    assert_not_includes response.body, "outside"
+    assert ClientOidcPushedRequest.exists?(pending.id)
   end
 
   test "the refusal explains an unusable request_uri" do
@@ -124,6 +134,108 @@ class VisaParQueryCopiesTest < ActionDispatch::IntegrationTest
 
     assert_response :bad_request
     assert_equal I18n.t("visa.authorization_request.request_uri_invalid", locale: :ja), response.body
+  end
+
+  {
+    "app" => ["client", ClientOidcPushedRequest, ClientOidcParReceipt, ClientOidcAuthorizationTransaction],
+    "org" => ["operator", OperatorOidcPushedRequest, OperatorOidcParReceipt, OperatorOidcAuthorizationTransaction],
+  }.each do |realm, (resource_type, request_model, receipt_model, transaction_model)|
+    test "#{realm} ignores a query state when the pushed request omitted state" do
+      host! OidcIssuer.host_for_resource_type(resource_type)
+      https!
+
+      # The second pass repeats the case after the browser has echoed the Visa nonce.
+      [false, true].each do |bound|
+        if bound
+          _, setup_query = push_request(realm, resource_type, request_model)
+          authorize(setup_query)
+          follow_bootstrap
+        end
+
+        pending, query = push_request(realm, resource_type, request_model)
+        pending.update!(state: "")
+        outside = "query-only-state"
+
+        authorize(query + [["state", outside]])
+
+        assert_response :see_other
+        follow_bootstrap if receipt_model.find_by(reference_digest: pending.reference_digest).nil?
+
+        assert_equal "/ceremony", URI(response.location).path
+        assert_not_includes response.location, outside
+        receipt = receipt_model.find_by!(reference_digest: pending.reference_digest)
+        transaction = transaction_model.find(receipt.transaction_id)
+
+        assert_equal "", transaction.state
+        assert_equal pending.nonce, transaction.nonce
+        assert_not request_model.exists?(pending.id)
+        reset!
+        host! OidcIssuer.host_for_resource_type(resource_type)
+        https!
+      end
+    end
+  end
+
+  test "a query state that matches the pushed state is not adopted as a replacement" do
+    host! OidcIssuer.host_for_resource_type("client")
+    https!
+    pending, query = push_request("app", "client", ClientOidcPushedRequest)
+
+    authorize(query + [["state", pending.state]])
+
+    assert_response :see_other
+    follow_bootstrap
+
+    receipt = ClientOidcParReceipt.find_by!(reference_digest: pending.reference_digest)
+    transaction = ClientOidcAuthorizationTransaction.find(receipt.transaction_id)
+
+    assert_equal pending.state, transaction.state
+  end
+
+  test "a query state that disagrees with the pushed state is named and does not burn the reference" do
+    host! OidcIssuer.host_for_resource_type("client")
+    https!
+    pending, query = push_request("app", "client", ClientOidcPushedRequest)
+
+    authorize(query + [["state", "different-state"]])
+
+    assert_response :bad_request
+    assert_nil response.location
+    assert_equal I18n.t("visa.authorization_request.unexpected_parameters", names: "state", locale: :ja),
+                 response.body
+    assert_not_includes response.body, "different-state"
+    assert_not_includes response.body, pending.state
+    assert ClientOidcPushedRequest.exists?(pending.id)
+
+    authorize(query)
+
+    assert_response :see_other
+  end
+
+  test "a mismatched scope copy is named and an empty or repeated state is refused without a value" do
+    host! OidcIssuer.host_for_resource_type("client")
+    https!
+    pending, query = push_request("app", "client", ClientOidcPushedRequest)
+
+    authorize(query + [["scope", "openid"]])
+
+    assert_response :bad_request
+    assert_equal I18n.t("visa.authorization_request.unexpected_parameters", names: "scope", locale: :ja),
+                 response.body
+    assert ClientOidcPushedRequest.exists?(pending.id)
+
+    authorize(query + [["state", ""]])
+
+    assert_response :bad_request
+    assert_equal I18n.t("visa.authorization_request.invalid", locale: :ja), response.body
+    assert_not_includes response.body, pending.state
+
+    authorize(query + [["state", pending.state], ["state", pending.state]])
+
+    assert_response :bad_request
+    assert_equal I18n.t("visa.authorization_request.invalid", locale: :ja), response.body
+    assert_not_includes response.body, pending.state
+    assert ClientOidcPushedRequest.exists?(pending.id)
   end
 
   test "a malformed query without extra parameters keeps the generic refusal" do

@@ -1,6 +1,24 @@
 # Visa App certification plan
 
-Status: planned on 2026-11-24. Dates depend on the suite results and the Basic OP scope decision.
+Status: development suite results reconciled on 2026-12-03. Config OP and FAPI 2.0 Security Profile
+Final have passing development runs. Submission, a production-key rerun, and the Basic OP target
+decision remain. Do not archive this plan until those are done.
+
+## Reconciliation (2026-12-03)
+
+Compared with
+[evidence/2026-11-25-oidf-conformance-run-K7Q2.md](../../evidence/2026-11-25-oidf-conformance-run-K7Q2.md)
+and
+[evidence/2026-11-27-oidf-fapi2-happy-flow-P7K3.md](../../evidence/2026-11-27-oidf-fapi2-happy-flow-P7K3.md).
+
+| Work                                                    | Class                                         | Current fact                                                                                                                                                  |
+| ------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Config OP official plan                                 | Done on the development issuer                | Passed (36 success). Log ZIP, production signing key, and submission remain.                                                                                  |
+| FAPI 2.0 Security Profile Final, plan `5o1eJAUG8qbaV`   | Done on the development issuer, not submitted | 43 PASSED, 1 WARNING, 2 SKIPPED, 7 REVIEW, 0 FAILED.                                                                                                          |
+| Basic OP and the OIDC logout plans                      | Owner decision                                | The plans require `client_secret_basic` and a non-PAR authorization request. Visa stays on PAR, DPoP, and `private_key_jwt`.                                  |
+| ID Token warning (`authentication_epoch`, `typ`, `act`) | Owner decision                                | Removing the claims changes the ID Token contract. Not changed.                                                                                               |
+| Query `state` that the pushed request omitted           | Code fix, suite not rerun                     | Implemented 2026-12-03 ([local evidence](../../evidence/2026-12-03-oidf-fapi2-backlog-reconciliation-M4Q8.md)). The 2026-11-27 run left module #22 in REVIEW. |
+| Production release, log ZIP, submission                 | Manual                                        | The recorded runs used the development key `development-visa-app-ps256-a` through the Cloudflare Tunnel.                                                      |
 
 ## Sequence
 
@@ -13,9 +31,9 @@ Status: planned on 2026-11-24. Dates depend on the suite results and the Basic O
    the suite registrations, keys, callbacks and protected resource in parallel. Run the selected
    plan, fix confirmed gaps and preserve the successful results.
 
-Use this as the working order for testing. Submission processing may run independently once
-a profile has a complete evidence package. The Umaxica checker can help diagnose connectivity;
-treat checker passes as public-configuration checks, not official conformance results.
+Use this as the working order for testing. Submission processing may run independently once a
+profile has a complete evidence package. The Umaxica checker can help diagnose connectivity; treat
+checker passes as public-configuration checks, not official conformance results.
 
 ## Review findings and linked work (2026-11-24)
 
@@ -46,13 +64,13 @@ Confirmed in the 2026-11-24 review:
 
 ## Submission and follow-up
 
-- Track each profile separately through preparation, official execution, evidence export,
-  submission and listing. Keep observed test results tied to the tested Access release.
-- Export each profile's log ZIP and prepare the release information, signed declaration and
-  payment details. Use dedicated test credentials and retire any exposed test credentials before
-  results are published. Submit according to OIDF's instructions after owner authorization.
-- Review the App results before planning Org. Org has a separate issuer and requires its own
-  scope decision and test evidence.
+- Track each profile separately through preparation, official execution, evidence export, submission
+  and listing. Keep observed test results tied to the tested Access release.
+- Export each profile's log ZIP and prepare the release information, signed declaration and payment
+  details. Use dedicated test credentials and retire any exposed test credentials before results are
+  published. Submit according to OIDF's instructions after owner authorization.
+- Review the App results before planning Org. Org has a separate issuer and requires its own scope
+  decision and test evidence.
 
 [Official Conformance Suite](https://www.certification.openid.net/) ·
 [OIDF submission instructions](https://openid.net/certification/how-to-submit-your-certification-request/)

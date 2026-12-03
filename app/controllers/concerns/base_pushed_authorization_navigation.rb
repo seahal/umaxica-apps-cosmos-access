@@ -10,7 +10,7 @@ module BasePushedAuthorizationNavigation
   private
 
   PAR_NAVIGATION_REQUIRED = %w(client_id request_uri).freeze
-  PAR_NAVIGATION_OPTIONAL = %w(response_type scope redirect_uri).freeze
+  PAR_NAVIGATION_OPTIONAL = %w(response_type scope redirect_uri state).freeze
   REPORTABLE_PARAMETER_NAME = /\A[a-z_]{1,32}\z/
 
   def start_pushed_authorization
@@ -32,8 +32,10 @@ module BasePushedAuthorizationNavigation
       end
     redirect_to(location, status: :see_other, allow_other_host: true)
   # An unknown, expired, consumed or foreign request_uri surfaces as a refusal or a missing pushed
-  # request on this path.
-  rescue BaseVisaCookieBootstrap::Refused, BasePushedAuthorizationConsumer::Refused, ActiveRecord::RecordNotFound
+  # request on this path. A query copy that disagrees with the pushed request names that parameter.
+  rescue BasePushedAuthorizationConsumer::Refused => e
+    refuse_query_copy_or_request_uri(e)
+  rescue BaseVisaCookieBootstrap::Refused, ActiveRecord::RecordNotFound
     refuse_pushed_authorization(request_uri_invalid: true)
   rescue BaseAuthAdmissionCoordinator::Denied, ::BaseFapiSilentAuthorization::Refused,
          OidcAuthorizationCodeIssuance::LifetimeExhausted
@@ -86,8 +88,10 @@ module BasePushedAuthorizationNavigation
     nil
   end
 
-  # Parameters a PAR navigation must not carry (for example nonce or state outside the pushed
-  # request). Only names that look like OAuth parameter names are reported back.
+  # Parameters a PAR navigation must not carry (for example nonce outside the pushed request).
+  # `state` is checked against the pushed request: a stored state must match, and a state that
+  # exists only on the query is ignored. Only names that look like OAuth parameter names are
+  # reported back.
   def unexpected_par_query_parameters
     names = URI.decode_www_form(request.query_string).map(&:first)
     names.uniq!
@@ -99,6 +103,14 @@ module BasePushedAuthorizationNavigation
 
   # The page names the reason so an RP developer (and conformance review) can tell why the request
   # was refused; it reveals nothing beyond what the request itself carried.
+  def refuse_query_copy_or_request_uri(error)
+    if error.query_parameter
+      refuse_pushed_authorization(unexpected_parameters: [error.query_parameter])
+    else
+      refuse_pushed_authorization(request_uri_invalid: true)
+    end
+  end
+
   def refuse_pushed_authorization(unexpected_parameters: [], request_uri_invalid: false)
     message =
       if unexpected_parameters.any?
